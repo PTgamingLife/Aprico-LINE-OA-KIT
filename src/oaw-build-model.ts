@@ -51,7 +51,7 @@ const OUTWARD_CELLS = [
   ['服務項目', '在這裡列出你的服務或商品，以及價格與方式。'],
   ['聯絡我們', '在這裡放聯絡方式、營業時間與地址。'],
   ['最新消息', '在這裡放最近的活動、優惠或公告。'],
-].map(([label, content]) => ({ label, action: 'message', content }));
+].map(([label, content]) => ({ label, action: 'message', content, format: 'text' }));
 
 export function initialConfig(
   answers: { template: string; oaName: string; goal: string },
