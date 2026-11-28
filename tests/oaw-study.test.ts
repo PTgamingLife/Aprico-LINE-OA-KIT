@@ -41,6 +41,6 @@ test('study output: a question needs four different options and a real answer; a
 
 test('the orb AI may propose a study piece', () => {
   const input: any = { pieces: [], templates: [], template: '', face: 'notes' };
-  const out = orbOutput({ pieces: [], note: '', template: '', face: '', drop: [], suggest: [{ type: 'study', text: '每晚九點考我上傳的資料，隔天早上複習。' }, { type: 'hack', text: 'x' }] }, input)!;
-  assert.deepEqual(out.suggest, [{ type: 'study', text: '每晚九點考我上傳的資料，隔天早上複習。' }]);
+  const out = orbOutput({ pieces: [], note: '', template: '', face: '', drop: [], suggest: [{ type: 'study', text: '每晚九點考我上傳的資料，隔天早上複習。' }, { type: 'hack', text: 'x' }, { type: 'divine', text: '我說卜卦就給我今天的一卦。' }] }, input)!;
+  assert.deepEqual(out.suggest.map((x: any) => x.type), ['study', 'divine']);
 });
