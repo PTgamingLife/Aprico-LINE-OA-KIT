@@ -104,6 +104,9 @@ export async function statusExtras(db: any, grant: Grant, quota: any, body: any)
       );
   return {
     plan: state.plan,
+    // The owner is on the 領航者版 right now, whichever of their accounts is asking. The
+    // secretary account opens its fourth orb (對外官方帳號) only then.
+    ...(quota?.paid === true && quota.plan === 'navigator' ? { navigatorMember: true } : {}),
     ...(state.outward ? { outward: true, aiPaused: state.aiPaused } : {}),
     ...((await pairWaiting(db, grant, state.outward)) ? { pair: true } : {}),
   };

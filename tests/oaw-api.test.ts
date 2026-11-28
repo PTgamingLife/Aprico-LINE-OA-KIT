@@ -31,7 +31,7 @@ const config = {
   secretary: false,
 };
 
-function fixture(paidRows: unknown[] = [], locked = false, outward = false) {
+function fixture(paidRows: unknown[] = [], locked = false, outward = false, plan = '') {
   const calls: any[] = [];
   const db = {
     from(table: string) {
@@ -63,7 +63,7 @@ function fixture(paidRows: unknown[] = [], locked = false, outward = false) {
       if (name === 'line_oa_kit_quota_status')
         return {
           data: paidRows.length
-            ? { paid: true, percentLeft: 63, extraTwdLeft: 20 }
+            ? { paid: true, percentLeft: 63, extraTwdLeft: 20, ...(plan ? { plan } : {}) }
             : { paid: false },
         };
       return { data: { reserved: 3 } };
@@ -250,4 +250,15 @@ test('an outward account whose owner is off the 領航者版: status says so and
   assert.equal(res.status, 402);
   assert.equal((await res.json()).error, 'navigator_paused');
   assert.ok(!calls.some((c) => c.name === 'line_oa_kit_quota_reserve'));
+});
+
+test('status tells the secretary account when its owner is on the 領航者版', async () => {
+  const paid = [{ project_id: projectId }];
+  const on = await (await oawApi(req('status', {}), fixture(paid, false, false, 'navigator').db, 'k')).json();
+  // The account itself is still the private secretary; only the owner's membership differs.
+  assert.equal(on.plan, 'secretary');
+  assert.equal(on.navigatorMember, true);
+  const off = await (await oawApi(req('status', {}), fixture(paid, false, false, 'secretary').db, 'k')).json();
+  assert.equal(off.navigatorMember, undefined);
+  assert.equal((await (await oawApi(req('status', {}), fixture().db, 'k')).json()).navigatorMember, undefined);
 });
