@@ -194,11 +194,15 @@ function twoAccounts() {
 
 test('the outward account asks to pair, the secretary answers, and both are linked without a code', async () => {
   const db = twoAccounts();
-  assert.equal(await pairWaiting(db, A), false);
+  const ga = { project_id: A, line_subject: OWNER },
+    gb = { project_id: B, line_subject: OWNER };
+  // Nothing links them yet: the outward account is the one told to ask.
+  assert.equal(await pairWaiting(db, ga), false);
+  assert.equal(await pairWaiting(db, gb, true), true);
   const asked = await call(db, B, { op: 'pair', key, inbox: inboxB });
   assert.deepEqual(asked, { status: 200, body: { pending: true } });
-  assert.equal(await pairWaiting(db, A), true);
-  assert.equal(await pairWaiting(db, B), false);
+  assert.equal(await pairWaiting(db, ga), true);
+  assert.equal(await pairWaiting(db, gb, true), false);
   // Asking again (the app was set up again) does not make a second link.
   await call(db, B, { op: 'pair', key, inbox: inboxB });
   assert.equal(db.tables.line_oa_kit_links.length, 1);
@@ -215,7 +219,8 @@ test('the outward account asks to pair, the secretary answers, and both are link
   assert.equal(answered.body.link.scope.accept.expenses, true);
   assert.equal(answered.body.link.scope.autoDigest, true);
   assert.equal(answered.body.link.scope.send.events, false);
-  assert.equal(await pairWaiting(db, A), false);
+  assert.equal(await pairWaiting(db, ga), false);
+  assert.equal(await pairWaiting(db, gb, true), false);
   // The outward account is told the secretary answered.
   assert.equal(db.tables.line_oa_kit_link_queue.at(-1).kind, 'accepted');
   assert.equal(db.tables.line_oa_kit_link_queue.at(-1).to_project, B);

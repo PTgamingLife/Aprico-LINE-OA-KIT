@@ -205,7 +205,7 @@ export async function oawApi(req: Request, db: any, aiKey: string, fetcher: type
       // 對外官方帳號 of a 領航者版 member; its AI pauses while the owner is off that plan.
       ...(state.outward ? { outward: true, aiPaused: state.aiPaused } : {}),
       // The owner's other account asked to be linked: answer with /link { op: 'pair' }.
-      ...((await pairWaiting(db, grant.project_id)) ? { pair: true } : {}),
+      ...((await pairWaiting(db, grant, state.outward)) ? { pair: true } : {}),
     });
   }
   if (route === 'unlock') {

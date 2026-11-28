@@ -39,6 +39,9 @@ function fixture(paidRows: unknown[] = [], locked = false, outward = false) {
         select: () => q,
         eq: () => q,
         is: () => q,
+        neq: () => q,
+        or: () => q,
+        order: () => q,
         limit: async () => ({ data: table === 'line_oa_kit_payments' ? paidRows : [] }),
         maybeSingle: async () => ({
           data:

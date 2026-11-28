@@ -56,16 +56,33 @@ export async function navigatorState(db: any, grant: Grant, quota?: any) {
   };
 }
 
-/** True when the other account has asked to pair and this app has not answered yet. */
-export async function pairWaiting(db: any, projectId: string) {
+/**
+ * True when this app should call /link { op: 'pair' } now: the owner's other account asked and
+ * is waiting, or this is the outward account, its secretary account is connected, and nothing
+ * links the two yet. After the call the answer is false, so an app never asks twice.
+ */
+export async function pairWaiting(db: any, grant: Grant, outward = false) {
+  const me = grant.project_id;
   const { data } = await db
     .from('line_oa_kit_links')
     .select('id')
-    .eq('b_project', projectId)
+    .eq('b_project', me)
     .eq('auto', true)
     .eq('status', 'pending')
     .limit(1);
-  return Boolean(data?.length);
+  if (data?.length) return true;
+  if (!outward) return false;
+  const [other] = await sibling(db, grant);
+  if (!other) return false;
+  const { data: any } = await db
+    .from('line_oa_kit_links')
+    .select('id')
+    .or(
+      `and(a_project.eq.${me},b_project.eq.${other}),and(a_project.eq.${other},b_project.eq.${me})`,
+    )
+    .neq('status', 'revoked')
+    .limit(1);
+  return !any?.length;
 }
 
 /** Studio action outward_open { projectId }: mark a fresh project as the outward account. */
