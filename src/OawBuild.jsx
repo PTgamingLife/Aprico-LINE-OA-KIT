@@ -118,7 +118,8 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
   useEffect(() => {
     clearInterval(timer.current);
     if (phase === 'running') timer.current = setInterval(refresh, 10000);
-    if (phase === 'done' && !removed)
+    // status.finished: access was already removed after an earlier visit.
+    if (phase === 'done' && !removed && !status?.finished)
       api({ action: 'oaw_build_finish', projectId })
         .then(() => setRemoved(true))
         .catch(() => {});
@@ -240,7 +241,7 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
         n="2"
         title={w.nameTitle}
         done={gate === 'ready' && answered}
-        open={gate === 'ready' && !connected}
+        open={gate === 'ready' && !connected && phase !== 'done'}
       >
         <label>
           {w.nameLabel}
@@ -257,8 +258,9 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
       <Step
         n="3"
         title={w.homeTitle}
-        done={connected}
-        open={gate === 'ready' && answered && !connected}
+        // Once the build is done Aprico's access is removed again: the step stays ticked.
+        done={connected || phase === 'done'}
+        open={gate === 'ready' && answered && !connected && phase !== 'done'}
       >
         <ol>
           <li>
@@ -451,11 +453,15 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
             </button>
           </li>
           <li>
+            卡片會帶你到自己的官方帳號，文字已經打好，<b>按送出</b>。看到「連接完成」才算成功；沒有任何回應的話，回到第
+            1 點確認 Webhook 有開啟，再重傳一次「{w.connectWord}」（連接碼 10 分鐘內有效）。
+          </li>
+          <li>
             {w.afterConnect}
           </li>
         </ol>
         {status?.basicId && <p className="oaw-note">你的官方帳號：{status.basicId}</p>}
-        {removed && <p className="oaw-note">✓ Aprico 已移除對你 GitHub 的存取。</p>}
+        {(removed || status?.finished) && <p className="oaw-note">✓ Aprico 已移除對你 GitHub 的存取。</p>}
       </Step>
 
       {error && (

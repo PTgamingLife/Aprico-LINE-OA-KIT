@@ -91,6 +91,28 @@ export async function setVariable(
   }
 }
 
+/**
+ * The status file of a finished build, read without a token from the member's public repo.
+ * Null unless it says the setup succeeded; `finished` tells the page access was already removed.
+ */
+export async function finishedStatus(repo: string, f: typeof fetch) {
+  const res = await f(`https://raw.githubusercontent.com/${repo}/main/oaw/status.json`, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
+  }).catch(() => null);
+  const status = res?.ok ? await res.json().catch(() => null) : null;
+  if (status?.ok !== true || typeof status.steps !== 'object' || !status.steps) return null;
+  return {
+    ok: true,
+    steps: status.steps,
+    finishedAt: status.finished_at ?? null,
+    setupError: '',
+    basicId: typeof status.basic_id === 'string' ? status.basic_id : '',
+    run: null,
+    finished: true,
+  };
+}
+
 export async function readStatus(repo: string, token: string, f: typeof fetch) {
   const file = await ghRequest(
     `/repos/${repo}/contents/oaw/status.json`,
@@ -158,7 +180,14 @@ export async function oawBuildAction(
     .eq('project_id', project.id)
     .eq('line_subject', subject)
     .maybeSingle();
-  if (!conn || conn.revoked_at || !/^[-\w.]+\/[-\w.]+$/.test(conn.full_name ?? ''))
+  const named = /^[-\w.]+\/[-\w.]+$/.test(conn?.full_name ?? '');
+  // After a finished build Aprico's access to the repo is removed. The page must still know
+  // the build is done, so the status is read from the public repo itself (no token).
+  if (b.action === 'oaw_build_status' && conn?.revoked_at && named) {
+    const done = await finishedStatus(conn.full_name, fetcher);
+    if (done) return respond(done);
+  }
+  if (!conn || conn.revoked_at || !named)
     return respond({ error: '請先連接 GitHub', code: 'github_binding_required' }, 409);
   const repo = conn.full_name;
   let token: string, jwt: string;
