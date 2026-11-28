@@ -38,7 +38,9 @@ export const FIT_INSTRUCTIONS =
   '定時提醒 (at a set time every day or on set weekdays, send a fixed sentence or that day\'s ' +
   'schedule); 統計 (count what members report in a group: sign-ups, orders, amounts, or estimated ' +
   'values such as calories, with a deadline); 公告 (the owner writes or polishes an announcement ' +
-  'for a group); 回答 (answer questions in that conversation from what was kept there). It shows ' +
+  'for a group); 回答 (answer questions in that conversation from what was kept there); 學習 (the ' +
+  'owner uploads study material as a text or Word file; the secretary quizzes them with multiple-choice ' +
+  'questions every evening and reviews the wrong ones the next morning; own chat only). It shows ' +
   'results as a month calendar, a ranking / per-person detail / trend / total, or a list / todo ' +
   'checklist / notes wall / timeline.\n' +
   'It CANNOT: read chats it is not in, send messages as the owner, message people one by one, make ' +

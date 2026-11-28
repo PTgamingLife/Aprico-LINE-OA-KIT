@@ -6,6 +6,7 @@
 //   /design  → { summary, config }              metered, billed to the owner
 //   /digest  → { events, expenses, todos, life, summary }  metered
 //   /fit     → { summary, items, free }  suggestions from exported chats; first run free, then metered
+//   /study   → { title, focus, questions }  one day's quiz from one part of the material; metered
 //   /voice   → { say, ops, answer, done }  one turn of the spoken briefing; metered
 //   /compose → { text }  group announcement polish/write, group questions; metered
 // Nothing the app sends is stored here except the usage row written by metering.
@@ -17,6 +18,7 @@ import { TALLY_INSTRUCTIONS, TALLY_SCHEMA, tallyInput, tallyOutput } from './oaw
 import { ORB_INSTRUCTIONS, ORB_SCHEMA, orbInput, orbOutput } from './oaw-orb.ts';
 import { COMPOSE_INSTRUCTIONS, COMPOSE_SCHEMA, composeInput, composeOutput } from './oaw-compose.ts';
 import { FIT_INSTRUCTIONS, FIT_SCHEMA, fitInput, fitOutput } from './oaw-fit.ts';
+import { STUDY_INSTRUCTIONS, STUDY_SCHEMA, studyInput, studyOutput } from './oaw-study.ts';
 import { VOICE_INSTRUCTIONS, VOICE_SCHEMA, voiceInput, voiceOutput } from './oaw-voice.ts';
 import { runtimeKeyDigest } from './runtime-ai.ts';
 
@@ -162,7 +164,7 @@ export async function oawApi(req: Request, db: any, aiKey: string, fetcher: type
   let body: any;
   try {
     // 「適合功能」 carries up to three chat excerpts.
-    body = await readJson(req, route === 'fit' ? 64000 : MAX_BODY);
+    body = await readJson(req, route === 'fit' ? 64000 : route === 'study' ? 24000 : MAX_BODY);
   } catch (e) {
     const code = (e as Error).message;
     return respond({ error: code }, code === 'input_too_large' ? 413 : 400);
@@ -329,6 +331,37 @@ export async function oawApi(req: Request, db: any, aiKey: string, fetcher: type
       if (!out) return respond({ error: 'fit_invalid' }, 502);
       if (!used.data) await db.from('line_oa_kit_fit_uses').insert({ line_subject: grant.line_subject });
       return respond({ ...out, free: !used.data });
+    }
+    if (route === 'study') {
+      const st = requestIdOk(body.requestId) ? studyInput(body) : null;
+      if (!st) return respond({ error: 'invalid_input' }, 400);
+      const out = studyOutput(
+        JSON.parse(
+          await meteredText(
+            db,
+            aiKey,
+            {
+              id: `oaw-study:${grant.project_id}:${body.requestId}`,
+              projectId: grant.project_id,
+              subject: grant.line_subject,
+              purpose: 'runtime',
+              feature: 'study',
+              instructions: STUDY_INSTRUCTIONS,
+              input: JSON.stringify(st),
+              schema: STUDY_SCHEMA,
+              schemaName: 'oaw_study',
+              maxOutputTokens: 3000,
+              billing: 'quota',
+              slow: true,
+              maxInputBytes: 22000,
+            },
+            fetcher,
+          ),
+        ),
+        st.count,
+      );
+      if (!out) return respond({ error: 'study_invalid' }, 502);
+      return respond(out);
     }
     if (route === 'voice') {
       const v = requestIdOk(body.requestId) ? voiceInput(body) : null;
