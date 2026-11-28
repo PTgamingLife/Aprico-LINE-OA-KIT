@@ -3,7 +3,8 @@
 --   monthly limit = navigator price * cost ratio (990 * 0.2 = NT$198 of API cost)
 --   upgrading turns what is left of the 秘書版 into extra quota: the unused share of this
 --   month (30% left -> NT$54) plus NT$180 for every whole month already paid for
---   extra quota of a 領航者版 owner is carried into the next month instead of ending
+--   extra quota of anyone who has been on the 領航者版 is carried into the next month instead
+--   of ending, also after they go back to the 秘書版 (keep_extra)
 --   「下個月改為秘書版月費」: next_plan marks the wish; the renewal reminder then asks for the
 --   秘書版 fee. Paying it early keeps the 領航者版 until navigator_until and adds 秘書版 months after.
 --   加值碼 are 秘書版 only; a 領航者版 code is a separate code (promo plan = 'navigator').
@@ -15,7 +16,8 @@ alter table public.line_oa_kit_quota_rates
 alter table public.line_oa_kit_subscriptions
   add column if not exists plan text not null default 'secretary' check (plan in ('secretary', 'navigator')),
   add column if not exists next_plan text check (next_plan in ('secretary')),
-  add column if not exists navigator_until date;
+  add column if not exists navigator_until date,
+  add column if not exists keep_extra boolean not null default false;
 
 alter table public.line_oa_kit_promo_codes
   add column if not exists plan text not null default 'secretary' check (plan in ('secretary', 'navigator'));
@@ -65,7 +67,7 @@ begin
           r.grace_price_twd * r.cost_ratio)
   on conflict (line_subject, period_start) do nothing;
   get diagnostics made = row_count;
-  if made = 1 and s.plan = 'navigator' then
+  if made = 1 and s.keep_extra then
     update public.line_oa_kit_quota_periods
        set topup_twd = coalesce((
              select greatest(o.topup_twd - o.topup_used_twd, 0) from public.line_oa_kit_quota_periods o
@@ -152,6 +154,7 @@ begin
        set paid_until = (paid_until + make_interval(months => p_months))::date,
            navigator_until = (navigator_until + make_interval(months => p_months))::date,
            next_plan = case when navigator_until is null then null else next_plan end,
+           keep_extra = true,
            source = p_source, updated_at = now()
      where line_subject = p_subject returning paid_until into until;
     return jsonb_build_object('plan', 'navigator', 'paidUntil', until, 'creditTwd', 0);
@@ -173,11 +176,12 @@ begin
     carried := coalesce(carried, 0);
   end if;
   until := (today + make_interval(months => p_months))::date;
-  insert into public.line_oa_kit_subscriptions (line_subject, status, started_on, paid_until, source, plan)
-  values (p_subject, 'active', today, until, p_source, 'navigator')
+  insert into public.line_oa_kit_subscriptions (line_subject, status, started_on, paid_until, source, plan, keep_extra)
+  values (p_subject, 'active', today, until, p_source, 'navigator', true)
   on conflict (line_subject) do update
     set status = 'active', started_on = today, paid_until = excluded.paid_until,
-        source = excluded.source, plan = 'navigator', next_plan = null, navigator_until = null, updated_at = now();
+        source = excluded.source, plan = 'navigator', next_plan = null, navigator_until = null,
+        keep_extra = true, updated_at = now();
   insert into public.line_oa_kit_quota_periods (line_subject, period_start, limit_twd, grace_twd, topup_twd)
   values (p_subject, today, r.navigator_price_twd * r.cost_ratio, r.grace_price_twd * r.cost_ratio, carried + credit)
   on conflict (line_subject, period_start) do update

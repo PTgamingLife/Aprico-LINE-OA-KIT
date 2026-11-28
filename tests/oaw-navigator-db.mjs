@@ -244,6 +244,31 @@ assert.equal(s.plan, 'secretary');
 assert.equal(s.nextPlan, undefined);
 assert.equal(Number((await period(U('e')))[0].limit_twd), 36);
 assert.equal((await sub(U('e'))).navigator_until, null);
+// Extra quota stays after going back to the 秘書版: next month's row starts with what was left.
+await j(`select public.line_oa_kit_quota_topup($1, 50)`, [U('e')]);
+await db.query(
+  `update public.line_oa_kit_subscriptions set started_on = (started_on - interval '1 month 1 day')::date where line_subject=$1`,
+  [U('e')],
+);
+await db.query(
+  `update public.line_oa_kit_quota_periods set period_start = (period_start - interval '1 month 1 day')::date where line_subject=$1`,
+  [U('e')],
+);
+s = await j(`select public.line_oa_kit_quota_status($1)`, [U('e')]);
+assert.equal(s.plan, 'secretary');
+assert.equal(s.extraTwdLeft, 50 + 20);
+// Someone who was never on the 領航者版 keeps the old rule: a top-up ends with its month.
+await j(`select public.line_oa_kit_subscription_extend($1, 3, 'manual')`, [U('2')]);
+await j(`select public.line_oa_kit_quota_topup($1, 50)`, [U('2')]);
+await db.query(
+  `update public.line_oa_kit_subscriptions set started_on = (started_on - interval '1 month 1 day')::date where line_subject=$1`,
+  [U('2')],
+);
+await db.query(
+  `update public.line_oa_kit_quota_periods set period_start = (period_start - interval '1 month 1 day')::date where line_subject=$1`,
+  [U('2')],
+);
+assert.equal((await j(`select public.line_oa_kit_quota_status($1)`, [U('2')])).extraTwdLeft, 20);
 
 // 14. Reminders name the fee that is due.
 for (const [c, plan, next] of [

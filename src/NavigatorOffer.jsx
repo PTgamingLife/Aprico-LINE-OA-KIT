@@ -65,7 +65,7 @@ function Member({ billing, busy, pay, api, onDone, products }) {
           <p className="quote">
             已設定下個月改為秘書版月費 NT$180。到期前 3
             天會收到收費提醒，也可以現在先付。改為秘書版後，對外官方帳號用到 AI
-            的功能會暫時停用，沒用完的額外額度不會保留。
+            的功能會暫時停用；沒用完的額外額度會保留。
           </p>
         )
       )}

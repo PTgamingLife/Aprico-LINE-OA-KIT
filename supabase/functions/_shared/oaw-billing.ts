@@ -322,7 +322,7 @@ export function reminderCard(
         ? `你的領航者版${when}，你已選擇之後改為秘書版月費 NT$180。付款後 AI 秘書會繼續運作；對外官方帳號用到 AI 的功能會暫時停用。`
         : kind === 'soon'
           ? `你的 AI 秘書訂閱到 ${paidUntil}。續訂後，官方帳號的 AI 秘書與每日整理會繼續運作。`
-          : `你的 AI 秘書訂閱今天（${paidUntil}）到期。續訂後就能繼續使用，年繳 NT$3,870 可省 NT$570。`;
+          : `你的 AI 秘書訂閱今天（${paidUntil}）到期。續訂後就能繼續使用，年繳 NT$1,800 可省 NT$360。`;
   return {
     type: 'flex',
     altText: `${title}：${body}`,
