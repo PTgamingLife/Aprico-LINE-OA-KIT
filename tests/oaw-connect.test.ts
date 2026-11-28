@@ -11,7 +11,7 @@ import { runtimeKeyDigest } from '../supabase/functions/_shared/runtime-ai.ts';
 const owner = 'U' + 'b'.repeat(32);
 const projectId = '11111111-1111-4111-8111-111111111111';
 
-function fakeDb({ paid = true, claimRows = [] as any[] } = {}) {
+function fakeDb({ paid = true, claimRows = [] as any[], outwardId = null as string | null } = {}) {
   const log: any[] = [];
   const q = (table: string) => {
     const call: any = { table, filters: [] };
@@ -26,12 +26,16 @@ function fakeDb({ paid = true, claimRows = [] as any[] } = {}) {
       gt: (c: string, v: any) => (call.filters.push(['gt', c, v]), chain),
       order: () => chain,
       limit: () => chain,
-      maybeSingle: async () => ({ data: { id: projectId } }),
+      maybeSingle: async () => ({
+        data: table === 'line_oa_kit_navigator' ? (outwardId ? { project_id: outwardId } : null) : { id: projectId },
+      }),
       then: (resolve: any) =>
         resolve(
           call.select && call.update
             ? { data: claimRows, error: null }
-            : { data: null, error: null },
+            : table === 'line_oa_kit_designs'
+              ? { data: [{ id: outwardId }, { id: projectId }].filter((p) => p.id), error: null }
+              : { data: null, error: null },
         ),
     };
     return chain;
@@ -117,4 +121,21 @@ test('a valid code is claimed once for a key and the owner is notified', async (
 test('unknown, used or malformed codes get no key', async () => {
   assert.equal((await oawConnect(claim('ABCDEFGHJK'), fakeDb(), async () => {})).status, 404);
   assert.equal((await oawConnect(claim('short'), fakeDb(), async () => {})).status, 400);
+});
+
+test('「連接我的對外OA」 connects the outward account; 「連接我的OA」 keeps to the secretary account', async () => {
+  const outwardId = '22222222-2222-4222-8222-222222222222';
+  const run = async (text: string, db: any) => {
+    const replies: any[] = [];
+    await connectGateway(ask(text), { authenticated: true, db, reply: async (_t, m) => replies.push(...m) });
+    return { replies, row: db.log.find((c: any) => c.table === 'line_oa_kit_connect_codes')?.insert };
+  };
+  const out = await run('連接我的對外OA', fakeDb({ outwardId }));
+  assert.equal(out.row.project_id, outwardId);
+  assert.match(out.replies[0].altText, /對外官方帳號/);
+  // The outward account was saved last, yet the plain word still means the secretary account.
+  assert.equal((await run('連接我的OA', fakeDb({ outwardId }))).row.project_id, projectId);
+  const none = await run('連接我的對外OA', fakeDb());
+  assert.equal(none.row, undefined);
+  assert.match(none.replies[0].altText, /還沒有對外官方帳號/);
 });

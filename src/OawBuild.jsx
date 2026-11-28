@@ -11,6 +11,7 @@ import {
 import { GUIDES } from './build-guides.js';
 import { Guide, Intro, INTRO_KEY, PromoCode, Step } from './BuildGuide.jsx';
 import NavigatorOffer, { SecretaryPlans } from './NavigatorOffer.jsx';
+import { WORDS } from './build-words.js';
 import { seal } from './seal.js';
 import './oaw-build.css';
 import './build-sky.css';
@@ -18,29 +19,31 @@ import './build-sky.css';
 export { seal };
 const APRICO_OA = '@228srwlt';
 const ANSWERS_KEY = 'aprico-oaw-answers';
-const loadAnswers = () => {
+const loadAnswers = (key) => {
   try {
-    return JSON.parse(sessionStorage.getItem(ANSWERS_KEY)) || {};
+    return JSON.parse(sessionStorage.getItem(key)) || {};
   } catch {
     return {};
   }
 };
 
-export default function OawBuild({ api, projectId, projectName = '' }) {
+export default function OawBuild({ api, projectId, projectName = '', outward = false, sharedRef = '', onOutward }) {
+  const w = WORDS[outward ? 'outward' : 'secretary'];
+  const answersKey = ANSWERS_KEY + (outward ? '-outward' : '');
   const [gate, setGate] = useState('loading'); // loading | unpaid | ready
   const [gh, setGh] = useState(null);
   const [answers, setAnswers] = useState({
     template: 'general',
     oaName: '',
     goal: '',
-    ...loadAnswers(),
+    ...loadAnswers(answersKey),
   });
   // Until the member types a name, the account takes the project's name (and the step shows ✓).
   useEffect(() => {
     if (projectName) setAnswers((a) => (a.oaName.trim() ? a : { ...a, oaName: projectName.slice(0, 40) }));
   }, [projectName]);
   const [keys, setKeys] = useState({});
-  const [sbRef, setSbRef] = useState('');
+  const [sbRef, setSbRef] = useState(outward ? sharedRef || '' : '');
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -109,7 +112,7 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
     if (projectId) refresh();
     return () => clearInterval(timer.current);
   }, [projectId]);
-  useEffect(() => sessionStorage.setItem(ANSWERS_KEY, JSON.stringify(answers)), [answers]);
+  useEffect(() => sessionStorage.setItem(answersKey, JSON.stringify(answers)), [answers]);
 
   const phase = buildPhase(status);
   useEffect(() => {
@@ -221,7 +224,7 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
           </div>
         )}
         <PromoCode api={api} onDone={refresh} />
-        <NavigatorOffer billing={billing} busy={busy} pay={pay} api={api} onDone={refresh} />
+        <NavigatorOffer billing={billing} busy={busy} pay={pay} api={api} onDone={refresh} onOutward={outward ? null : onOutward} />
         {billing && !billing.available && (
           <p className="oaw-note">LINE Pay 暫時無法使用，請聯絡 Aprico。</p>
         )}
@@ -235,16 +238,16 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
 
       <Step
         n="2"
-        title="幫你的秘書設定一個名字"
+        title={w.nameTitle}
         done={gate === 'ready' && answered}
         open={gate === 'ready' && !connected}
       >
         <label>
-          秘書的名字
+          {w.nameLabel}
           <input
             value={answers.oaName}
             maxLength={40}
-            placeholder="例如：小美的 AI 秘書"
+            placeholder={w.namePlaceholder}
             onChange={(e) => setAnswers({ ...answers, oaName: e.target.value })}
           />
         </label>
@@ -253,7 +256,7 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
 
       <Step
         n="3"
-        title="準備秘書的家（GitHub）"
+        title={w.homeTitle}
         done={connected}
         open={gate === 'ready' && answered && !connected}
       >
@@ -324,11 +327,11 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
 
       <Step
         n="4"
-        title="建立你的 LINE 官方帳號"
+        title={w.lineTitle}
         done={(lineOk && trouble?.step !== 4) || !idle}
         open={connected && idle && (!lineOk || trouble?.step === 4)}
       >
-        <p className="oaw-note">代碼會在你的手機上加密後才送出，Aprico 看不到內容，也不會保存。</p>
+        <p className="oaw-note">{w.lineNote}代碼會在你的手機上加密後才送出，Aprico 看不到內容，也不會保存。</p>
         <ol>
           <li>
             <div className="sub">
@@ -364,7 +367,7 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
 
       <Step
         n="5"
-        title="建立秘書的記憶（Supabase 資料庫）"
+        title={w.memoryTitle}
         done={(sbOk && trouble?.step !== 5) || !idle}
         open={connected && idle && lineOk && (!sbOk || trouble?.step === 5)}
       >
@@ -376,8 +379,8 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
         </div>
         <small>免費註冊後，產生一組 sbp_ 開頭的 Access Token 貼在下面。</small>
         {field('SUPABASE_ACCESS_TOKEN')}
-        <details>
-          <summary>已經有 2 個 Supabase 免費專案？</summary>
+        <details open={outward}>
+          <summary>{w.sbSummary}</summary>
           <label>
             使用既有專案的 Project ID（選填）
             <input
@@ -394,7 +397,7 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
 
       <Step n="6" title="開始打造" done={phase !== 'idle'} open={connected && idle}>
         <p className="oaw-note">
-          秘書會裝到：{gh?.connection?.full_name}{' '}
+          {w.installTo}{gh?.connection?.full_name}{' '}
           <button
             type="button"
             className="link"
@@ -432,7 +435,7 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
         <p className="oaw-note">大約 2–3 分鐘，可以先離開，回來會接著顯示進度。</p>
       </Step>
 
-      <Step n="8" title="完成了！啟動你的專屬秘書" done={false} open={phase === 'done'}>
+      <Step n="8" title={w.doneTitle} done={false} open={phase === 'done'}>
         <ol>
           <li>
             到{' '}
@@ -442,7 +445,7 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
             ：回應設定 → 開啟「Webhook」、關閉「自動回應訊息」。
           </li>
           <li>
-            按下面的按鈕回到 Aprico 官方 LINE，送出「連接我的OA」（文字會先幫你打好，按送出就可以），再按卡片選你的官方帳號。
+            按下面的按鈕回到 Aprico 官方 LINE，送出「{w.connectWord}」（文字會先幫你打好，按送出就可以），再按卡片選你的官方帳號。
             <button
               className="btn brand"
               type="button"
@@ -450,18 +453,18 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
                 // Outside the Aprico chat we cannot send for the member: open the chat, text typed.
                 try {
                   if (!window.liff?.isInClient?.()) throw Error('outside');
-                  await window.liff.sendMessages([{ type: 'text', text: '連接我的OA' }]);
+                  await window.liff.sendMessages([{ type: 'text', text: w.connectWord }]);
                   window.liff.closeWindow();
                 } catch {
-                  location.href = `https://line.me/R/oaMessage/${APRICO_OA}/?${encodeURIComponent('連接我的OA')}`;
+                  location.href = `https://line.me/R/oaMessage/${APRICO_OA}/?${encodeURIComponent(w.connectWord)}`;
                 }
               }}
             >
-              傳「連接我的OA」
+              傳「{w.connectWord}」
             </button>
           </li>
           <li>
-            到你自己的官方帳號，點選單的「打開秘書」：三顆光球就在那裡，第一顆已經幫你開好行事曆秘書。
+            {w.afterConnect}
           </li>
         </ol>
         {status?.basicId && <p className="oaw-note">你的官方帳號：{status.basicId}</p>}

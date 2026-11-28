@@ -31,7 +31,7 @@ const config = {
   secretary: false,
 };
 
-function fixture(paidRows: unknown[] = [], locked = false) {
+function fixture(paidRows: unknown[] = [], locked = false, outward = false) {
   const calls: any[] = [];
   const db = {
     from(table: string) {
@@ -43,7 +43,9 @@ function fixture(paidRows: unknown[] = [], locked = false) {
         maybeSingle: async () => ({
           data:
             table === 'line_oa_kit_navigator'
-              ? null
+              ? outward
+                ? { project_id: projectId, source: 'plan' }
+                : null
               : table === 'line_oa_kit_owner_locks'
                 ? locked
                   ? { project_id: projectId }
@@ -232,4 +234,17 @@ test('compose returns a short text and rejects bad input before billing', async 
     ai({ text: '📢 週六上午 10 點在門口集合，記得準時喔！' }),
   );
   assert.deepEqual(await res.json(), { text: '📢 週六上午 10 點在門口集合，記得準時喔！' });
+});
+
+test('an outward account whose owner is off the 領航者版: status says so and AI routes are refused before any charge', async () => {
+  // The owner pays for the 秘書版 only (the quota status carries no navigator plan).
+  const { db, calls } = fixture([{ project_id: projectId }], false, true);
+  const status = await (await oawApi(req('status', {}), db, 'k')).json();
+  assert.equal(status.plan, 'navigator');
+  assert.equal(status.outward, true);
+  assert.equal(status.aiPaused, true);
+  const res = await oawApi(req('design', { requestId: 'r'.repeat(16), text: '改成 6 格', config: {} }), db, 'k');
+  assert.equal(res.status, 402);
+  assert.equal((await res.json()).error, 'navigator_paused');
+  assert.ok(!calls.some((c) => c.name === 'line_oa_kit_quota_reserve'));
 });

@@ -2,6 +2,7 @@
 // it pairs two apps with a one-time code that both owners accept, enforces each side's
 // scope and daily limit, and forwards messages sealed end-to-end for the receiving app
 // (Aprico never sees the text). Only metadata is logged: link, direction, kind, status.
+import { pairLink } from './oaw-outward.ts';
 const KINDS = ['manual', 'events', 'todos', 'expenses', 'notices'] as const;
 type Kind = (typeof KINDS)[number];
 type Grant = { project_id: string; line_subject: string };
@@ -39,9 +40,9 @@ export function cleanScope(v: any): Scope {
   };
 }
 
-const label = (v: unknown) =>
+export const linkLabel = (v: unknown) =>
   typeof v === 'string' && v.trim().length >= 1 && v.trim().length <= 20 ? v.trim() : null;
-const pubKey = (v: unknown) =>
+export const pubKey = (v: unknown) =>
   typeof v === 'string' && /^[A-Za-z0-9+/]{86}[A-Za-z0-9+/=]{2}$/.test(v) ? v : null;
 // The receiving app's own API on its own Supabase project, nothing else.
 export const inboxUrl = (v: unknown) =>
@@ -67,7 +68,7 @@ const taipeiDayStart = () => {
 const sideOf = (l: any, project: string) =>
   l.a_project === project ? 'a' : l.b_project === project ? 'b' : null;
 
-function view(l: any, me: 'a' | 'b') {
+export function linkView(l: any, me: 'a' | 'b') {
   const peer = me === 'a' ? 'b' : 'a';
   return {
     id: l.id,
@@ -109,8 +110,11 @@ export async function oawLinks(
     db.from('line_oa_kit_link_log').insert({ link_id, project_id: me, direction, kind, status });
 
   switch (body.op) {
+    // Two accounts of one owner (秘書版 and 對外官方帳號): linked by ownership, no code.
+    case 'pair':
+      return pairLink(body, db, grant, respond, ping);
     case 'create': {
-      const l = label(body.label),
+      const l = linkLabel(body.label),
         key = pubKey(body.key),
         inbox = inboxUrl(body.inbox);
       if (!l || !key || !inbox) return respond({ error: 'invalid_input' }, 400);
@@ -133,7 +137,7 @@ export async function oawLinks(
       return respond({ id: data.id, code, expiresInMinutes: 10 });
     }
     case 'accept': {
-      const l = label(body.label),
+      const l = linkLabel(body.label),
         key = pubKey(body.key),
         inbox = inboxUrl(body.inbox),
         code = String(body.code ?? '')
@@ -186,7 +190,7 @@ export async function oawLinks(
         sealed: null,
       });
       ping(done.a_inbox);
-      return respond({ link: view(done, 'b') });
+      return respond({ link: linkView(done, 'b') });
     }
     case 'list': {
       const { data, error } = await db
@@ -200,7 +204,7 @@ export async function oawLinks(
       return respond({
         links: (data ?? [])
           .filter((l: any) => l.status === 'active' || Date.parse(l.code_expires) > Date.now())
-          .map((l: any) => view(l, sideOf(l, me)!)),
+          .map((l: any) => linkView(l, sideOf(l, me)!)),
       });
     }
     case 'scope': {
