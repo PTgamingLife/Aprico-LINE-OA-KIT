@@ -92,3 +92,13 @@ body[data-page='build'] footer, body[data-page='build'] footer a { color: var(--
 .oaw-intro .part p { margin: 4px 0 0; line-height: 1.7; color: #4a4968; font-size: 14.5px; }
 .oaw-intro .safe ul { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 6px; line-height: 1.7; font-size: 14.5px; color: #4a4968; }
 .oaw-intro > .btn { width: 100%; margin-top: 8px; }
+/* 領航者版 offer inside the subscription step. */
+.oaw-build .navigator { margin-top: 14px; padding: 16px; border-radius: 18px; background: linear-gradient(160deg, #eef0ff, #f7f2ff); border: 2px solid #c9cef2; display: grid; gap: 8px; }
+.oaw-build .navigator h3 { margin: 0; font-size: 17px; color: #5866d6; }
+.oaw-build .navigator p { margin: 0; line-height: 1.7; }
+.oaw-build .navigator .price { font-size: 26px; font-weight: 700; color: #2b2a4a; }
+.oaw-build .navigator .price small { font-size: 14px; font-weight: 400; color: #6b6a8c; }
+.oaw-build .navigator ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; line-height: 1.7; }
+.oaw-build .navigator .quote { background: #fff; border-radius: 12px; padding: 10px 12px; font-size: 15px; }
+.oaw-build .navigator .agree { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; line-height: 1.6; }
+.oaw-build .navigator .agree input { width: 20px; height: 20px; flex: none; margin-top: 2px; }

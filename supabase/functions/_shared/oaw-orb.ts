@@ -3,8 +3,8 @@
 // required value is missing. The app validates every value again (orb-model.ts) and only
 // lights the orb when nothing is left to ask. Output is parameters, never code.
 // 'remind' is still accepted from apps on an older template version.
-const TYPES = ['record', 'organize', 'command', 'push', 'remind', 'stats', 'announce', 'answer', 'study'];
-const ADDABLE = ['record', 'organize', 'command', 'push', 'stats', 'announce', 'answer', 'study'];
+const TYPES = ['record', 'organize', 'command', 'push', 'remind', 'stats', 'announce', 'answer', 'study', 'divine'];
+const ADDABLE = ['record', 'organize', 'command', 'push', 'stats', 'announce', 'answer', 'study', 'divine'];
 // 顯示介面: the layouts each page can draw. The model may only pick from the list it is given.
 const FACES: Record<string, string[]> = {
   calendar: ['month'],
@@ -125,6 +125,7 @@ export const ORB_INSTRUCTIONS =
   'study (the owner\'s own chat only): the owner uploads study material and is quizzed on it. time = ' +
   'HH:MM of the evening quiz (21:00 when not said); review = HH:MM of the next-morning review (07:30 ' +
   'when not said). Never ask about study. review is "" for every other type. ' +
+  'divine (the owner\'s own chat only): a daily I Ching hexagram page the owner opens by saying 卜卦; no fields; never ask. ' +
   'Never guess a required time or word: ask. Do not ask about optional fields. ' +
   'Be honest about limits: a piece can do only what its fields express. When a description asks for ' +
   'something the fields cannot hold (acting in other apps, sending to other people, charts that are ' +
@@ -144,12 +145,12 @@ export const ORB_INSTRUCTIONS =
   'closest template and say in note that other layouts are not available here and they can contact ' +
   'Aprico service staff. ' +
   'suggest: pieces you propose to ADD so the request can work, each with type (record | organize | ' +
-  'command | push | stats | announce | answer | study) and text (one clear sentence in Traditional Chinese ' +
+  'command | push | stats | announce | answer | study | divine) and text (one clear sentence in Traditional Chinese ' +
   'saying what that piece should do, with any time or word the owner gave). Propose only what the ' +
   'request needs: anything that organises or reminds needs a record piece; stats and announce only ' +
   'in a group; at most one command; never propose answer unless the owner asks for every message to ' +
   'be replied to; propose study only when the owner wants to learn or be tested on material, and ' +
-  'only in their own chat. When the input has no pieces, suggest the whole set. [] when nothing is missing. ' +
+  'only in their own chat; propose divine only when the owner asks for 卜卦 or divination. When the input has no pieces, suggest the whole set. [] when nothing is missing. ' +
   'drop: ids of existing pieces the request makes unnecessary, [] otherwise. ' +
   'face: when the input has no face, the page that fits (calendar | stats | notes), else "". ' +
   'You only propose: the owner decides. ' +
