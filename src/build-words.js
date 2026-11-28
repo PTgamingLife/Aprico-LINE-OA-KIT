@@ -9,7 +9,7 @@ export const WORDS = {
     lineTitle: '建立你的 LINE 官方帳號',
     lineNote: '',
     memoryTitle: '建立秘書的記憶（Supabase 資料庫）',
-    sbSummary: '已經有 2 個 Supabase 免費專案？',
+    sbSummary: '已經有 Supabase 專案想直接用？',
     installTo: '秘書會裝到：',
     doneTitle: '完成了！啟動你的專屬秘書',
     connectWord: '連接我的OA',
