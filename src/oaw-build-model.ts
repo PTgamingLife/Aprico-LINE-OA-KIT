@@ -45,7 +45,18 @@ export function cleanKey(name: string, value: string) {
 const empty = { label: '', action: 'message', content: '', format: 'text' };
 
 /** Initial OA settings: the name the member chose, and nothing a stranger could be shown. */
-export function initialConfig(answers: { template: string; oaName: string; goal: string }) {
+/** 領航者版 對外官方帳號 starts with a welcome and four menu cells the owner then rewrites. */
+const OUTWARD_CELLS = [
+  ['關於我們', '在這裡介紹你的品牌：你是誰、提供什麼、有什麼特色。'],
+  ['服務項目', '在這裡列出你的服務或商品，以及價格與方式。'],
+  ['聯絡我們', '在這裡放聯絡方式、營業時間與地址。'],
+  ['最新消息', '在這裡放最近的活動、優惠或公告。'],
+].map(([label, content]) => ({ label, action: 'message', content }));
+
+export function initialConfig(
+  answers: { template: string; oaName: string; goal: string },
+  outward = false,
+) {
   const oaName =
     String(answers.oaName ?? '')
       .trim()
@@ -53,6 +64,16 @@ export function initialConfig(answers: { template: string; oaName: string; goal:
   const health = answers.template === 'health';
   // 秘書版 is a private secretary: no customer-facing menu texts or welcome message. (The
   // 領航者版 fills these in later from its 介面設計中心.)
+  if (outward)
+    return {
+      oaName,
+      grid: 4,
+      theme: 0,
+      welcome: `歡迎加入${oaName}！點下方選單看看我們的服務，有問題也可以直接傳訊息。`,
+      failure: '這個問題我還不會回答，已經幫你記下來，我們會盡快回覆。',
+      secretary: true,
+      cells: [...OUTWARD_CELLS, empty, empty, empty, empty],
+    };
   return {
     oaName,
     grid: 4,
