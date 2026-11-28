@@ -302,4 +302,37 @@ assert.equal(r.ok, true);
 assert.equal(r.plan, 'navigator');
 assert.equal(r.creditTwd, 180 + 180); // this month untouched, plus the month the 秘書版 code just gave
 assert.equal((await j(`select public.line_oa_kit_quota_status($1)`, [U('1')])).plan, 'navigator');
+
+// 16. 20261129000200_navigator_outward.sql: one outward account per 領航者版 member.
+await db.exec(`
+  create table public.line_oa_kit_navigator (project_id uuid primary key, since timestamptz not null default now());
+  create table public.line_oa_kit_links (id uuid primary key default gen_random_uuid(), status text);
+  alter table public.line_oa_kit_designs add column line_subject text;`);
+const out = readFileSync(m + '20261129000200_navigator_outward.sql', 'utf8');
+await db.exec(out);
+await db.exec(out); // idempotent re-run
+const P1 = '21111111-1111-4111-8111-111111111111',
+  P2 = '22222222-2222-4222-8222-222222222222',
+  P3 = '23333333-3333-4333-8333-333333333333';
+await db.query(
+  `insert into public.line_oa_kit_designs (id, line_subject) values ($1,$4),($2,$4),($3,$5)`,
+  [P1, P2, P3, U('f'), U('2')],
+);
+await db.query(
+  `insert into public.line_oa_kit_runtime_keys (project_id, line_subject, key_digest) values ($1,$2,$3)`,
+  [P1, U('f'), 'a'.repeat(64)],
+);
+const mark = (u, p) => j(`select public.line_oa_kit_outward_mark($1,$2)`, [u, p]);
+assert.equal((await mark(U('2'), P3)).error, 'navigator_required'); // a 秘書版 member
+assert.equal((await mark(U('f'), P3)).error, 'project_not_found'); // someone else's project
+assert.equal((await mark(U('f'), P1)).error, 'project_in_use'); // the connected secretary account
+assert.deepEqual(await mark(U('f'), P2), { projectId: P2, created: true });
+assert.deepEqual(await mark(U('f'), P2), { projectId: P2, created: false }); // asking again returns it
+const marked = (
+  await db.query(
+    `select source, line_subject from public.line_oa_kit_navigator where project_id=$1`,
+    [P2],
+  )
+).rows[0];
+assert.deepEqual(marked, { source: 'plan', line_subject: U('f') });
 console.log('ALL NAVIGATOR SUBSCRIPTION TESTS PASSED');
