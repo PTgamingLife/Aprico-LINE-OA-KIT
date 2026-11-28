@@ -303,12 +303,12 @@ assert.equal(r.plan, 'navigator');
 assert.equal(r.creditTwd, 180 + 180); // this month untouched, plus the month the 秘書版 code just gave
 assert.equal((await j(`select public.line_oa_kit_quota_status($1)`, [U('1')])).plan, 'navigator');
 
-// 16. 20261129000200_navigator_outward.sql: one outward account per 領航者版 member.
+// 16. 20261129000300_navigator_outward.sql: one outward account per 領航者版 member.
 await db.exec(`
   create table public.line_oa_kit_navigator (project_id uuid primary key, since timestamptz not null default now());
   create table public.line_oa_kit_links (id uuid primary key default gen_random_uuid(), status text);
   alter table public.line_oa_kit_designs add column line_subject text;`);
-const out = readFileSync(m + '20261129000200_navigator_outward.sql', 'utf8');
+const out = readFileSync(m + '20261129000300_navigator_outward.sql', 'utf8');
 await db.exec(out);
 await db.exec(out); // idempotent re-run
 const P1 = '21111111-1111-4111-8111-111111111111',
