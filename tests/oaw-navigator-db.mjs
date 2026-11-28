@@ -1,0 +1,190 @@
+// Manual DB test for 20261129000100_navigator_subscription.sql using PGlite (in-memory Postgres).
+// Run: npm i --no-save @electric-sql/pglite@0.3.5 && node tests/oaw-navigator-db.mjs
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const db = new PGlite();
+await db.exec(`
+  create role anon; create role authenticated; create role service_role;
+  create table public.line_oa_kit_designs (id uuid primary key);
+  create table public.line_oa_kit_quota_orders (
+    id uuid primary key default gen_random_uuid(), line_subject text not null,
+    product text not null constraint line_oa_kit_quota_orders_product_check
+      check (product in ('month', 'year', 'topup30', 'topup50')),
+    amount integer not null, environment text not null, status text not null default 'pending',
+    transaction_id text, updated_at timestamptz default now(), settled_at timestamptz);`);
+const m = 'supabase/migrations/';
+for (const f of [
+  '20261112000100_oaw_subscription_quota',
+  '20261112000200_oaw_quota_claude',
+  '20261112000300_oaw_quota_rate_limit',
+])
+  await db.exec(readFileSync(m + f + '.sql', 'utf8'));
+await db.exec(`insert into public.line_oa_kit_quota_rates (version, usd_to_twd, monthly_price_twd, cost_ratio, grace_price_twd)
+  values (2, 32, 180, 0.2, 20)`);
+const sql = readFileSync(m + '20261129000100_navigator_subscription.sql', 'utf8');
+await db.exec(sql);
+await db.exec(sql); // idempotent re-run
+const j = async (q, p = []) => Object.values((await db.query(q, p)).rows[0])[0];
+const U = (c) => 'U' + c.repeat(32);
+const period = async (u) =>
+  (
+    await db.query(
+      `select * from public.line_oa_kit_quota_periods where line_subject=$1 order by period_start desc`,
+      [u],
+    )
+  ).rows;
+const order = async (u, product, amount, environment = 'production') =>
+  j(
+    `insert into public.line_oa_kit_quota_orders (line_subject, product, amount, environment, transaction_id)
+     values ($1,$2,$3,$4,'tx') returning id`,
+    [u, product, amount, environment],
+  );
+const settle = (id, u) => j(`select public.line_oa_kit_quota_order_settle($1,$2,'tx')`, [id, u]);
+
+// 1. No subscription: nothing to convert; buying starts a 領航者 month with NT$198 of cost.
+let q = await j(`select public.line_oa_kit_navigator_quote($1)`, [U('a')]);
+assert.deepEqual(q, { plan: 'none', creditTwd: 0 });
+let r = await settle(await order(U('a'), 'navigator_month', 990), U('a'));
+assert.equal(r.status, 'paid');
+assert.equal(r.creditTwd, 0);
+let s = await j(`select public.line_oa_kit_quota_status($1)`, [U('a')]);
+assert.equal(s.plan, 'navigator');
+assert.equal(s.percentLeft, 100);
+assert.equal(Number((await period(U('a')))[0].limit_twd), 198);
+
+// 2. Monthly 秘書版 from 10 days ago with 30% left -> NT$54 of extra quota.
+await j(`select public.line_oa_kit_subscription_extend($1, 1, 'manual')`, [U('b')]);
+await db.query(
+  `update public.line_oa_kit_subscriptions set started_on = started_on - 10, paid_until = paid_until - 10 where line_subject=$1`,
+  [U('b')],
+);
+await db.query(`delete from public.line_oa_kit_quota_periods where line_subject=$1`, [U('b')]);
+s = await j(`select public.line_oa_kit_quota_status($1)`, [U('b')]);
+assert.equal(s.plan, 'secretary');
+await db.query(
+  `update public.line_oa_kit_quota_periods set used_twd = limit_twd * 0.7 where line_subject=$1`,
+  [U('b')],
+);
+q = await j(`select public.line_oa_kit_navigator_quote($1)`, [U('b')]);
+assert.equal(q.percentLeft, 30);
+assert.equal(q.monthsLeft, 0);
+assert.equal(q.creditTwd, 54);
+r = await settle(await order(U('b'), 'navigator_month', 990), U('b'));
+assert.equal(r.creditTwd, 54);
+s = await j(`select public.line_oa_kit_quota_status($1)`, [U('b')]);
+assert.equal(s.plan, 'navigator');
+assert.equal(s.percentLeft, 100);
+assert.equal(s.extraTwdLeft, 54 + 20); // converted quota plus this month's grace
+// Settling again grants nothing more.
+assert.equal(
+  (
+    await settle(
+      (
+        await db.query(`select id from public.line_oa_kit_quota_orders where line_subject=$1`, [
+          U('b'),
+        ])
+      ).rows[0].id,
+      U('b'),
+    )
+  ).already,
+  true,
+);
+
+// 3. Yearly 秘書版, 2 months in, half of this month used, NT$50 top-up unused:
+//    90 (this month) + 9 whole months * 180 = NT$1,710, and the top-up is kept.
+await j(`select public.line_oa_kit_subscription_extend($1, 12, 'manual')`, [U('c')]);
+await db.query(
+  `update public.line_oa_kit_subscriptions set started_on = (started_on - interval '2 months 5 days')::date,
+  paid_until = (paid_until - interval '2 months 5 days')::date where line_subject=$1`,
+  [U('c')],
+);
+await db.query(`delete from public.line_oa_kit_quota_periods where line_subject=$1`, [U('c')]);
+await j(`select public.line_oa_kit_quota_topup($1, 50)`, [U('c')]);
+await db.query(
+  `update public.line_oa_kit_quota_periods set used_twd = limit_twd * 0.5 where line_subject=$1`,
+  [U('c')],
+);
+q = await j(`select public.line_oa_kit_navigator_quote($1)`, [U('c')]);
+assert.equal(q.monthsLeft, 9);
+assert.equal(q.creditTwd, 90 + 9 * 180);
+r = await settle(await order(U('c'), 'navigator_year', 9900), U('c'));
+assert.equal(r.creditTwd, 1710);
+s = await j(`select public.line_oa_kit_quota_status($1)`, [U('c')]);
+assert.equal(s.extraTwdLeft, 1710 + 50 + 20);
+
+// 4. Renewing while active only adds time; no second conversion.
+const before = s.paidUntil;
+r = await settle(await order(U('c'), 'navigator_month', 990), U('c'));
+assert.equal(r.creditTwd, 0);
+s = await j(`select public.line_oa_kit_quota_status($1)`, [U('c')]);
+assert.ok(s.paidUntil > before);
+assert.equal(s.extraTwdLeft, 1710 + 50 + 20);
+
+// 5. Next month: the extra quota is carried over, the grace is new.
+await db.query(
+  `update public.line_oa_kit_subscriptions set started_on = (started_on - interval '1 month 2 days')::date where line_subject=$1`,
+  [U('c')],
+);
+await db.query(
+  `update public.line_oa_kit_quota_periods set period_start = (period_start - interval '1 month 2 days')::date,
+  topup_used_twd = 10 where line_subject=$1`,
+  [U('c')],
+);
+s = await j(`select public.line_oa_kit_quota_status($1)`, [U('c')]);
+assert.equal((await period(U('c'))).length, 3); // 秘書版 month, first 領航者 month, this month
+assert.equal(s.extraTwdLeft, 1710 + 50 - 50 + 20); // NT$10 of cost used = NT$50 at sale price
+assert.equal(s.percentLeft, 100);
+
+// 6. A 秘書版 payment while the 領航者版 is active becomes extra quota, not a cheaper month.
+r = await settle(await order(U('a'), 'month', 180), U('a'));
+s = await j(`select public.line_oa_kit_quota_status($1)`, [U('a')]);
+assert.equal(s.plan, 'navigator');
+assert.equal(s.extraTwdLeft, 180 + 20);
+
+// 7. Ran out: the API stops (paid false). A 秘書版 month puts them back on the 秘書版.
+await db.query(
+  `update public.line_oa_kit_subscriptions set paid_until = current_date - 40, started_on = current_date - 70 where line_subject=$1`,
+  [U('a')],
+);
+await db.query(
+  `update public.line_oa_kit_quota_periods set period_start = period_start - 70 where line_subject=$1`,
+  [U('a')],
+);
+assert.deepEqual(await j(`select public.line_oa_kit_quota_status($1)`, [U('a')]), { paid: false });
+await settle(await order(U('a'), 'month', 180), U('a'));
+s = await j(`select public.line_oa_kit_quota_status($1)`, [U('a')]);
+assert.equal(s.plan, 'secretary');
+assert.equal(Number((await period(U('a')))[0].limit_twd), 36);
+
+// 8. Ran out, then back on the 領航者版: the extra quota left at that time returns.
+await db.query(
+  `update public.line_oa_kit_subscriptions set paid_until = current_date - 3 where line_subject=$1`,
+  [U('b')],
+);
+await db.query(
+  `update public.line_oa_kit_quota_periods set period_start = period_start - 40 where line_subject=$1`,
+  [U('b')],
+);
+r = await settle(await order(U('b'), 'navigator_month', 990), U('b'));
+s = await j(`select public.line_oa_kit_quota_status($1)`, [U('b')]);
+assert.equal(s.plan, 'navigator');
+assert.equal(s.extraTwdLeft, 54 + 20);
+
+// 9. Sandbox payments grant nothing.
+r = await settle(await order(U('d'), 'navigator_month', 990, 'sandbox'), U('d'));
+assert.equal(r.status, 'test_paid');
+assert.deepEqual(await j(`select public.line_oa_kit_quota_status($1)`, [U('d')]), { paid: false });
+
+// 10. Subscribed to the 秘書版 today, then upgraded today: one row, larger limit, usage kept.
+await j(`select public.line_oa_kit_subscription_extend($1, 1, 'manual')`, [U('e')]);
+await j(`select public.line_oa_kit_quota_status($1)`, [U('e')]);
+await db.query(`update public.line_oa_kit_quota_periods set used_twd = 9 where line_subject=$1`, [
+  U('e'),
+]);
+r = await settle(await order(U('e'), 'navigator_month', 990), U('e'));
+const rows = await period(U('e'));
+assert.equal(rows.length, 1);
+assert.equal(Number(rows[0].limit_twd), 198);
+assert.equal(Number(rows[0].used_twd), 9);
+console.log('ALL NAVIGATOR SUBSCRIPTION TESTS PASSED');

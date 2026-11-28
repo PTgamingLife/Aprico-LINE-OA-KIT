@@ -18,6 +18,11 @@ export const PRODUCTS: Record<string, { amount: number; name: string }> = {
   topup30: { amount: 30, name: 'Aprico AI 秘書加值 NT$30' },
   topup50: { amount: 50, name: 'Aprico AI 秘書加值 NT$50' },
 };
+// 領航者版 (includes the 秘書版; no referral discount). Offered only when the switch is on.
+export const NAVIGATOR_PRODUCTS: Record<string, { amount: number; name: string }> = {
+  navigator_month: { amount: 990, name: 'Aprico 領航者版月費（1 個月）' },
+  navigator_year: { amount: 9900, name: 'Aprico 領航者版年費（12 個月）' },
+};
 const BUILD_PAGE = 'https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/build.html';
 const MEMBER_PAGE = 'https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/member.html';
 export const RENEW_URL = 'https://liff.line.me/2012197506-Vmb4O5iT/build.html?renew=1';
@@ -44,7 +49,13 @@ export async function billingAction(
   const config = payConfig(env);
   const { data: quota } = await db.rpc('line_oa_kit_quota_status', { p_subject: subject });
   const status = quota?.paid === true ? quota : { paid: false };
+  const navigatorOffer = env('LINE_OA_KIT_NAVIGATOR_OFFER_ENABLED') === 'true';
+  const navigatorActive = status.paid && status.plan === 'navigator';
   if (b.action === 'sub_status') {
+    // What upgrading now would turn into extra quota; shown before the owner pays.
+    const { data: quote } = navigatorOffer
+      ? await db.rpc('line_oa_kit_navigator_quote', { p_subject: subject })
+      : { data: null };
     const { data: last } = await db
       .from(table)
       .select('*')
@@ -58,6 +69,7 @@ export async function billingAction(
       mode: config.mode,
       order: publicOrder(last),
       products: PRODUCTS,
+      ...(navigatorOffer ? { navigator: { products: NAVIGATOR_PRODUCTS, quote: quote ?? null } } : {}),
     });
   }
   // 加值碼: free months handed out by the operator. No payment, so it works without LINE Pay.
@@ -72,8 +84,17 @@ export async function billingAction(
   if (!config.enabled) return respond({ error: 'LINE Pay 尚未開放，請聯絡 Aprico' }, 503);
 
   if (b.action === 'sub_create') {
-    const listed = PRODUCTS[b.product];
+    const listed = PRODUCTS[b.product] ?? (navigatorOffer ? NAVIGATOR_PRODUCTS[b.product] : undefined);
     if (!listed) return respond({ error: '方案不存在' }, 400);
+    if (b.product in NAVIGATOR_PRODUCTS) {
+      // The page shows the conversion and the push-quota note; the owner must have agreed.
+      if (b.acceptNavigator !== true)
+        return respond({ error: '請先確認領航者版的說明', code: 'accept_required' }, 400);
+    } else if (navigatorActive && (b.product === 'month' || b.product === 'year'))
+      return respond(
+        { error: '你目前是領航者版，請續訂領航者版。', code: 'navigator_active' },
+        409,
+      );
     // Membership prices carry the referral discount (3 friends 10% off, 5 friends 20% off).
     let product = listed;
     if (b.product === 'month' || b.product === 'year') {

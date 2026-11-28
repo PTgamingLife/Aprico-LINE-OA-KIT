@@ -10,6 +10,7 @@ import {
 } from './oaw-build-model.ts';
 import { GUIDES } from './build-guides.js';
 import { Guide, Intro, INTRO_KEY, PromoCode, Step } from './BuildGuide.jsx';
+import NavigatorOffer, { SecretaryPlans } from './NavigatorOffer.jsx';
 import { seal } from './seal.js';
 import './oaw-build.css';
 import './build-sky.css';
@@ -69,11 +70,11 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
     setGate('ready');
     if (!s?.error) setStatus(s);
   }
-  async function pay(product) {
+  async function pay(product, extra) {
     setBusy(true);
     setError(null);
     try {
-      const r = await api({ action: 'sub_create', product });
+      const r = await api({ action: 'sub_create', product, ...extra });
       if (r.order?.paymentUrl) location.href = r.order.paymentUrl;
     } catch (e) {
       setError(e);
@@ -208,24 +209,7 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
         ) : (
           <p>包含 AI 秘書、每日整理與介面修改的使用額度，用 LINE Pay 付款。</p>
         )}
-        <div className="plans">
-          <button
-            className="btn brand"
-            type="button"
-            disabled={busy || !billing?.available}
-            onClick={() => pay('month')}
-          >
-            {billing?.quota?.paid ? '續訂 1 個月' : '月繳'} NT$180
-          </button>
-          <button
-            className="btn brand"
-            type="button"
-            disabled={busy || !billing?.available}
-            onClick={() => pay('year')}
-          >
-            {billing?.quota?.paid ? '續訂 1 年' : '年繳'} NT$1,800（多送 2 個月）
-          </button>
-        </div>
+        <SecretaryPlans billing={billing} busy={busy} pay={pay} />
         {billing?.quota?.paid && (
           <div className="plans">
             <button className="btn" type="button" disabled={busy} onClick={() => pay('topup30')}>
@@ -237,6 +221,7 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
           </div>
         )}
         <PromoCode api={api} onDone={refresh} />
+        <NavigatorOffer billing={billing} busy={busy} pay={pay} />
         {billing && !billing.available && (
           <p className="oaw-note">LINE Pay 暫時無法使用，請聯絡 Aprico。</p>
         )}
