@@ -87,3 +87,4 @@ export function Step({ n, title, done, open, children }) {
 }
 
 export { default as PromoCode } from './PromoCode.jsx';
+export { default as SupabaseProject } from './SupabaseProject.jsx';

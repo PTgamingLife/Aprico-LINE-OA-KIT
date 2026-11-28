@@ -55,6 +55,7 @@
   font-weight: 600;
 }
 .oaw-build input,
+.oaw-build select,
 .oaw-build textarea {
   font: inherit;
   font-weight: 400;

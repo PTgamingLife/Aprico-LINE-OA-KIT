@@ -125,7 +125,7 @@ export function setupTrouble(error: unknown, setupOk = false) {
     return {
       step: 5,
       title: 'Supabase 免費專案已經滿了',
-      fix: '免費帳號最多 2 個專案。請在第 5 步展開「已經有 Supabase 專案想直接用？」填入要沿用的專案 ID，或先到 Supabase 刪掉一個不用的專案。',
+      fix: '免費帳號最多 2 個專案。請在第 5 步重新貼上 Access Token，再到第 6 步的「資料庫專案」選單選一個既有的專案來用，或先到 Supabase 刪掉一個不用的專案。',
     };
   if (/LINE Channel|Channel ID|Secret 不正確|LINE Login/i.test(e))
     return {

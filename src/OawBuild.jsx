@@ -9,7 +9,7 @@ import {
   setupTrouble,
 } from './oaw-build-model.ts';
 import { GUIDES } from './build-guides.js';
-import { Guide, Intro, INTRO_KEY, PromoCode, Step } from './BuildGuide.jsx';
+import { Guide, Intro, INTRO_KEY, PromoCode, Step, SupabaseProject } from './BuildGuide.jsx';
 import NavigatorOffer, { SecretaryPlans } from './NavigatorOffer.jsx';
 import { WORDS } from './build-words.js';
 import { seal } from './seal.js';
@@ -379,20 +379,6 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
         </div>
         <small>免費註冊後，產生一組 sbp_ 開頭的 Access Token 貼在下面。</small>
         {field('SUPABASE_ACCESS_TOKEN')}
-        <details open={outward}>
-          <summary>{w.sbSummary}</summary>
-          <label>
-            使用既有專案的 Project ID（選填）
-            <input
-              value={sbRef}
-              autoComplete="off"
-              placeholder="例如：abcdefghijklmnopqrst"
-              className={sbRef && !/^[a-z]{20}$/.test(sbRef.trim()) ? 'bad' : ''}
-              onChange={(e) => setSbRef(e.target.value)}
-            />
-            <small>Supabase 專案網址 supabase.com/dashboard/project/ 後面那 20 個英文字母。</small>
-          </label>
-        </details>
       </Step>
 
       <Step n="6" title="開始打造" done={phase !== 'idle'} open={connected && idle}>
@@ -406,6 +392,7 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
             換一個
           </button>
         </p>
+        <SupabaseProject token={keys.SUPABASE_ACCESS_TOKEN} value={sbRef} onChange={setSbRef} />
         {!keysOk && <p className="oaw-note">把第 4、5 步的代碼都填好，這顆按鈕就會亮起來。</p>}
         {retry && (
           <div className="oaw-error">
