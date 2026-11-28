@@ -77,7 +77,7 @@ export const GUIDES = {
       '右上角頭像 → Account preferences → Access Tokens（或再按一次「打開 Supabase」）。',
       '按「Generate new token」，名稱隨意填（例如 secretary），按產生。',
       '畫面會出現一串 sbp_ 開頭的文字，只會顯示這一次，馬上複製貼到下面那一格。',
-      '如果你已經自己建好一個 Project 想直接用，展開下面「已經有 Supabase 專案想直接用？」填入那個專案的 ID。',
+      '如果你已經自己建好一個 Project 想直接用，貼上 Token 後，第 6 步的「資料庫專案」選單會列出來，直接選它。',
     ],
     link: ['打開 Supabase ↗', 'https://supabase.com/dashboard/account/tokens'],
   },
