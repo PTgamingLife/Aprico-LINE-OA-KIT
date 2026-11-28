@@ -12,7 +12,14 @@ await db.exec(`
     product text not null constraint line_oa_kit_quota_orders_product_check
       check (product in ('month', 'year', 'topup30', 'topup50')),
     amount integer not null, environment text not null, status text not null default 'pending',
-    transaction_id text, updated_at timestamptz default now(), settled_at timestamptz);`);
+    transaction_id text, updated_at timestamptz default now(), settled_at timestamptz);
+  create table public.line_oa_kit_billing_reminders (line_subject text, paid_until date, kind text);
+  create table public.line_oa_kit_promo_codes (code_hash text primary key, months int not null, max_uses int not null,
+    valid_until timestamptz not null, note text not null default '');
+  create table public.line_oa_kit_promo_uses (code_hash text, line_subject text, used_at timestamptz default now(), primary key (code_hash, line_subject));
+  create table public.line_oa_kit_promo_tries (line_subject text, day date, tries int not null default 0, primary key (line_subject, day));
+  create schema extensions;
+  create function extensions.digest(t text, kind text) returns bytea language sql immutable as $f$ select sha256(convert_to(t, 'UTF8')) $f$;`);
 const m = 'supabase/migrations/';
 for (const f of [
   '20261112000100_oaw_subscription_quota',
@@ -187,4 +194,87 @@ const rows = await period(U('e'));
 assert.equal(rows.length, 1);
 assert.equal(Number(rows[0].limit_twd), 198);
 assert.equal(Number(rows[0].used_twd), 9);
+
+// 11. 「下個月改為秘書版月費」: only for a 領航者版 member; shows in the status; can be undone.
+const sub = async (u) =>
+  (await db.query(`select * from public.line_oa_kit_subscriptions where line_subject=$1`, [u]))
+    .rows[0];
+const day = (d) => new Date(d).toISOString().slice(0, 10);
+assert.equal(
+  (await j(`select public.line_oa_kit_navigator_next($1,'secretary')`, [U('a')])).error,
+  'not_navigator',
+);
+s = await j(`select public.line_oa_kit_navigator_next($1,'secretary')`, [U('e')]);
+assert.equal(s.plan, 'navigator');
+assert.equal(s.nextPlan, 'secretary');
+assert.equal(
+  (await j(`select public.line_oa_kit_navigator_next($1,'navigator')`, [U('e')])).nextPlan,
+  undefined,
+);
+await j(`select public.line_oa_kit_navigator_next($1,'secretary')`, [U('e')]);
+
+// 12. Paying the 秘書版 month early: 領航者版 runs to its end, the 秘書版 month follows it.
+const endE = day((await sub(U('e'))).paid_until);
+r = await settle(await order(U('e'), 'month', 180), U('e'));
+let row = await sub(U('e'));
+assert.equal(day(row.navigator_until), endE);
+assert.ok(day(row.paid_until) > endE);
+s = await j(`select public.line_oa_kit_quota_status($1)`, [U('e')]);
+assert.equal(s.plan, 'navigator');
+assert.equal(s.navigatorUntil, endE);
+assert.equal(
+  (await j(`select public.line_oa_kit_navigator_next($1,'navigator')`, [U('e')])).error,
+  'switch_paid',
+);
+// Renewing the 領航者版 after that moves the 秘書版 month later instead of losing it.
+await settle(await order(U('e'), 'navigator_month', 990), U('e'));
+row = await sub(U('e'));
+assert.ok(day(row.navigator_until) > endE);
+assert.equal(row.next_plan, 'secretary');
+
+// 13. When navigator_until arrives the member is on the 秘書版: NT$36 limit, upgrade converts again.
+await db.query(
+  `update public.line_oa_kit_subscriptions set started_on = (current_date - interval '2 months')::date,
+  navigator_until = current_date, paid_until = (current_date + interval '1 month')::date where line_subject=$1`,
+  [U('e')],
+);
+await db.query(`delete from public.line_oa_kit_quota_periods where line_subject=$1`, [U('e')]);
+s = await j(`select public.line_oa_kit_quota_status($1)`, [U('e')]);
+assert.equal(s.plan, 'secretary');
+assert.equal(s.nextPlan, undefined);
+assert.equal(Number((await period(U('e')))[0].limit_twd), 36);
+assert.equal((await sub(U('e'))).navigator_until, null);
+
+// 14. Reminders name the fee that is due.
+for (const [c, plan, next] of [
+  ['f', 'navigator', null],
+  ['0', 'navigator', 'secretary'],
+  ['1', 'secretary', null],
+])
+  await db.query(
+    `insert into public.line_oa_kit_subscriptions (line_subject, status, started_on, paid_until, source, plan, next_plan)
+    values ($1, 'active', current_date - 27, (now() at time zone 'Asia/Taipei')::date + 3, 'manual', $2, $3)`,
+    [U(c), plan, next],
+  );
+const due = (await db.query(`select * from public.line_oa_kit_billing_due()`)).rows;
+const planOf = (c) => due.find((d) => d.line_subject === U(c))?.plan;
+assert.deepEqual([planOf('f'), planOf('0'), planOf('1')], ['navigator', 'switch', 'secretary']);
+
+// 15. 加值碼: 秘書版 codes are refused for a 領航者版 member; a 領航者版 code gives 領航者版 months.
+await db.exec(`insert into public.line_oa_kit_promo_codes (code_hash, months, max_uses, valid_until, plan) values
+  (encode(sha256('sec'), 'hex'), 1, 9, now() + interval '1 day', 'secretary'),
+  (encode(sha256('nav'), 'hex'), 1, 9, now() + interval '1 day', 'navigator');`);
+const redeem = (u, code) => j(`select public.line_oa_kit_promo_redeem($1,$2)`, [u, code]);
+assert.equal((await redeem(U('f'), 'sec')).error, 'navigator_member');
+assert.equal(
+  (await db.query(`select count(*)::int n from public.line_oa_kit_promo_uses`)).rows[0].n,
+  0,
+); // not used up
+r = await redeem(U('1'), 'sec');
+assert.equal(r.plan, 'secretary');
+r = await redeem(U('1'), 'nav');
+assert.equal(r.ok, true);
+assert.equal(r.plan, 'navigator');
+assert.equal(r.creditTwd, 180 + 180); // this month untouched, plus the month the 秘書版 code just gave
+assert.equal((await j(`select public.line_oa_kit_quota_status($1)`, [U('1')])).plan, 'navigator');
 console.log('ALL NAVIGATOR SUBSCRIPTION TESTS PASSED');

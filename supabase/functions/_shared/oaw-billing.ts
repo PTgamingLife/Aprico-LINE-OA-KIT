@@ -4,13 +4,14 @@
 import { checkoutUrl, linePay, payConfig, verifiedPayment } from './linepay-client.ts';
 import { priceFor } from './aprico-member.ts';
 
-export const BILLING_ACTIONS = ['sub_status', 'sub_create', 'sub_confirm', 'sub_redeem'];
+export const BILLING_ACTIONS = ['sub_status', 'sub_create', 'sub_confirm', 'sub_redeem', 'sub_plan_next'];
 const REDEEM_ERRORS: Record<string, string> = {
   unknown: '找不到這組加值碼，請再確認一次。',
   expired: '這組加值碼已經過期了。',
   already: '你已經用過這組加值碼了。',
   full: '這組加值碼的名額已經用完了。',
   too_many: '今天試太多次了，請明天再試。',
+  navigator_member: '這組加值碼限秘書版使用；領航者版請使用領航者加值碼。',
 };
 export const PRODUCTS: Record<string, { amount: number; name: string }> = {
   month: { amount: 180, name: 'Aprico AI 秘書月費（1 個月）' },
@@ -79,7 +80,33 @@ export async function billingAction(
     const { data, error } = await db.rpc('line_oa_kit_promo_redeem', { p_subject: subject, p_code: code });
     if (error || !data?.ok)
       return respond({ error: REDEEM_ERRORS[data?.error] ?? '加值碼暫時無法使用，請稍後再試。' }, error ? 503 : 400);
-    return respond({ ok: true, months: data.months, paidUntil: data.paidUntil });
+    return respond({
+      ok: true,
+      months: data.months,
+      paidUntil: data.paidUntil,
+      plan: data.plan === 'navigator' ? 'navigator' : 'secretary',
+    });
+  }
+  // 「下個月改為秘書版月費」 and its undo. No payment: the renewal reminder asks for the fee.
+  if (b.action === 'sub_plan_next') {
+    if (b.plan !== 'secretary' && b.plan !== 'navigator') return respond({ error: '方案不存在' }, 400);
+    const { data, error } = await db.rpc('line_oa_kit_navigator_next', {
+      p_subject: subject,
+      p_plan: b.plan,
+    });
+    if (error) return respond({ error: '暫時無法更改，請稍後再試。' }, 503);
+    if (data?.error)
+      return respond(
+        {
+          error:
+            data.error === 'switch_paid'
+              ? '秘書版月費已經付款，領航者版到期後就會改為秘書版。想繼續使用領航者版，直接續訂即可。'
+              : '目前不是領航者版，無法更改。',
+          code: data.error,
+        },
+        409,
+      );
+    return respond({ quota: data });
   }
   if (!config.enabled) return respond({ error: 'LINE Pay 尚未開放，請聯絡 Aprico' }, 503);
 
@@ -90,7 +117,11 @@ export async function billingAction(
       // The page shows the conversion and the push-quota note; the owner must have agreed.
       if (b.acceptNavigator !== true)
         return respond({ error: '請先確認領航者版的說明', code: 'accept_required' }, 400);
-    } else if (navigatorActive && (b.product === 'month' || b.product === 'year'))
+    } else if (
+      navigatorActive &&
+      status.nextPlan !== 'secretary' &&
+      (b.product === 'month' || b.product === 'year')
+    )
       return respond(
         { error: '你目前是領航者版，請續訂領航者版。', code: 'navigator_active' },
         409,
@@ -270,12 +301,28 @@ async function sha256(s: string) {
   return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export function reminderCard(kind: 'soon' | 'due', paidUntil: string) {
-  const title = kind === 'soon' ? '月費即將到期' : '月費今天到期';
+export function reminderCard(
+  kind: 'soon' | 'due',
+  paidUntil: string,
+  plan: 'secretary' | 'navigator' | 'switch' = 'secretary',
+) {
+  const when = kind === 'soon' ? `到 ${paidUntil}` : `今天（${paidUntil}）到期`;
+  const title =
+    plan === 'secretary'
+      ? kind === 'soon'
+        ? '月費即將到期'
+        : '月費今天到期'
+      : kind === 'soon'
+        ? '領航者版即將到期'
+        : '領航者版今天到期';
   const body =
-    kind === 'soon'
-      ? `你的 AI 秘書訂閱到 ${paidUntil}。續訂後，官方帳號的 AI 秘書與每日整理會繼續運作。`
-      : `你的 AI 秘書訂閱今天（${paidUntil}）到期。續訂後就能繼續使用，年繳 NT$3,870 可省 NT$570。`;
+    plan === 'navigator'
+      ? `你的領航者版${when}。續訂 NT$990／月後，對外官方帳號與 AI 秘書會繼續運作。`
+      : plan === 'switch'
+        ? `你的領航者版${when}，你已選擇之後改為秘書版月費 NT$180。付款後 AI 秘書會繼續運作；對外官方帳號用到 AI 的功能會暫時停用。`
+        : kind === 'soon'
+          ? `你的 AI 秘書訂閱到 ${paidUntil}。續訂後，官方帳號的 AI 秘書與每日整理會繼續運作。`
+          : `你的 AI 秘書訂閱今天（${paidUntil}）到期。續訂後就能繼續使用，年繳 NT$3,870 可省 NT$570。`;
   return {
     type: 'flex',
     altText: `${title}：${body}`,
@@ -331,9 +378,11 @@ export async function billingReminders(
   let sent = 0;
   for (const row of due ?? []) {
     // Record first, so a retry never sends the same reminder twice.
-    const { error: dup } = await db.from('line_oa_kit_billing_reminders').insert(row);
+    const { error: dup } = await db
+      .from('line_oa_kit_billing_reminders')
+      .insert({ line_subject: row.line_subject, paid_until: row.paid_until, kind: row.kind });
     if (dup) continue;
-    await push(row.line_subject, [reminderCard(row.kind, row.paid_until)]).catch(() => {});
+    await push(row.line_subject, [reminderCard(row.kind, row.paid_until, row.plan)]).catch(() => {});
     sent++;
   }
   return Response.json({ ok: true, sent });

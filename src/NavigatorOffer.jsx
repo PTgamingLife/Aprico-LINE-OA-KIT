@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 const nt = (n) => `NT$${Number(n).toLocaleString('en-US')}`;
 
-/** 秘書版 month / year. Hidden for a 領航者版 owner, who renews the 領航者版 instead. */
+/** 秘書版 month / year. Hidden for a 領航者版 owner, whose card below has its own buttons. */
 export function SecretaryPlans({ billing, busy, pay }) {
   const paid = billing?.quota?.paid;
   if (paid && billing.quota.plan === 'navigator') return null;
@@ -30,20 +30,108 @@ export function quoteText(q) {
   return `${month}${later}，付款後立即加入，用不完會留到下個月。`;
 }
 
+/** A 領航者版 member: renew, or change to the 秘書版 fee from next month. */
+function Member({ billing, busy, pay, api, onDone, products }) {
+  const [note, setNote] = useState('');
+  const [working, setWorking] = useState(false);
+  const q = billing.quota;
+  const off = busy || working || !billing.available;
+  const switching = q.nextPlan === 'secretary';
+  const paidAhead = Boolean(q.navigatorUntil); // 秘書版 months are already paid for
+  async function next(plan) {
+    setWorking(true);
+    setNote('');
+    try {
+      await api({ action: 'sub_plan_next', plan });
+      await onDone?.();
+    } catch (e) {
+      setNote(e?.message || '暫時無法更改，請稍後再試。');
+    } finally {
+      setWorking(false);
+    }
+  }
+  return (
+    <>
+      <p>
+        到 {q.navigatorUntil ?? q.paidUntil} 為止。你的秘書帳號和對外官方帳號共用同一份 AI 額度。
+      </p>
+      {paidAhead ? (
+        <p className="quote">
+          之後會改為秘書版，秘書版月費已付到 {q.paidUntil}
+          。想繼續使用領航者版，直接續訂即可，秘書版的月數會往後順延。
+        </p>
+      ) : (
+        switching && (
+          <p className="quote">
+            已設定下個月改為秘書版月費 NT$180。到期前 3
+            天會收到收費提醒，也可以現在先付。改為秘書版後，對外官方帳號用到 AI
+            的功能會暫時停用，沒用完的額外額度不會保留。
+          </p>
+        )
+      )}
+      {switching && !paidAhead ? (
+        <div className="plans">
+          <button className="btn brand" type="button" disabled={off} onClick={() => pay('month')}>
+            先付秘書版月費 NT$180
+          </button>
+          <button className="btn" type="button" disabled={off} onClick={() => next('navigator')}>
+            繼續使用領航者版
+          </button>
+        </div>
+      ) : (
+        <div className="plans">
+          <button
+            className="btn brand"
+            type="button"
+            disabled={off}
+            onClick={() => pay('navigator_month', { acceptNavigator: true })}
+          >
+            續訂 1 個月 {nt(products.navigator_month.amount)}
+          </button>
+          <button
+            className="btn brand"
+            type="button"
+            disabled={off}
+            onClick={() => pay('navigator_year', { acceptNavigator: true })}
+          >
+            續訂 1 年 {nt(products.navigator_year.amount)}（多送 2 個月）
+          </button>
+        </div>
+      )}
+      <button className="btn" type="button" disabled>
+        打造對外官方帳號（準備中）
+      </button>
+      {!switching && (
+        <button className="link" type="button" disabled={off} onClick={() => next('secretary')}>
+          下個月改為秘書版月費
+        </button>
+      )}
+      {note && <p className="oaw-error">{note}</p>}
+    </>
+  );
+}
+
 /** 領航者版: shown only when Aprico has turned the offer on (billing.navigator). */
-export default function NavigatorOffer({ billing, busy, pay }) {
+export default function NavigatorOffer({ billing, busy, pay, api, onDone }) {
   const [agreed, setAgreed] = useState(false);
   const offer = billing?.navigator;
   if (!offer) return null;
   const { navigator_month: month, navigator_year: year } = offer.products;
   const active = billing.quota?.paid && billing.quota.plan === 'navigator';
+  const off = busy || !billing.available || !agreed;
   const buy = (product) => pay(product, { acceptNavigator: true });
-  const off = busy || !billing.available || (!active && !agreed);
   return (
     <section className="navigator" aria-label="領航者版">
       <h3>{active ? '領航者版已開通' : '開啟領航者帳號功能'}</h3>
       {active ? (
-        <p>到 {billing.quota.paidUntil} 為止。你的秘書帳號和對外官方帳號共用同一份 AI 額度。</p>
+        <Member
+          billing={billing}
+          busy={busy}
+          pay={pay}
+          api={api}
+          onDone={onDone}
+          products={offer.products}
+        />
       ) : (
         <>
           <p className="price">
@@ -60,30 +148,25 @@ export default function NavigatorOffer({ billing, busy, pay }) {
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
             我了解：LINE 的推播則數由兩個官方帳號各自計算，不會合併。
           </label>
+          <div className="plans">
+            <button
+              className="btn brand"
+              type="button"
+              disabled={off}
+              onClick={() => buy('navigator_month')}
+            >
+              月繳 {nt(month.amount)}
+            </button>
+            <button
+              className="btn brand"
+              type="button"
+              disabled={off}
+              onClick={() => buy('navigator_year')}
+            >
+              年繳 {nt(year.amount)}（多送 2 個月）
+            </button>
+          </div>
         </>
-      )}
-      <div className="plans">
-        <button
-          className="btn brand"
-          type="button"
-          disabled={off}
-          onClick={() => buy('navigator_month')}
-        >
-          {active ? '續訂 1 個月' : '月繳'} {nt(month.amount)}
-        </button>
-        <button
-          className="btn brand"
-          type="button"
-          disabled={off}
-          onClick={() => buy('navigator_year')}
-        >
-          {active ? '續訂 1 年' : '年繳'} {nt(year.amount)}（多送 2 個月）
-        </button>
-      </div>
-      {active && (
-        <button className="btn" type="button" disabled>
-          打造對外官方帳號（準備中）
-        </button>
       )}
     </section>
   );

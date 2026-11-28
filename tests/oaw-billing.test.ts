@@ -20,7 +20,7 @@ const env =
 const ORDER = '11111111-1111-4111-8111-111111111111';
 const TX = '2026111312345678901';
 
-function fakeDb({ paid = false, order = null as any, plan = 'secretary' } = {}) {
+function fakeDb({ paid = false, order = null as any, plan = 'secretary', nextPlan = undefined as any } = {}) {
   const rpcs: any[] = [],
     updates: any[] = [];
   let row: any = order;
@@ -52,7 +52,9 @@ function fakeDb({ paid = false, order = null as any, plan = 'secretary' } = {}) 
     rpc: async (name: string, args: any) => {
       rpcs.push({ name, args });
       if (name === 'line_oa_kit_quota_status')
-        return { data: paid ? { paid: true, percentLeft: 90, plan } : { paid: false } };
+        return { data: paid ? { paid: true, percentLeft: 90, plan, nextPlan } : { paid: false } };
+      if (name === 'line_oa_kit_navigator_next')
+        return { data: plan === 'navigator' ? { paid: true, plan, nextPlan: args.p_plan } : { error: 'not_navigator' } };
       if (name === 'line_oa_kit_navigator_quote')
         return { data: { plan: 'secretary', percentLeft: 30, monthsLeft: 0, creditTwd: 54 } };
       if (name === 'line_oa_kit_quota_order_settle')
@@ -62,7 +64,7 @@ function fakeDb({ paid = false, order = null as any, plan = 'secretary' } = {}) 
           data:
             args.p_code === 'AIClass'
               ? { ok: true, months: 1, paidUntil: '2026-12-28' }
-              : { error: args.p_code === 'Full' ? 'full' : 'unknown' },
+              : { error: args.p_code === 'Full' ? 'full' : args.p_code === 'Sec' ? 'navigator_member' : 'unknown' },
         };
       if (name === 'line_oa_kit_billing_due')
         return { data: [{ line_subject: subject, paid_until: '2026-12-12', kind: 'soon' }] };
@@ -189,7 +191,7 @@ test('加值碼 opens a free month without LINE Pay; wrong, full and oversized c
   // LINE Pay is off here: the code still works.
   const off = () => undefined;
   const ok = await billingAction({ action: 'sub_redeem', code: ' AIClass ' }, db, subject, respond, off);
-  assert.deepEqual(await ok.json(), { ok: true, months: 1, paidUntil: '2026-12-28' });
+  assert.deepEqual(await ok.json(), { ok: true, months: 1, paidUntil: '2026-12-28', plan: 'secretary' });
   assert.deepEqual(db.rpcs.at(-1), { name: 'line_oa_kit_promo_redeem', args: { p_subject: subject, p_code: 'AIClass' } });
   const bad = await billingAction({ action: 'sub_redeem', code: 'nope' }, db, subject, respond, off);
   assert.equal(bad.status, 400);
@@ -272,4 +274,28 @@ test('a 領航者版 owner cannot buy a 秘書版 month in its place', async () 
   assert.equal(res.status, 409);
   assert.equal((await res.json()).code, 'navigator_active');
   assert.equal(pay.calls.length, 0);
+});
+
+test('下個月改為秘書版月費: a 領航者版 member can choose it, then pay the 秘書版 fee', async () => {
+  const pay = linePayApi();
+  const call = (b: any, db: any) => billingAction(b, db, subject, respond, navEnv, pay.fetcher as any);
+  const chosen = await call({ action: 'sub_plan_next', plan: 'secretary' }, fakeDb({ paid: true, plan: 'navigator' }));
+  assert.equal((await chosen.json()).quota.nextPlan, 'secretary');
+  assert.equal((await call({ action: 'sub_plan_next', plan: 'secretary' }, fakeDb({ paid: true }))).status, 409);
+  assert.equal((await call({ action: 'sub_plan_next', plan: 'free' }, fakeDb({ paid: true }))).status, 400);
+  const res = await call(
+    { action: 'sub_create', product: 'month' },
+    fakeDb({ paid: true, plan: 'navigator', nextPlan: 'secretary' }),
+  );
+  assert.equal(res.status, 200);
+  assert.ok(pay.calls.includes('POST /v4/payments/request'));
+});
+
+test('a 秘書版 加值碼 is refused for a 領航者版 member; reminders name the fee that is due', async () => {
+  const res = await billingAction({ action: 'sub_redeem', code: 'Sec' }, fakeDb({ paid: true, plan: 'navigator' }), subject, respond, navEnv);
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /限秘書版/);
+  assert.match(reminderCard('soon', '2026-12-29', 'navigator').altText, /領航者版即將到期.*NT\$990/);
+  assert.match(reminderCard('due', '2026-12-29', 'switch').altText, /改為秘書版月費 NT\$180/);
+  assert.match(reminderCard('soon', '2026-12-29').altText, /月費即將到期/);
 });

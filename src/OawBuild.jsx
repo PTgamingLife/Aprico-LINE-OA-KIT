@@ -221,7 +221,7 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
           </div>
         )}
         <PromoCode api={api} onDone={refresh} />
-        <NavigatorOffer billing={billing} busy={busy} pay={pay} />
+        <NavigatorOffer billing={billing} busy={busy} pay={pay} api={api} onDone={refresh} />
         {billing && !billing.available && (
           <p className="oaw-note">LINE Pay 暫時無法使用，請聯絡 Aprico。</p>
         )}
