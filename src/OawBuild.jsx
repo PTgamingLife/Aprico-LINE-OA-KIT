@@ -13,6 +13,7 @@ import { Guide, Intro, INTRO_KEY, PromoCode, Step, SupabaseProject } from './Bui
 import NavigatorOffer, { SecretaryPlans } from './NavigatorOffer.jsx';
 import { WORDS } from './build-words.js';
 import { seal } from './seal.js';
+import { useSavedKeys } from './useSavedKeys.js';
 import './oaw-build.css';
 import './build-sky.css';
 
@@ -118,7 +119,8 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
   useEffect(() => {
     clearInterval(timer.current);
     if (phase === 'running') timer.current = setInterval(refresh, 10000);
-    if (phase === 'done' && !removed)
+    // status.finished: access was already removed after an earlier visit.
+    if (phase === 'done' && !removed && !status?.finished)
       api({ action: 'oaw_build_finish', projectId })
         .then(() => setRemoved(true))
         .catch(() => {});
@@ -130,8 +132,10 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
   // so a blank field means "keep what I gave last time".
   const retry = phase === 'failed';
   const trouble = retry ? setupTrouble(status?.setupError, status?.ok) : null;
-  const keyOk = (...names) =>
-    names.every((n) => (retry && !String(keys[n] || '').trim()) || cleanKey(n, keys[n]));
+  // Codes typed earlier are already in the member's GitHub (sealed): a blank field keeps them.
+  const saved = useSavedKeys(api, projectId, connected && (phase === 'idle' || retry), keys);
+  const kept = (n) => (retry || saved.includes(n)) && !String(keys[n] || '').trim();
+  const keyOk = (...names) => names.every((n) => kept(n) || cleanKey(n, keys[n]));
   const lineOk = keyOk('OAW_LINE_MSG_ID', 'OAW_LINE_MSG_SECRET', 'OAW_LINE_LOGIN_ID', 'OAW_LINE_LOGIN_SECRET');
   const sbOk = keyOk('SUPABASE_ACCESS_TOKEN');
   const idle = phase === 'idle' || phase === 'failed';
@@ -144,11 +148,12 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
           value={keys[name] || ''}
           autoComplete="off"
           spellCheck={false}
-          placeholder={retry ? '留空＝沿用上次填的' : ''}
+          placeholder={kept(name) ? '已儲存 ✓（要更換才需要重填）' : ''}
           className={keys[name] && !cleanKey(name, keys[name]) ? 'bad' : ''}
           onChange={(e) => setKeys({ ...keys, [name]: e.target.value })}
         />
         {keys[name] && !cleanKey(name, keys[name]) && <small>格式不太對，請再複製一次。</small>}
+        {saved.includes(name) && <small className="ok">✓ 已存進你的 GitHub，離開再回來也不用重填</small>}
       </label>
     );
   };
@@ -240,7 +245,7 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
         n="2"
         title={w.nameTitle}
         done={gate === 'ready' && answered}
-        open={gate === 'ready' && !connected}
+        open={gate === 'ready' && !connected && phase !== 'done'}
       >
         <label>
           {w.nameLabel}
@@ -257,8 +262,9 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
       <Step
         n="3"
         title={w.homeTitle}
-        done={connected}
-        open={gate === 'ready' && answered && !connected}
+        // Once the build is done Aprico's access is removed again: the step stays ticked.
+        done={connected || phase === 'done'}
+        open={gate === 'ready' && answered && !connected && phase !== 'done'}
       >
         <ol>
           <li>
@@ -451,11 +457,15 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
             </button>
           </li>
           <li>
+            卡片會帶你到自己的官方帳號，文字已經打好，<b>按送出</b>。看到「連接完成」才算成功；沒有任何回應的話，回到第
+            1 點確認 Webhook 有開啟，再重傳一次「{w.connectWord}」（連接碼 10 分鐘內有效）。
+          </li>
+          <li>
             {w.afterConnect}
           </li>
         </ol>
         {status?.basicId && <p className="oaw-note">你的官方帳號：{status.basicId}</p>}
-        {removed && <p className="oaw-note">✓ Aprico 已移除對你 GitHub 的存取。</p>}
+        {(removed || status?.finished) && <p className="oaw-note">✓ Aprico 已移除對你 GitHub 的存取。</p>}
       </Step>
 
       {error && (

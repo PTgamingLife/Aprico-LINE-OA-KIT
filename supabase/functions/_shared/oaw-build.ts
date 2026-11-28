@@ -7,6 +7,7 @@ import { validOawConfig } from './oaw-api.ts';
 
 export const OAW_ACTIONS = [
   'oaw_build_key',
+  'oaw_build_save',
   'oaw_build_start',
   'oaw_build_status',
   'oaw_build_finish',
@@ -91,6 +92,28 @@ export async function setVariable(
   }
 }
 
+/**
+ * The status file of a finished build, read without a token from the member's public repo.
+ * Null unless it says the setup succeeded; `finished` tells the page access was already removed.
+ */
+export async function finishedStatus(repo: string, f: typeof fetch) {
+  const res = await f(`https://raw.githubusercontent.com/${repo}/main/oaw/status.json`, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
+  }).catch(() => null);
+  const status = res?.ok ? await res.json().catch(() => null) : null;
+  if (status?.ok !== true || typeof status.steps !== 'object' || !status.steps) return null;
+  return {
+    ok: true,
+    steps: status.steps,
+    finishedAt: status.finished_at ?? null,
+    setupError: '',
+    basicId: typeof status.basic_id === 'string' ? status.basic_id : '',
+    run: null,
+    finished: true,
+  };
+}
+
 export async function readStatus(repo: string, token: string, f: typeof fetch) {
   const file = await ghRequest(
     `/repos/${repo}/contents/oaw/status.json`,
@@ -158,7 +181,14 @@ export async function oawBuildAction(
     .eq('project_id', project.id)
     .eq('line_subject', subject)
     .maybeSingle();
-  if (!conn || conn.revoked_at || !/^[-\w.]+\/[-\w.]+$/.test(conn.full_name ?? ''))
+  const named = /^[-\w.]+\/[-\w.]+$/.test(conn?.full_name ?? '');
+  // After a finished build Aprico's access to the repo is removed. The page must still know
+  // the build is done, so the status is read from the public repo itself (no token).
+  if (b.action === 'oaw_build_status' && conn?.revoked_at && named) {
+    const done = await finishedStatus(conn.full_name, fetcher);
+    if (done) return respond(done);
+  }
+  if (!conn || conn.revoked_at || !named)
     return respond({ error: '請先連接 GitHub', code: 'github_binding_required' }, 409);
   const repo = conn.full_name;
   let token: string, jwt: string;
@@ -172,6 +202,12 @@ export async function oawBuildAction(
       );
     return respond({ error: 'GitHub 暫時無法存取', code: 'github_unavailable' }, 503);
   }
+  /** Names (never values) of the build codes already stored in the member's repo. */
+  const savedSecrets = async () => {
+    const listed = await ghRequest(`/repos/${repo}/actions/secrets?per_page=100`, token, 'GET', undefined, fetcher).catch(() => null);
+    const names = new Set((listed?.secrets ?? []).map((x: any) => x?.name));
+    return OAW_SECRETS.filter((n) => names.has(n));
+  };
   try {
     if (b.action === 'oaw_build_key') {
       // The customer's repo must come from the template: its setup workflow has to exist.
@@ -191,7 +227,24 @@ export async function oawBuildAction(
         undefined,
         fetcher,
       );
-      return respond({ repo, keyId: key.key_id, key: key.key, secrets: OAW_SECRETS });
+      return respond({ repo, keyId: key.key_id, key: key.key, secrets: OAW_SECRETS, saved: await savedSecrets() });
+    }
+    // Each code is stored (sealed in the browser) in the member's own repo as soon as it is
+    // typed, so a reload or a failed try never asks for it again. Aprico cannot read it back.
+    if (b.action === 'oaw_build_save') {
+      const values = b.secrets ?? {};
+      const given = OAW_SECRETS.filter((n) => values[n] !== undefined);
+      if (typeof b.keyId !== 'string' || !given.length || !given.every((n) => sealed(values[n])))
+        return respond({ error: '金鑰資料不完整', code: 'secrets_invalid' }, 400);
+      for (const name of given)
+        await ghRequest(
+          `/repos/${repo}/actions/secrets/${name}`,
+          token,
+          'PUT',
+          { encrypted_value: values[name], key_id: b.keyId },
+          fetcher,
+        );
+      return respond({ saved: await savedSecrets() });
     }
     if (b.action === 'oaw_build_start') {
       const values = b.secrets ?? {};

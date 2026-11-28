@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OAW_SECRETS, oawBuildAction, projectPx } from '../supabase/functions/_shared/oaw-build.ts';
+import { OAW_SECRETS, finishedStatus, oawBuildAction, projectPx } from '../supabase/functions/_shared/oaw-build.ts';
 
 const subject = 'U' + 'b'.repeat(32);
 const project = { id: '3745cb07-abcd-4c70-8b2b-1626adfa14b1' };
@@ -76,7 +76,7 @@ test('missing App permissions send the owner to the GitHub approval page', async
 test('the browser gets the repo public key, never a token', async () => {
   const g = github();
   const out = await (await call({ action: 'oaw_build_key' }, db(), g)).json();
-  assert.deepEqual(out, { repo: 'cust/my-oa', keyId: 'k1', key: 'PUBKEY', secrets: OAW_SECRETS });
+  assert.deepEqual(out, { repo: 'cust/my-oa', keyId: 'k1', key: 'PUBKEY', secrets: OAW_SECRETS, saved: [] });
   assert.ok(g.calls.includes('DELETE /installation/token'));
 });
 
@@ -165,4 +165,42 @@ test('finish removes the App installation after a successful setup', async () =>
   const res = await call({ action: 'oaw_build_finish' }, db(), g);
   assert.deepEqual(await res.json(), { removed: true });
   assert.ok(g.calls.includes('DELETE /app/installations/7'));
+});
+
+test('after access was removed, the status of a finished build is read from the public repo', async () => {
+  const gone = db(true, { installation_id: 7, repository_id: 9, full_name: 'cust/my-oa', revoked_at: '2026-11-28T17:33:16Z' });
+  const seen: string[] = [];
+  const raw = (body: unknown, status = 200) => async (url: any) => (seen.push(String(url)), Response.json(body, { status }));
+  const done = await oawBuildAction({ action: 'oaw_build_status' }, gone, subject, project, respond, raw({ ok: true, steps: { liff: 'x', webhook: { success: true } }, basic_id: '@100abcde', finished_at: 'T' }) as any, async () => 'jwt');
+  assert.equal(done.status, 200);
+  assert.deepEqual(await done.json(), { ok: true, steps: { liff: 'x', webhook: { success: true } }, finishedAt: 'T', setupError: '', basicId: '@100abcde', run: null, finished: true });
+  assert.deepEqual(seen, ['https://raw.githubusercontent.com/cust/my-oa/main/oaw/status.json']); // no GitHub API, no token
+  // Not finished, unreadable (private repo) or not a status file: the page is told to connect GitHub.
+  for (const f of [raw({ ok: false, steps: {} }), raw({}, 404), raw({ ok: true })]) {
+    const r = await oawBuildAction({ action: 'oaw_build_status' }, gone, subject, project, respond, f as any, async () => 'jwt');
+    assert.equal(r.status, 409);
+  }
+  // Starting a build still needs a live connection.
+  assert.equal((await oawBuildAction({ action: 'oaw_build_key' }, gone, subject, project, respond, raw({ ok: true, steps: {} }) as any, async () => 'jwt')).status, 409);
+  assert.equal(await finishedStatus('cust/my-oa', (async () => { throw Error('offline'); }) as any), null);
+});
+
+test('a code is stored as soon as it is typed; the page is told which ones are already there (names only)', async () => {
+  const g = github();
+  const put: string[] = [];
+  const f = async (url: any, o: any) => {
+    const path = String(url).replace('https://api.github.com', '');
+    if (path.includes('/actions/secrets?')) return Response.json({ secrets: [{ name: 'OAW_LINE_MSG_ID' }, { name: 'SOMETHING_ELSE' }, ...put.map((name) => ({ name }))] });
+    if (o.method === 'PUT' && path.includes('/actions/secrets/')) put.push(path.split('/').pop()!);
+    return g.fetcher(url, o);
+  };
+  const run = (b: any) => oawBuildAction(b, db(), subject, project, respond, f as any, async () => 'jwt');
+  assert.deepEqual((await (await run({ action: 'oaw_build_key' })).json()).saved, ['OAW_LINE_MSG_ID']);
+  const r = await run({ action: 'oaw_build_save', keyId: 'k1', secrets: { OAW_LINE_MSG_SECRET: 'QUJD', NOT_OURS: 'QUJD' } });
+  assert.deepEqual(put, ['OAW_LINE_MSG_SECRET']); // only the build codes are written
+  assert.deepEqual((await r.json()).saved, ['OAW_LINE_MSG_ID', 'OAW_LINE_MSG_SECRET']);
+  // Nothing to save, an unsealed value, or no key id: refused, nothing written.
+  for (const bad of [{ secrets: {} }, { secrets: { OAW_LINE_MSG_ID: 'plain text!' } }, { secrets: { OAW_LINE_MSG_ID: 'QUJD' }, keyId: undefined }])
+    assert.equal((await run({ action: 'oaw_build_save', keyId: 'k1', ...bad })).status, 400);
+  assert.equal(put.length, 1);
 });
