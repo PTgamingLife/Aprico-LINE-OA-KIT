@@ -13,7 +13,7 @@ export default function PromoCode({ api, onDone }) {
     setNote(null);
     try {
       const r = await api({ action: 'sub_redeem', code: code.trim() });
-      setNote({ ok: true, text: `開通成功！會員到 ${r.paidUntil}。` });
+      setNote({ ok: true, text: `開通成功！${r.plan === 'navigator' ? '領航者版' : '會員'}到 ${r.paidUntil}。` });
       setCode('');
       await onDone?.();
     } catch (err) {
