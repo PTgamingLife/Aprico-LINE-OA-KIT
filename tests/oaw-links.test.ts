@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanScope, inboxUrl, oawLinks } from '../supabase/functions/_shared/oaw-links.ts';
+import { navigatorState, pairWaiting } from '../supabase/functions/_shared/oaw-outward.ts';
 
 // Small in-memory stand-in for the Supabase query builder (only what oawLinks uses).
 function memoryDb() {
@@ -41,6 +42,7 @@ function memoryDb() {
         delete: () => ((mode = 'delete'), q),
         eq: (k: string, v: any) => (filters.push((r) => r[k] === v), q),
         neq: (k: string, v: any) => (filters.push((r) => r[k] !== v), q),
+        is: (k: string, v: any) => (filters.push((r) => (r[k] ?? null) === v), q),
         gt: (k: string, v: any) => (filters.push((r) => r[k] > v), q),
         gte: (k: string, v: any) => (filters.push((r) => r[k] >= v), q),
         in: (k: string, v: any[]) => (filters.push((r) => v.includes(r[k])), q),
@@ -178,4 +180,82 @@ test('daily limit, outsiders and revoke', async () => {
     left.map((m: any) => m.kind),
     ['revoked'], // pending notices are cleared on revoke,
   );
+});
+
+// ---- 領航者版: the owner's 秘書版 account (A) and 對外官方帳號 (B) pair by ownership ----
+const OWNER = 'U' + 'a'.repeat(32);
+function twoAccounts() {
+  const db = memoryDb();
+  db.from('line_oa_kit_navigator').insert({ project_id: B, source: 'plan', line_subject: OWNER });
+  db.from('line_oa_kit_runtime_keys').insert({ project_id: A, line_subject: OWNER, revoked_at: null });
+  db.from('line_oa_kit_runtime_keys').insert({ project_id: B, line_subject: OWNER, revoked_at: null });
+  return db;
+}
+
+test('the outward account asks to pair, the secretary answers, and both are linked without a code', async () => {
+  const db = twoAccounts();
+  const ga = { project_id: A, line_subject: OWNER },
+    gb = { project_id: B, line_subject: OWNER };
+  // Nothing links them yet: the outward account is the one told to ask.
+  assert.equal(await pairWaiting(db, ga), false);
+  assert.equal(await pairWaiting(db, gb, true), true);
+  const asked = await call(db, B, { op: 'pair', key, inbox: inboxB });
+  assert.deepEqual(asked, { status: 200, body: { pending: true } });
+  assert.equal(await pairWaiting(db, ga), true);
+  assert.equal(await pairWaiting(db, gb, true), false);
+  // Asking again (the app was set up again) does not make a second link.
+  await call(db, B, { op: 'pair', key, inbox: inboxB });
+  assert.equal(db.tables.line_oa_kit_links.length, 1);
+  // A pending pairing is not listed as a link, and has no code to accept.
+  assert.deepEqual((await call(db, A, { op: 'list' })).body.links, []);
+
+  const answered = await call(db, A, { op: 'pair', key, inbox: inboxA });
+  assert.equal(answered.status, 200);
+  assert.equal(answered.body.link.status, 'active');
+  assert.equal(answered.body.link.myLabel, 'AI 秘書');
+  assert.equal(answered.body.link.peerLabel, '對外官方帳號');
+  // The outward account may report everything; the secretary takes it all into tonight's digest.
+  assert.equal(answered.body.link.peerScope.send.events, true);
+  assert.equal(answered.body.link.scope.accept.expenses, true);
+  assert.equal(answered.body.link.scope.autoDigest, true);
+  assert.equal(answered.body.link.scope.send.events, false);
+  assert.equal(await pairWaiting(db, ga), false);
+  assert.equal(await pairWaiting(db, gb, true), false);
+  // The outward account is told the secretary answered.
+  assert.equal(db.tables.line_oa_kit_link_queue.at(-1).kind, 'accepted');
+  assert.equal(db.tables.line_oa_kit_link_queue.at(-1).to_project, B);
+  // Pairing again returns the same link.
+  assert.equal((await call(db, B, { op: 'pair', key, inbox: inboxB })).body.link.status, 'active');
+  assert.equal(db.tables.line_oa_kit_links.length, 1);
+  // And the link works like any other.
+  const sent = await call(db, B, { op: 'send', linkId: answered.body.link.id, kind: 'notices', sealed: 'x' });
+  assert.equal(sent.body.queued, true);
+});
+
+test('pairing needs an outward account, and only links the same owner', async () => {
+  const db = memoryDb();
+  db.from('line_oa_kit_runtime_keys').insert({ project_id: A, line_subject: OWNER, revoked_at: null });
+  assert.equal((await call(db, A, { op: 'pair', key, inbox: inboxA })).status, 404);
+  assert.equal((await call(db, A, { op: 'pair', key: 'bad', inbox: inboxA })).status, 400);
+  // Someone else's outward account is never the sibling.
+  db.from('line_oa_kit_navigator').insert({ project_id: B, source: 'plan', line_subject: 'U' + 'c'.repeat(32) });
+  assert.equal((await call(db, A, { op: 'pair', key, inbox: inboxA })).status, 404);
+  assert.equal(db.tables.line_oa_kit_links, undefined);
+});
+
+test('an outward account stays public but its AI pauses when the owner leaves the 領航者版', async () => {
+  const db = twoAccounts();
+  db.from('line_oa_kit_navigator').insert({ project_id: '33333333-3333-4333-8333-333333333333', source: 'code' });
+  const state = (project: string, quota: any) =>
+    navigatorState(db, { project_id: project, line_subject: OWNER }, quota);
+  assert.deepEqual(await state(B, { paid: true, plan: 'navigator' }), { plan: 'navigator', outward: true, aiPaused: false });
+  assert.deepEqual(await state(B, { paid: true, plan: 'secretary' }), { plan: 'navigator', outward: true, aiPaused: true });
+  assert.deepEqual(await state(B, { paid: false }), { plan: 'navigator', outward: true, aiPaused: true });
+  assert.deepEqual(await state(A, { paid: true, plan: 'navigator' }), { plan: 'secretary', outward: false, aiPaused: false });
+  // An account unlocked with a code is not tied to the subscription plan.
+  assert.deepEqual(await state('33333333-3333-4333-8333-333333333333', { paid: true, plan: 'secretary' }), {
+    plan: 'navigator',
+    outward: false,
+    aiPaused: false,
+  });
 });

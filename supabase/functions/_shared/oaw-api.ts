@@ -16,7 +16,8 @@
 import RELEASE from './oaw-release.json' with { type: 'json' };
 import { claudeText, meteredText } from './metered-text.ts';
 import { oawLinks } from './oaw-links.ts';
-import { isNavigator, oawUnlock } from './oaw-navigator.ts';
+import { oawUnlock } from './oaw-navigator.ts';
+import { navigatorState, statusExtras } from './oaw-outward.ts';
 import { TALLY_INSTRUCTIONS, TALLY_SCHEMA, tallyInput, tallyOutput } from './oaw-tally.ts';
 import { ORB_INSTRUCTIONS, ORB_SCHEMA, orbInput, orbOutput } from './oaw-orb.ts';
 import { COMPOSE_INSTRUCTIONS, COMPOSE_SCHEMA, composeInput, composeOutput } from './oaw-compose.ts';
@@ -203,12 +204,13 @@ export async function oawApi(
       .eq('project_id', grant.project_id)
       .maybeSingle();
     if (lock.error) return respond({ error: 'runtime_unavailable' }, 503);
+    const quota = await oawQuota(db, grant);
     return respond({
-      ...(await oawQuota(db, grant)),
+      ...quota,
       locked: Boolean(lock.data),
       // The newest released version, so the app can tell its owner when an update is waiting.
       latest: RELEASE.version,
-      plan: (await isNavigator(db, grant.project_id)) ? 'navigator' : 'secretary',
+      ...(await statusExtras(db, grant, quota, body)),
     });
   }
   if (route === 'unlock') {
@@ -221,6 +223,8 @@ export async function oawApi(
     if (lock.error || lock.data) return respond({ error: 'owner_locked' }, 423);
     return oawUnlock(body, db, grant.project_id, respond);
   }
+  // Below spends AI quota: an outward account is paused while its owner is off the 領航者版.
+  if ((await navigatorState(db, grant)).aiPaused) return respond({ error: 'navigator_paused' }, 402);
 
   const meter = (
     purpose: string,

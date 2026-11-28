@@ -1,6 +1,7 @@
 import { BILLING_ACTIONS, billingAction } from '../_shared/oaw-billing.ts';
 import { MEMBER_ACTIONS, memberAction } from '../_shared/aprico-member.ts';
 import { OAW_ACTIONS, oawBuildAction } from '../_shared/oaw-build.ts';
+import { outwardOpen, outwardProject } from '../_shared/oaw-outward.ts';
 import { UPDATE_ACTIONS, oawUpdateAction } from '../_shared/oaw-update.ts';
 import { SECURITY_ACTIONS, oawSecurityAction } from '../_shared/oaw-security.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.116.0';
@@ -195,9 +196,19 @@ Deno.serve(async (req: Request) => {
         .order('updated_at', { ascending: false })
         .limit(50);
       if (error) return response({ error: '讀取失敗，請稍後重試' }, 503);
+      // 領航者版: which project is the outward account, and the Supabase project the
+      // secretary account runs in (offered again when the outward account is built).
+      const outwardId = await outwardProject(db, identity.sub).catch(() => null);
+      const { data: keys } = await db
+        .from('line_oa_kit_runtime_keys')
+        .select('project_id,app_ref')
+        .eq('line_subject', identity.sub)
+        .is('revoked_at', null);
       return response({
         projects: data,
         displayName: typeof identity.name === 'string' ? identity.name : 'LINE 會員',
+        outwardId,
+        sharedRef: (keys ?? []).find((k: any) => k.project_id !== outwardId && k.app_ref)?.app_ref ?? null,
       });
     }
     if (
@@ -222,6 +233,7 @@ Deno.serve(async (req: Request) => {
         'deploy_acceptance',
         'runtime_key_rotate',
         'runtime_key_revoke',
+        'outward_open',
         ...OAW_ACTIONS,
         ...UPDATE_ACTIONS,
         ...SECURITY_ACTIONS,
@@ -257,6 +269,7 @@ Deno.serve(async (req: Request) => {
             );
           },
         );
+      if (b.action === 'outward_open') return await outwardOpen(db, identity.sub, project.id, response);
       if (OAW_ACTIONS.includes(b.action))
         return await oawBuildAction(b, db, identity.sub, project, response);
       if (UPDATE_ACTIONS.includes(b.action))

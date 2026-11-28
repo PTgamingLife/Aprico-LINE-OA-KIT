@@ -31,7 +31,7 @@ export function quoteText(q) {
 }
 
 /** A 領航者版 member: renew, or change to the 秘書版 fee from next month. */
-function Member({ billing, busy, pay, api, onDone, products }) {
+function Member({ billing, busy, pay, api, onDone, onOutward, products }) {
   const [note, setNote] = useState('');
   const [working, setWorking] = useState(false);
   const q = billing.quota;
@@ -98,9 +98,11 @@ function Member({ billing, busy, pay, api, onDone, products }) {
           </button>
         </div>
       )}
-      <button className="btn" type="button" disabled>
-        打造對外官方帳號（準備中）
-      </button>
+      {onOutward && (
+        <button className="btn" type="button" disabled={busy || working} onClick={onOutward}>
+          打造對外官方帳號
+        </button>
+      )}
       {!switching && (
         <button className="link" type="button" disabled={off} onClick={() => next('secretary')}>
           下個月改為秘書版月費
@@ -112,7 +114,7 @@ function Member({ billing, busy, pay, api, onDone, products }) {
 }
 
 /** 領航者版: shown only when Aprico has turned the offer on (billing.navigator). */
-export default function NavigatorOffer({ billing, busy, pay, api, onDone }) {
+export default function NavigatorOffer({ billing, busy, pay, api, onDone, onOutward }) {
   const [agreed, setAgreed] = useState(false);
   const offer = billing?.navigator;
   if (!offer) return null;
@@ -130,6 +132,7 @@ export default function NavigatorOffer({ billing, busy, pay, api, onDone }) {
           pay={pay}
           api={api}
           onDone={onDone}
+          onOutward={onOutward}
           products={offer.products}
         />
       ) : (

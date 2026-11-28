@@ -4,9 +4,12 @@
 //   2. The owner sends it in their own OA. That OA posts the code to /connect and gets a
 //      runtime key, which goes straight from here into the customer's own Supabase.
 //   3. The owner gets a notice here with a button to revoke the key.
+import { outwardProject } from './oaw-outward.ts';
 import { issueRuntimeKey, runtimeKeyDigest } from './runtime-ai.ts';
 
 export const CONNECT_WORDS = ['連接我的OA', '連接我的 OA', '連接我的oa', '連接我的 oa'];
+// 領航者版: the same step for the owner's second account (對外官方帳號).
+export const OUTWARD_WORDS = ['連接我的對外OA', '連接我的對外 OA', '連接我的對外oa', '連接我的對外 oa'];
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
 export const CODE_RE = /^[A-HJ-NP-Z2-9]{10}$/;
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -58,10 +61,9 @@ type GatewayDeps = {
 export async function connectGateway(event: any, deps: GatewayDeps) {
   if (!deps.authenticated || event.source?.type !== 'user') return false;
   const subject = event.source.userId;
-  const isAsk =
-    event.type === 'message' &&
-    event.message?.type === 'text' &&
-    CONNECT_WORDS.includes(String(event.message.text ?? '').trim());
+  const said = event.type === 'message' && event.message?.type === 'text' ? String(event.message.text ?? '').trim() : '';
+  const outward = OUTWARD_WORDS.includes(said);
+  const isAsk = outward || CONNECT_WORDS.includes(said);
   const revoke =
     event.type === 'postback' && String(event.postback?.data ?? '').startsWith(REVOKE_PREFIX);
   if (!isAsk && !revoke) return false;
@@ -90,13 +92,19 @@ export async function connectGateway(event: any, deps: GatewayDeps) {
     await say('尚未訂閱', '訂閱月費後就能把 AI 秘書連接到你的官方帳號。');
     return true;
   }
-  const { data: project } = await deps.db
+  // An owner can have two accounts; each word connects its own one.
+  const outwardId = await outwardProject(deps.db, subject);
+  if (outward && !outwardId) {
+    await say('還沒有對外官方帳號', '請先在 Aprico 的建置中心打造對外官方帳號，再回來連接。');
+    return true;
+  }
+  const { data: mine } = await deps.db
     .from('line_oa_kit_designs')
     .select('id')
     .eq('line_subject', subject)
     .order('updated_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .limit(5);
+  const project = outward ? { id: outwardId } : (mine ?? []).find((p: any) => p.id !== outwardId);
   if (!project?.id) {
     await say('還沒有專案', '請先在 Aprico 完成建置，再回來連接。');
     return true;
@@ -113,8 +121,8 @@ export async function connectGateway(event: any, deps: GatewayDeps) {
     return true;
   }
   await say(
-    '連接你的官方帳號',
-    `按下方按鈕，選你自己的官方帳號，直接按送出就完成。\n\n連接碼 ${code}（10 分鐘內有效，只能用一次）`,
+    outward ? '連接你的對外官方帳號' : '連接你的官方帳號',
+    `按下方按鈕，選你${outward ? '對外的' : '自己的'}官方帳號，直接按送出就完成。\n\n連接碼 ${code}（10 分鐘內有效，只能用一次）`,
     {
       type: 'uri',
       label: '選擇我的官方帳號',

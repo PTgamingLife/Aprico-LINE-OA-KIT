@@ -4,6 +4,7 @@ import { themes, emptyDraft, validateDraft, actionNames } from './model.ts';
 import './style.css';
 import './fresh.js';
 import OawBuild from './OawBuild.jsx';
+import OaTabs, { openOutward } from './OaTabs.jsx';
 import OawUpdate, { UPDATE_FLAG } from './OawUpdate.jsx';
 import OawSecurity, { SECURITY_FLAG } from './OawSecurity.jsx';
 import { launchGithub } from './github-launch.js';
@@ -48,6 +49,8 @@ function App() {
     [busy, setBusy] = useState(false),
     [status, setStatus] = useState(''),
     [error, setError] = useState(false);
+  // 領航者版: the member's second project (對外官方帳號) and the Supabase project to share.
+  const [outward, setOutward] = useState({ id: null, sharedRef: '' });
   const [current, setCurrent] = useState(null),
     [baseline, setBaseline] = useState(JSON.stringify(emptyDraft())),
     [saved, setSaved] = useState(''),
@@ -141,9 +144,14 @@ function App() {
           }
           setUser(data.displayName);
           setProjects(data.projects);
+          setOutward({ id: data.outwardId || null, sharedRef: data.sharedRef || '' });
           const params = new URLSearchParams(location.search),
             requested = params.get('project') || sessionStorage.getItem('aprico-selected-project');
-          const selected = data.projects.find((p) => p.id === requested) || data.projects[0];
+          // Without a choice, the page opens on the secretary account, never the outward one.
+          const selected =
+            data.projects.find((p) => p.id === requested) ||
+            data.projects.find((p) => p.id !== data.outwardId) ||
+            data.projects[0];
           if (selected) {
             accept(selected);
             sessionStorage.setItem('aprico-selected-project', selected.id);
@@ -638,12 +646,18 @@ function App() {
               ) : isUpdate() ? (
                 <OawUpdate key={current?.id || 'none'} api={api} projectId={current?.id} />
               ) : (
-                <OawBuild
-                  key={current?.id || 'none'}
-                  api={api}
-                  projectId={current?.id}
-                  projectName={draft.oaName || draft.name}
-                />
+                <>
+                  <OaTabs projects={projects} outwardId={outward.id} currentId={current?.id} />
+                  <OawBuild
+                    key={current?.id || 'none'}
+                    api={api}
+                    projectId={current?.id}
+                    projectName={draft.oaName || draft.name}
+                    outward={Boolean(current?.id) && current.id === outward.id}
+                    sharedRef={outward.sharedRef}
+                    onOutward={() => openOutward(api, outward.id)}
+                  />
+                </>
               )}
             </div>
           </>
