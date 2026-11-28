@@ -176,7 +176,7 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
         keyId: k.keyId,
         secrets,
         template: answers.template,
-        config: initialConfig(answers),
+        config: initialConfig(answers, outward),
         sbRef: sbRef.trim(),
       });
       setKeys({}); // nothing secret stays in the page

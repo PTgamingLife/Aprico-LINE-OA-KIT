@@ -43,3 +43,16 @@ test('a Supabase account without an organization is explained, old and new wordi
   // A token error that happens to mention organizations_read is still a permission problem.
   assert.match(setupTrouble('Missing required permission(s): organizations_read').title, /權限不夠/);
 });
+
+test('a 對外官方帳號 starts with a welcome and four menu cells for customers', () => {
+  const c = initialConfig({ template: 'general', oaName: '小美甜點工作室', goal: '' }, true);
+  assert.ok(validOawConfig(c));
+  assert.match(c.welcome, /歡迎加入小美甜點工作室/);
+  assert.deepEqual(
+    c.cells.slice(0, 4).map((cell: any) => cell.label),
+    ['關於我們', '服務項目', '聯絡我們', '最新消息'],
+  );
+  assert.ok(c.cells.slice(0, 4).every((cell: any) => cell.action === 'message' && cell.content));
+  assert.ok(c.cells.slice(4).every((cell: any) => !cell.label));
+  assert.equal(c.secretary, true);
+});
