@@ -1,4 +1,4 @@
--- 每日關心「早晨語音」: speech is billed by the length of the audio, not by tokens, so the
+-- 每日關心「早晨語音」: speech is billed by the character, not by tokens, so the
 -- function passes the cost in US dollars. Same rules as line_oa_kit_quota_settle: the charge
 -- can never exceed what was held, and an unknown outcome (null) keeps the hold.
 create or replace function public.line_oa_kit_quota_settle_usd(p_request text, p_usd numeric, p_usage jsonb)
