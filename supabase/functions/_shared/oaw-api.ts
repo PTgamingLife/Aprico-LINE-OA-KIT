@@ -9,6 +9,9 @@
 //   /study   → { title, focus, questions }  one day's quiz from one part of the material; metered
 //   /voice   → { say, ops, answer, done }  one turn of the spoken briefing; metered
 //   /compose → { text }  group announcement polish/write, group questions; metered
+//   /morning → { headline, points, cheer, say }  每日關心: the morning card and briefing; metered
+//   /night   → { say }  每日關心: the closing words of the evening check-in; metered
+//   /speak   → audio/mpeg  a briefing as speech, billed by its length
 // Nothing the app sends is stored here except the usage row written by metering.
 import RELEASE from './oaw-release.json' with { type: 'json' };
 import { claudeText, meteredText } from './metered-text.ts';
@@ -20,6 +23,18 @@ import { COMPOSE_INSTRUCTIONS, COMPOSE_SCHEMA, composeInput, composeOutput } fro
 import { FIT_INSTRUCTIONS, FIT_SCHEMA, fitInput, fitOutput } from './oaw-fit.ts';
 import { STUDY_INSTRUCTIONS, STUDY_SCHEMA, studyInput, studyOutput } from './oaw-study.ts';
 import { VOICE_INSTRUCTIONS, VOICE_SCHEMA, voiceInput, voiceOutput } from './oaw-voice.ts';
+import {
+  MORNING_INSTRUCTIONS,
+  MORNING_SCHEMA,
+  NIGHT_INSTRUCTIONS,
+  NIGHT_SCHEMA,
+  TTS_MAX_CHARS,
+  morningInput,
+  morningOutput,
+  nightInput,
+  nightOutput,
+  speak,
+} from './oaw-daily.ts';
 import { runtimeKeyDigest } from './runtime-ai.ts';
 
 const MAX_BODY = 16000;
@@ -156,7 +171,14 @@ export function cleanDigest(d: any) {
 
 const requestIdOk = (id: unknown) => typeof id === 'string' && /^[A-Za-z0-9_-]{12,80}$/.test(id);
 
-export async function oawApi(req: Request, db: any, aiKey: string, fetcher: typeof fetch = fetch) {
+export async function oawApi(
+  req: Request,
+  db: any,
+  aiKey: string,
+  fetcher: typeof fetch = fetch,
+  // Speech runs on OpenAI; without its key /speak answers 503 and the app sends the card alone.
+  ttsKey = '',
+) {
   if (req.method !== 'POST') return respond({ error: 'method_not_allowed' }, 405);
   const route = new URL(req.url).pathname.split('/').pop();
   const grant = await oawGrant(req, db);
@@ -372,6 +394,39 @@ export async function oawApi(req: Request, db: any, aiKey: string, fetcher: type
       );
       if (!out) return respond({ error: 'voice_invalid' }, 502);
       return respond(out);
+    }
+    if (route === 'morning') {
+      const v = requestIdOk(body.requestId) ? morningInput(body) : null;
+      if (!v) return respond({ error: 'invalid_input' }, 400);
+      const out = morningOutput(
+        JSON.parse(await meter('morning', JSON.stringify(v.input), MORNING_INSTRUCTIONS, MORNING_SCHEMA, 'oaw_morning')),
+        v,
+      );
+      if (!out) return respond({ error: 'morning_invalid' }, 502);
+      return respond(out);
+    }
+    if (route === 'night') {
+      const input = requestIdOk(body.requestId) ? nightInput(body) : null;
+      if (!input) return respond({ error: 'invalid_input' }, 400);
+      const out = nightOutput(
+        JSON.parse(await meter('night', JSON.stringify(input), NIGHT_INSTRUCTIONS, NIGHT_SCHEMA, 'oaw_night')),
+      );
+      if (!out) return respond({ error: 'night_invalid' }, 502);
+      return respond(out);
+    }
+    if (route === 'speak') {
+      const text = typeof body.text === 'string' ? body.text.replace(/\s+/g, ' ').trim() : '';
+      if (!requestIdOk(body.requestId) || !text || text.length > TTS_MAX_CHARS)
+        return respond({ error: 'invalid_input' }, 400);
+      const { audio, ms } = await speak(
+        db,
+        ttsKey,
+        { id: `oaw-speak:${grant.project_id}:${body.requestId}`, projectId: grant.project_id, subject: grant.line_subject, text },
+        fetcher,
+      );
+      return new Response(audio, {
+        headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Audio-Ms': String(ms) },
+      });
     }
     if (route === 'compose') {
       const c = requestIdOk(body.requestId) ? composeInput(body) : null;
