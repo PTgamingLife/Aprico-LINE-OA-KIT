@@ -36,8 +36,10 @@ export const MORNING_INSTRUCTIONS =
   'Card: headline is one warm line of at most 18 characters. points are at most 4 short reminders ' +
   '(each at most 28 characters) taken only from events and todos, today first; [] when there are none. ' +
   'cheer is one encouraging sentence of at most 40 characters.\n' +
-  '`say` is read aloud by a text-to-speech voice: natural spoken Chinese, as a real secretary talking to ' +
-  'someone they care about. No emoji, symbols, lists, markdown or brackets; say times the way people ' +
+  '`say` is read aloud by a text-to-speech voice with a cute cartoon character: casual everyday Taiwanese ' +
+  'Mandarin, the way a cheerful little secretary chats with someone they are close to. Short sentences, ' +
+  'spoken particles where they come naturally (喔、啦、嘛、呀), nothing formal or written-style ' +
+  '(no 您, no 祝您, no 請記得). No emoji, symbols, lists, markdown or brackets; say times the way people ' +
   'speak (早上十點, 下午三點半), never 10:00.\n' +
   `length short: \`say\` is a greeting and one encouraging sentence, at most ${SAY_SHORT - 10} characters ` +
   '(about ten seconds).\n' +
@@ -163,41 +165,53 @@ export function nightOutput(out: any) {
 }
 
 // ---- Speech ----
-export const TTS_MODEL = 'gpt-4o-mini-tts';
+// A grown-up voice raised about three semitones, so it sounds like the cartoon secretary.
+export const TTS_MODEL = 'tts-1-hd';
 export const TTS_VOICE = 'nova';
 export const TTS_MAX_CHARS = 320;
-/** Billing estimate for speech (the audio endpoint reports no usage): US$ per minute of audio. */
-export const TTS_USD_PER_MINUTE = 0.015;
-/** Held before the call; a full-length briefing is about 75 seconds. */
+/** The API's raw audio: 24 kHz, 16-bit, mono. */
+export const TTS_RATE = 24000;
+export const TTS_PITCH = 1.19;
+/** Spoken slower, because raising the pitch shortens the audio by the same factor. */
+const TTS_SPEED = 0.9;
+/** Speech is billed by the character: US$30 per million. */
+export const TTS_USD_PER_CHAR = 0.00003;
+/** Held before the call; the longest text costs about a third of this. */
 export const TTS_HOLD_USD = 0.03;
-const TTS_STYLE =
-  '用溫暖、親切、帶著笑意的台灣華語說話，像一位貼心的秘書在早晨輕聲提醒，語速自然不急。';
 
-const V1L3 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
-  V2L3 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
-
-/** Length of a constant-bitrate MP3 in milliseconds (0 when it is not one). */
-export function mp3Millis(b: Uint8Array) {
-  let at = 0;
-  // Skip an ID3v2 tag (its size is four 7-bit bytes).
-  if (b.length > 10 && b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33)
-    at = 10 + ((b[6] & 127) << 21) + ((b[7] & 127) << 14) + ((b[8] & 127) << 7) + (b[9] & 127);
-  for (const end = Math.min(b.length - 4, at + 8192); at < end; at++) {
-    if (b[at] !== 0xff || (b[at + 1] & 0xe0) !== 0xe0) continue;
-    const version = (b[at + 1] >> 3) & 3, // 3 = MPEG1, 2 = MPEG2, 0 = MPEG2.5
-      layer = (b[at + 1] >> 1) & 3; // 1 = layer III
-    const kbps = (version === 3 ? V1L3 : V2L3)[b[at + 2] >> 4];
-    if (version === 1 || layer !== 1 || !kbps) continue;
-    return Math.round(((b.length - at) * 8) / kbps);
+/** The same audio played `factor` times faster and higher (linear resampling). */
+export function raisePitch(pcm: Int16Array, factor = TTS_PITCH) {
+  const out = new Int16Array(Math.floor(pcm.length / factor));
+  for (let i = 0; i < out.length; i++) {
+    const at = i * factor,
+      a = Math.floor(at),
+      f = at - a;
+    out[i] = Math.round(pcm[a] * (1 - f) + (pcm[a + 1] ?? pcm[a]) * f);
   }
-  return 0;
+  return out;
 }
 
-export const speechUsd = (ms: number) =>
-  Math.min(TTS_HOLD_USD, Math.max(0.001, Math.ceil((ms / 60000) * TTS_USD_PER_MINUTE * 10000) / 10000));
+export type Mp3Encode = (pcm: Int16Array, rate: number) => Promise<Uint8Array<ArrayBuffer>>;
+
+/** Mono PCM as a 64 kbps MP3 (LINE plays MP3 and M4A only). */
+async function lameMp3(pcm: Int16Array, rate: number) {
+  const { Mp3Encoder } = await import('npm:@breezystack/lamejs@1.2.7');
+  const encoder = new Mp3Encoder(1, rate, 64),
+    parts: Int8Array[] = [], // lamejs returns signed bytes
+    step = 1152 * 32;
+  for (let i = 0; i < pcm.length; i += step) parts.push(encoder.encodeBuffer(pcm.subarray(i, i + step)));
+  parts.push(encoder.flush());
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) (out.set(p, at), (at += p.length));
+  return out;
+}
+
+export const speechUsd = (characters: number) =>
+  Math.min(TTS_HOLD_USD, Math.max(0.001, Math.ceil(Math.round(characters * TTS_USD_PER_CHAR * 1e6) / 100) / 10000));
 
 /**
- * `text` as an MP3, billed to the owner's quota by the length of the audio. Throws the same
+ * `text` as an MP3, billed to the owner's quota by the length of the text. Throws the same
  * codes as meteredText (points_insufficient, rate_limited…) or platform_ai_unavailable.
  */
 export async function speak(
@@ -205,6 +219,7 @@ export async function speak(
   ttsKey: string,
   request: { id: string; projectId: string; subject: string; text: string },
   fetcher: typeof fetch = fetch,
+  encode: Mp3Encode = lameMp3,
 ) {
   if (!ttsKey) throw Error('platform_ai_unavailable');
   const { data: held, error } = await db.rpc('line_oa_kit_quota_reserve', {
@@ -218,6 +233,7 @@ export async function speak(
   if (held.error) throw Error(held.error);
   let audio: Uint8Array<ArrayBuffer> | null = null,
     ms = 0,
+    spoken = false,
     refused = false;
   try {
     const res = await fetcher('https://api.openai.com/v1/audio/speech', {
@@ -229,27 +245,30 @@ export async function speak(
         model: TTS_MODEL,
         voice: TTS_VOICE,
         input: request.text,
-        instructions: TTS_STYLE,
-        response_format: 'mp3',
+        speed: TTS_SPEED,
+        response_format: 'pcm',
       }),
     });
     if (res.ok) {
-      audio = new Uint8Array(await res.arrayBuffer());
-      ms = mp3Millis(audio);
+      const raw = await res.arrayBuffer();
+      spoken = raw.byteLength > 1;
+      const pcm = raisePitch(new Int16Array(raw, 0, raw.byteLength >> 1));
+      ms = Math.round((pcm.length / TTS_RATE) * 1000);
+      if (ms > 0) audio = await encode(pcm, TTS_RATE);
     } else {
       // The API refused the request, so nothing was billed there: release the hold.
       refused = true;
       console.warn('speech request refused', res.status);
     }
   } finally {
-    // Known length: charge for it. Refused: charge nothing. Anything else: keep the hold.
+    // The API answered with audio: charge for the text. Refused: charge nothing. Anything else: keep the hold.
     const settled = await db.rpc('line_oa_kit_quota_settle_usd', {
       p_request: request.id,
-      p_usd: ms > 0 ? speechUsd(ms) : refused ? 0 : null,
+      p_usd: spoken ? speechUsd(request.text.length) : refused ? 0 : null,
       p_usage: { model: TTS_MODEL, characters: request.text.length, audioMs: ms, feature: 'speak' },
     });
     if (settled.error) throw Error('points_settlement_failed');
   }
-  if (!audio || ms <= 0) throw Error('platform_ai_incomplete');
+  if (!audio?.length || ms <= 0) throw Error('platform_ai_incomplete');
   return { audio, ms };
 }

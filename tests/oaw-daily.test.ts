@@ -4,12 +4,14 @@ import {
   SAY_LONG,
   SAY_SHORT,
   TTS_HOLD_USD,
+  TTS_PITCH,
+  TTS_RATE,
   clipSpoken,
   morningInput,
   morningOutput,
-  mp3Millis,
   nightInput,
   nightOutput,
+  raisePitch,
   speak,
   speechUsd,
 } from '../supabase/functions/_shared/oaw-daily.ts';
@@ -64,24 +66,19 @@ test('night input and output', () => {
   assert.equal(nightOutput({ say: '' }), null);
 });
 
-/** A constant-bitrate MP3: MPEG2 layer III, 128 kbps, 24 kHz (what the speech API returns). */
-function mp3(seconds: number, id3 = false) {
-  const body = new Uint8Array(16000 * seconds);
-  body.set([0xff, 0xf3, 0xc4, 0xc4]);
-  if (!id3) return body;
-  const out = new Uint8Array(10 + 20 + body.length);
-  out.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 20]);
-  out.set(body, 30);
-  return out;
-}
+/** Raw speech as the API sends it: 24 kHz, 16-bit, mono. */
+const pcm = (seconds: number) => new Uint8Array(TTS_RATE * 2 * seconds);
+const encode = async (samples: Int16Array) => new Uint8Array(samples.length >> 4 || 1);
 
-test('audio length is read from the MP3 itself', () => {
-  assert.equal(mp3Millis(mp3(9)), 9000);
-  assert.equal(mp3Millis(mp3(60, true)), 60000);
-  assert.equal(mp3Millis(new Uint8Array(5000)), 0);
-  assert.equal(speechUsd(60000), 0.015);
-  assert.equal(speechUsd(1000), 0.001);
-  assert.equal(speechUsd(10 * 60000), TTS_HOLD_USD); // never more than what was held
+test('the voice is raised by resampling, and speech is billed by the character', () => {
+  const up = raisePitch(Int16Array.from({ length: 1190 }, (_, i) => i));
+  assert.equal(up.length, 1000);
+  assert.equal(up[0], 0);
+  assert.equal(up[100], 119);
+  assert.equal(up[999], 1189);
+  assert.equal(speechUsd(300), 0.009);
+  assert.equal(speechUsd(2), 0.001);
+  assert.equal(speechUsd(5000), TTS_HOLD_USD); // never more than what was held
 });
 
 function quotaDb(reserve: unknown = { reserved: 1 }) {
@@ -96,21 +93,23 @@ function quotaDb(reserve: unknown = { reserved: 1 }) {
 }
 const request = { id: 'oaw-speak:p:r', projectId: 'p', subject: 'U' + 'b'.repeat(32), text: '早安' };
 
-test('speech is held first and charged by the length of the audio', async () => {
+test('speech is held first and charged by the length of the text', async () => {
   const db = quotaDb();
   const r = await speak(db, 'k', request, (async (_u: string, init: any) => {
-    assert.equal(JSON.parse(init.body).input, '早安');
-    return new Response(mp3(30));
-  }) as any);
-  assert.equal(r.ms, 30000);
+    const sent = JSON.parse(init.body);
+    assert.equal(sent.input, '早安');
+    assert.equal(sent.response_format, 'pcm');
+    return new Response(pcm(30));
+  }) as any, encode);
+  assert.equal(r.ms, Math.round((Math.floor((TTS_RATE * 30) / TTS_PITCH) / TTS_RATE) * 1000));
   assert.deepEqual(db.calls.map((c) => c.name), ['line_oa_kit_quota_reserve', 'line_oa_kit_quota_settle_usd']);
   assert.equal(db.calls[0].args.p_max_usd, TTS_HOLD_USD);
-  assert.equal(db.calls[1].args.p_usd, 0.0075);
+  assert.equal(db.calls[1].args.p_usd, 0.001);
 });
 
 test('speech: no quota means no call; a refusal is free; an unknown outcome keeps the hold', async () => {
   let called = 0;
-  const count = (async () => (called++, new Response(mp3(1)))) as any;
+  const count = (async () => (called++, new Response(pcm(1)))) as any;
   await assert.rejects(speak(quotaDb({ error: 'points_insufficient' }), 'k', request, count), /points_insufficient/);
   await assert.rejects(speak(quotaDb(), '', request, count), /platform_ai_unavailable/);
   assert.equal(called, 0);
