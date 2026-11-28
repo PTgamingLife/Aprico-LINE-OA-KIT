@@ -9,7 +9,7 @@ import {
   setupTrouble,
 } from './oaw-build-model.ts';
 import { GUIDES } from './build-guides.js';
-import { Guide, Intro, INTRO_KEY, PromoCode, Step, SupabaseProject } from './BuildGuide.jsx';
+import { Guide, Intro, INTRO_KEY, KeyField, PromoCode, Step, SupabaseProject } from './BuildGuide.jsx';
 import NavigatorOffer, { SecretaryPlans } from './NavigatorOffer.jsx';
 import { WORDS } from './build-words.js';
 import { seal } from './seal.js';
@@ -133,30 +133,24 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
   const retry = phase === 'failed';
   const trouble = retry ? setupTrouble(status?.setupError, status?.ok) : null;
   // Codes typed earlier are already in the member's GitHub (sealed): a blank field keeps them.
-  const saved = useSavedKeys(api, projectId, connected && (phase === 'idle' || retry), keys);
+  const { saved, sent, hints } = useSavedKeys(api, projectId, connected && (phase === 'idle' || retry), keys);
   const kept = (n) => (retry || saved.includes(n)) && !String(keys[n] || '').trim();
   const keyOk = (...names) => names.every((n) => kept(n) || cleanKey(n, keys[n]));
   const lineOk = keyOk('OAW_LINE_MSG_ID', 'OAW_LINE_MSG_SECRET', 'OAW_LINE_LOGIN_ID', 'OAW_LINE_LOGIN_SECRET');
   const sbOk = keyOk('SUPABASE_ACCESS_TOKEN');
   const idle = phase === 'idle' || phase === 'failed';
-  const field = (name, label) => {
-    const f = KEY_FIELDS.find((k) => k.name === name);
-    return (
-      <label key={name}>
-        {label || f.label}
-        <input
-          value={keys[name] || ''}
-          autoComplete="off"
-          spellCheck={false}
-          placeholder={kept(name) ? '已儲存 ✓（要更換才需要重填）' : ''}
-          className={keys[name] && !cleanKey(name, keys[name]) ? 'bad' : ''}
-          onChange={(e) => setKeys({ ...keys, [name]: e.target.value })}
-        />
-        {keys[name] && !cleanKey(name, keys[name]) && <small>格式不太對，請再複製一次。</small>}
-        {saved.includes(name) && <small className="ok">✓ 已存進你的 GitHub，離開再回來也不用重填</small>}
-      </label>
-    );
-  };
+  const field = (name, label) => (
+    <KeyField
+      key={name}
+      label={label || KEY_FIELDS.find((k) => k.name === name).label}
+      value={keys[name] || ''}
+      saved={saved.includes(name)}
+      synced={Boolean(keys[name]) && sent[name] === cleanKey(name, keys[name])}
+      hint={hints[name]}
+      bad={Boolean(keys[name]) && !cleanKey(name, keys[name])}
+      onChange={(v) => setKeys((k) => ({ ...k, [name]: v }))}
+    />
+  );
   const keysOk =
     keyOk(...KEY_FIELDS.map((f) => f.name)) &&
     (!sbRef.trim() || /^[a-z]{20}$/.test(sbRef.trim()));

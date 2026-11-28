@@ -217,3 +217,25 @@
 .oaw-build small.ok {
   color: #1f8a5b;
 }
+
+.oaw-build .key-saved {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #eaf7f0;
+  font-weight: 600;
+}
+.oaw-build .key-saved .key-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+}
+.oaw-build .key-saved b {
+  color: #1f8a5b;
+}
+.oaw-build .key-saved .link {
+  margin-left: auto;
+}
