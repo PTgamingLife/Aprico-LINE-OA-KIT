@@ -35,13 +35,14 @@ export const GUIDES = {
     title: '建立你的 LINE 官方帳號',
     why: '官方帳號就是秘書在 LINE 裡的樣子：你加它好友，在聊天室跟它說話。免費就能建立。',
     steps: [
-      '按「建立 LINE 官方帳號」，用你自己的 LINE 登入。',
+      '按「打開 LINE 官方帳號管理頁」，用你自己的 LINE 登入。',
+      '登入後在帳號一覽按「建立」（第一次使用會直接進到建立畫面）。',
       '填帳號名稱（就是秘書的名字）、Email，業種隨意選一個最接近的。',
-      '送出後進到管理後台，右上角按「設定」。',
+      '送出後進到這個帳號的管理後台，右上角按「設定」。',
       '左邊選「Messaging API」，按「啟用 Messaging API」。',
       '第一次會請你建立「服務提供者（Provider）」，名稱填自己的名字就可以，其餘欄位可以留空，按確定。',
     ],
-    link: ['建立 LINE 官方帳號 ↗', 'https://entry.line.biz/form/entry/unverified'],
+    link: ['打開 LINE 官方帳號管理頁 ↗', 'https://manager.line.biz/'],
   },
   msg: {
     title: '找到 Messaging API 的兩組代碼',
