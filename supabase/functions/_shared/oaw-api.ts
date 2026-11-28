@@ -17,7 +17,7 @@ import RELEASE from './oaw-release.json' with { type: 'json' };
 import { claudeText, meteredText } from './metered-text.ts';
 import { oawLinks } from './oaw-links.ts';
 import { oawUnlock } from './oaw-navigator.ts';
-import { navigatorState, pairWaiting } from './oaw-outward.ts';
+import { navigatorState, statusExtras } from './oaw-outward.ts';
 import { TALLY_INSTRUCTIONS, TALLY_SCHEMA, tallyInput, tallyOutput } from './oaw-tally.ts';
 import { ORB_INSTRUCTIONS, ORB_SCHEMA, orbInput, orbOutput } from './oaw-orb.ts';
 import { COMPOSE_INSTRUCTIONS, COMPOSE_SCHEMA, composeInput, composeOutput } from './oaw-compose.ts';
@@ -205,29 +205,12 @@ export async function oawApi(
       .maybeSingle();
     if (lock.error) return respond({ error: 'runtime_unavailable' }, 503);
     const quota = await oawQuota(db, grant);
-    const state = await navigatorState(db, grant, quota);
-    // Remember which Supabase project the app runs in (it says so itself), so the build page
-    // can offer the same one for the owner's second account. Failing here changes nothing.
-    if (typeof body?.ref === 'string' && /^[a-z]{20}$/.test(body.ref))
-      await db
-        .from('line_oa_kit_runtime_keys')
-        .update({ app_ref: body.ref })
-        .eq('project_id', grant.project_id)
-        .or(`app_ref.is.null,app_ref.neq.${body.ref}`)
-        .then(
-          () => null,
-          () => null,
-        );
     return respond({
       ...quota,
       locked: Boolean(lock.data),
       // The newest released version, so the app can tell its owner when an update is waiting.
       latest: RELEASE.version,
-      plan: state.plan,
-      // 對外官方帳號 of a 領航者版 member; its AI pauses while the owner is off that plan.
-      ...(state.outward ? { outward: true, aiPaused: state.aiPaused } : {}),
-      // The owner's other account asked to be linked: answer with /link { op: 'pair' }.
-      ...((await pairWaiting(db, grant, state.outward)) ? { pair: true } : {}),
+      ...(await statusExtras(db, grant, quota, body)),
     });
   }
   if (route === 'unlock') {
@@ -240,8 +223,7 @@ export async function oawApi(
     if (lock.error || lock.data) return respond({ error: 'owner_locked' }, 423);
     return oawUnlock(body, db, grant.project_id, respond);
   }
-  // Everything below spends AI quota. An outward account is paused while its owner is not
-  // on the 領航者版; the account itself keeps running.
+  // Below spends AI quota: an outward account is paused while its owner is off the 領航者版.
   if ((await navigatorState(db, grant)).aiPaused) return respond({ error: 'navigator_paused' }, 402);
 
   const meter = (

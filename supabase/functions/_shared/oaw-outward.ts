@@ -85,6 +85,30 @@ export async function pairWaiting(db: any, grant: Grant, outward = false) {
   return !any?.length;
 }
 
+/**
+ * The 領航者版 part of a /status reply: plan; for an outward account whether its AI is paused;
+ * and `pair` when the app should link with the owner's other account now. Also remembers
+ * which Supabase project the app says it runs in (failing to save that changes nothing).
+ */
+export async function statusExtras(db: any, grant: Grant, quota: any, body: any) {
+  const state = await navigatorState(db, grant, quota);
+  if (typeof body?.ref === 'string' && /^[a-z]{20}$/.test(body.ref))
+    await db
+      .from('line_oa_kit_runtime_keys')
+      .update({ app_ref: body.ref })
+      .eq('project_id', grant.project_id)
+      .or(`app_ref.is.null,app_ref.neq.${body.ref}`)
+      .then(
+        () => null,
+        () => null,
+      );
+  return {
+    plan: state.plan,
+    ...(state.outward ? { outward: true, aiPaused: state.aiPaused } : {}),
+    ...((await pairWaiting(db, grant, state.outward)) ? { pair: true } : {}),
+  };
+}
+
 /** Studio action outward_open { projectId }: mark a fresh project as the outward account. */
 export async function outwardOpen(db: any, subject: string, projectId: string, respond: Respond) {
   const { data, error } = await db.rpc('line_oa_kit_outward_mark', {
