@@ -1,4 +1,4 @@
-// 領航者版: the owner's second official account (對外官方帳號) and its link to their 秘書版
+// 領航者版: the owner's second official account (事業官方帳號) and its link to their 秘書版
 // account. Both are projects of one owner (same line_subject) and share that owner's quota.
 //   - outwardOpen: the build page marks a new project as the outward account.
 //   - navigatorState: what /status tells an app about itself.
@@ -104,6 +104,9 @@ export async function statusExtras(db: any, grant: Grant, quota: any, body: any)
       );
   return {
     plan: state.plan,
+    // The owner is on the 領航者版 right now, whichever of their accounts is asking. The
+    // secretary account opens its fourth orb (事業官方帳號) only then.
+    ...(quota?.paid === true && quota.plan === 'navigator' ? { navigatorMember: true } : {}),
     ...(state.outward ? { outward: true, aiPaused: state.aiPaused } : {}),
     ...((await pairWaiting(db, grant, state.outward)) ? { pair: true } : {}),
   };
@@ -121,8 +124,8 @@ export async function outwardOpen(db: any, subject: string, projectId: string, r
       {
         error:
           data.error === 'navigator_required'
-            ? '需要先開通領航者版，才能打造對外官方帳號。'
-            : '這個專案無法作為對外官方帳號，請重新整理後再試。',
+            ? '需要先開通領航者版，才能打造事業官方帳號。'
+            : '這個專案無法作為事業官方帳號，請重新整理後再試。',
         code: data.error,
       },
       data.error === 'navigator_required' ? 402 : 409,
@@ -160,7 +163,7 @@ export async function pairLink(
   const me = grant.project_id;
   const [other, outward] = await sibling(db, grant);
   if (!other) return respond({ error: 'no_sibling' }, 404);
-  const label = linkLabel(body.label) ?? (outward ? '對外官方帳號' : 'AI 秘書');
+  const label = linkLabel(body.label) ?? (outward ? '事業官方帳號' : 'AI 秘書');
   const scope = outward ? OUTWARD_SCOPE : SECRETARY_SCOPE;
   const { data: rows, error } = await db
     .from('line_oa_kit_links')

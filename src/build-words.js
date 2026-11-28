@@ -16,17 +16,17 @@ export const WORDS = {
       '到你自己的官方帳號，點選單的「打開秘書」：三顆光球就在那裡，第一顆已經幫你開好行事曆秘書。',
   },
   outward: {
-    nameTitle: '幫你的對外官方帳號取名字',
+    nameTitle: '幫你的事業官方帳號取名字',
     nameLabel: '官方帳號的名字',
     namePlaceholder: '例如：小美甜點工作室',
-    homeTitle: '準備對外帳號的家（GitHub）',
+    homeTitle: '準備事業帳號的家（GitHub）',
     lineTitle: '建立一個新的 LINE 官方帳號',
     lineNote: '這是給顧客加入的帳號，請建立一個新的官方帳號，不要用你的秘書那一個。',
     memoryTitle: '連接資料庫（Supabase）',
-    installTo: '對外帳號會裝到：',
-    doneTitle: '完成了！啟動你的對外官方帳號',
-    connectWord: '連接我的對外OA',
+    installTo: '事業帳號會裝到：',
+    doneTitle: '完成了！啟動你的事業官方帳號',
+    connectWord: '連接我的事業OA',
     afterConnect:
-      '連接後，對外官方帳號會自動和你的 AI 秘書連結，不用輸入配對碼。顧客的互動之後會整理到你的秘書那邊。',
+      '連接後，事業官方帳號會自動和你的 AI 秘書連結，不用輸入配對碼。顧客的互動之後會整理到你的秘書那邊。',
   },
 };

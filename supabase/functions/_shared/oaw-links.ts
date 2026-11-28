@@ -110,7 +110,7 @@ export async function oawLinks(
     db.from('line_oa_kit_link_log').insert({ link_id, project_id: me, direction, kind, status });
 
   switch (body.op) {
-    // Two accounts of one owner (秘書版 and 對外官方帳號): linked by ownership, no code.
+    // Two accounts of one owner (秘書版 and 事業官方帳號): linked by ownership, no code.
     case 'pair':
       return pairLink(body, db, grant, respond, ping);
     case 'create': {

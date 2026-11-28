@@ -7,13 +7,13 @@ const go = (id) => {
 };
 
 /**
- * 領航者版「打造對外官方帳號」: open the member's outward project, making it the first time.
+ * 領航者版「打造事業官方帳號」: open the member's outward project, making it the first time.
  * The server decides whether they may have one (outward_open needs an active 領航者版).
  */
 export async function openOutward(api, outwardId) {
   if (outwardId) return go(outwardId);
   const id = crypto.randomUUID();
-  const config = validateDraft({ ...emptyDraft(), name: '我的對外官方帳號' });
+  const config = validateDraft({ ...emptyDraft(), name: '我的事業官方帳號' });
   try {
     await api({ action: 'save', id, revision: 0, config });
     const r = await api({ action: 'outward_open', projectId: id });
@@ -41,7 +41,7 @@ export default function OaTabs({ projects, outwardId, currentId }) {
   return (
     <div className="oa-tabs" role="tablist" aria-label="選擇帳號">
       {secretary && tab(secretary.id, '我的 AI 秘書')}
-      {tab(outwardId, '對外官方帳號')}
+      {tab(outwardId, '事業官方帳號')}
     </div>
   );
 }

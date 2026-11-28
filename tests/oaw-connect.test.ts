@@ -123,19 +123,21 @@ test('unknown, used or malformed codes get no key', async () => {
   assert.equal((await oawConnect(claim('short'), fakeDb(), async () => {})).status, 400);
 });
 
-test('「連接我的對外OA」 connects the outward account; 「連接我的OA」 keeps to the secretary account', async () => {
+test('「連接我的事業OA」 connects the outward account; 「連接我的OA」 keeps to the secretary account', async () => {
   const outwardId = '22222222-2222-4222-8222-222222222222';
   const run = async (text: string, db: any) => {
     const replies: any[] = [];
     await connectGateway(ask(text), { authenticated: true, db, reply: async (_t, m) => replies.push(...m) });
     return { replies, row: db.log.find((c: any) => c.table === 'line_oa_kit_connect_codes')?.insert };
   };
-  const out = await run('連接我的對外OA', fakeDb({ outwardId }));
+  const out = await run('連接我的事業OA', fakeDb({ outwardId }));
+  // The earlier wording still works.
+  assert.equal((await run('連接我的對外OA', fakeDb({ outwardId }))).row.project_id, outwardId);
   assert.equal(out.row.project_id, outwardId);
-  assert.match(out.replies[0].altText, /對外官方帳號/);
+  assert.match(out.replies[0].altText, /事業官方帳號/);
   // The outward account was saved last, yet the plain word still means the secretary account.
   assert.equal((await run('連接我的OA', fakeDb({ outwardId }))).row.project_id, projectId);
-  const none = await run('連接我的對外OA', fakeDb());
+  const none = await run('連接我的事業OA', fakeDb());
   assert.equal(none.row, undefined);
-  assert.match(none.replies[0].altText, /還沒有對外官方帳號/);
+  assert.match(none.replies[0].altText, /還沒有事業官方帳號/);
 });

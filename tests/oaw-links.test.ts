@@ -182,7 +182,7 @@ test('daily limit, outsiders and revoke', async () => {
   );
 });
 
-// ---- 領航者版: the owner's 秘書版 account (A) and 對外官方帳號 (B) pair by ownership ----
+// ---- 領航者版: the owner's 秘書版 account (A) and 事業官方帳號 (B) pair by ownership ----
 const OWNER = 'U' + 'a'.repeat(32);
 function twoAccounts() {
   const db = memoryDb();
@@ -213,7 +213,7 @@ test('the outward account asks to pair, the secretary answers, and both are link
   assert.equal(answered.status, 200);
   assert.equal(answered.body.link.status, 'active');
   assert.equal(answered.body.link.myLabel, 'AI 秘書');
-  assert.equal(answered.body.link.peerLabel, '對外官方帳號');
+  assert.equal(answered.body.link.peerLabel, '事業官方帳號');
   // The outward account may report everything; the secretary takes it all into tonight's digest.
   assert.equal(answered.body.link.peerScope.send.events, true);
   assert.equal(answered.body.link.scope.accept.expenses, true);

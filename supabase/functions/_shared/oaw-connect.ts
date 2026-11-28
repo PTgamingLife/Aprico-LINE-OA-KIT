@@ -8,8 +8,12 @@ import { outwardProject } from './oaw-outward.ts';
 import { issueRuntimeKey, runtimeKeyDigest } from './runtime-ai.ts';
 
 export const CONNECT_WORDS = ['連接我的OA', '連接我的 OA', '連接我的oa', '連接我的 oa'];
-// 領航者版: the same step for the owner's second account (對外官方帳號).
-export const OUTWARD_WORDS = ['連接我的對外OA', '連接我的對外 OA', '連接我的對外oa', '連接我的對外 oa'];
+// 領航者版: the same step for the owner's second account (事業官方帳號).
+export const OUTWARD_WORDS = [
+  ...['連接我的事業OA', '連接我的事業 OA', '連接我的事業oa', '連接我的事業 oa'],
+  // The first name of this account; still accepted.
+  ...['連接我的對外OA', '連接我的對外 OA', '連接我的對外oa', '連接我的對外 oa'],
+];
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
 export const CODE_RE = /^[A-HJ-NP-Z2-9]{10}$/;
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -95,7 +99,7 @@ export async function connectGateway(event: any, deps: GatewayDeps) {
   // An owner can have two accounts; each word connects its own one.
   const outwardId = await outwardProject(deps.db, subject);
   if (outward && !outwardId) {
-    await say('還沒有對外官方帳號', '請先在 Aprico 的建置中心打造對外官方帳號，再回來連接。');
+    await say('還沒有事業官方帳號', '請先在 Aprico 的建置中心打造事業官方帳號，再回來連接。');
     return true;
   }
   const { data: mine } = await deps.db
@@ -121,8 +125,8 @@ export async function connectGateway(event: any, deps: GatewayDeps) {
     return true;
   }
   await say(
-    outward ? '連接你的對外官方帳號' : '連接你的官方帳號',
-    `按下方按鈕，選你${outward ? '對外的' : '自己的'}官方帳號，直接按送出就完成。\n\n連接碼 ${code}（10 分鐘內有效，只能用一次）`,
+    outward ? '連接你的事業官方帳號' : '連接你的官方帳號',
+    `按下方按鈕，選你${outward ? '事業' : '自己的'}官方帳號，直接按送出就完成。\n\n連接碼 ${code}（10 分鐘內有效，只能用一次）`,
     {
       type: 'uri',
       label: '選擇我的官方帳號',

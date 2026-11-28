@@ -44,7 +44,7 @@ test('a Supabase account without an organization is explained, old and new wordi
   assert.match(setupTrouble('Missing required permission(s): organizations_read').title, /權限不夠/);
 });
 
-test('a 對外官方帳號 starts with a welcome and four menu cells for customers', () => {
+test('a 事業官方帳號 starts with a welcome and four menu cells for customers', () => {
   const c = initialConfig({ template: 'general', oaName: '小美甜點工作室', goal: '' }, true);
   assert.ok(validOawConfig(c));
   assert.match(c.welcome, /歡迎加入小美甜點工作室/);
