@@ -45,7 +45,7 @@ export function cleanKey(name: string, value: string) {
 const empty = { label: '', action: 'message', content: '', format: 'text' };
 
 /** Initial OA settings: the name the member chose, and nothing a stranger could be shown. */
-/** 領航者版 對外官方帳號 starts with a welcome and four menu cells the owner then rewrites. */
+/** 領航者版 事業官方帳號 starts with a welcome and four menu cells the owner then rewrites. */
 const OUTWARD_CELLS = [
   ['關於我們', '在這裡介紹你的品牌：你是誰、提供什麼、有什麼特色。'],
   ['服務項目', '在這裡列出你的服務或商品，以及價格與方式。'],

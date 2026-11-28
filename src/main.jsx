@@ -49,7 +49,7 @@ function App() {
     [busy, setBusy] = useState(false),
     [status, setStatus] = useState(''),
     [error, setError] = useState(false);
-  // 領航者版: the member's second project (對外官方帳號) and the Supabase project to share.
+  // 領航者版: the member's second project (事業官方帳號) and the Supabase project to share.
   const [outward, setOutward] = useState({ id: null, sharedRef: '' });
   const [current, setCurrent] = useState(null),
     [baseline, setBaseline] = useState(JSON.stringify(emptyDraft())),

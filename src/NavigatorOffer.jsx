@@ -53,7 +53,7 @@ function Member({ billing, busy, pay, api, onDone, onOutward, products }) {
   return (
     <>
       <p>
-        到 {q.navigatorUntil ?? q.paidUntil} 為止。你的秘書帳號和對外官方帳號共用同一份 AI 額度。
+        到 {q.navigatorUntil ?? q.paidUntil} 為止。你的秘書帳號和事業官方帳號共用同一份 AI 額度。
       </p>
       {paidAhead ? (
         <p className="quote">
@@ -64,7 +64,7 @@ function Member({ billing, busy, pay, api, onDone, onOutward, products }) {
         switching && (
           <p className="quote">
             已設定下個月改為秘書版月費 NT$180。到期前 3
-            天會收到收費提醒，也可以現在先付。改為秘書版後，對外官方帳號用到 AI
+            天會收到收費提醒，也可以現在先付。改為秘書版後，事業官方帳號用到 AI
             的功能會暫時停用；沒用完的額外額度會保留。
           </p>
         )
@@ -100,7 +100,7 @@ function Member({ billing, busy, pay, api, onDone, onOutward, products }) {
       )}
       {onOutward && (
         <button className="btn" type="button" disabled={busy || working} onClick={onOutward}>
-          打造對外官方帳號
+          打造事業官方帳號
         </button>
       )}
       {!switching && (
@@ -142,7 +142,7 @@ export default function NavigatorOffer({ billing, busy, pay, api, onDone, onOutw
           </p>
           <ul>
             <li>包含秘書版的全部功能</li>
-            <li>可以另外打造一個對外的官方帳號，服務你的顧客</li>
+            <li>可以另外打造一個事業官方帳號，服務你的顧客</li>
             <li>兩個帳號共用同一份 AI 額度，每月額度約是秘書版的 5.5 倍</li>
           </ul>
           <p className="quote">{quoteText(offer.quote)}</p>
