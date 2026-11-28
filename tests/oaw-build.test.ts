@@ -76,7 +76,7 @@ test('missing App permissions send the owner to the GitHub approval page', async
 test('the browser gets the repo public key, never a token', async () => {
   const g = github();
   const out = await (await call({ action: 'oaw_build_key' }, db(), g)).json();
-  assert.deepEqual(out, { repo: 'cust/my-oa', keyId: 'k1', key: 'PUBKEY', secrets: OAW_SECRETS });
+  assert.deepEqual(out, { repo: 'cust/my-oa', keyId: 'k1', key: 'PUBKEY', secrets: OAW_SECRETS, saved: [] });
   assert.ok(g.calls.includes('DELETE /installation/token'));
 });
 
@@ -183,4 +183,24 @@ test('after access was removed, the status of a finished build is read from the 
   // Starting a build still needs a live connection.
   assert.equal((await oawBuildAction({ action: 'oaw_build_key' }, gone, subject, project, respond, raw({ ok: true, steps: {} }) as any, async () => 'jwt')).status, 409);
   assert.equal(await finishedStatus('cust/my-oa', (async () => { throw Error('offline'); }) as any), null);
+});
+
+test('a code is stored as soon as it is typed; the page is told which ones are already there (names only)', async () => {
+  const g = github();
+  const put: string[] = [];
+  const f = async (url: any, o: any) => {
+    const path = String(url).replace('https://api.github.com', '');
+    if (path.includes('/actions/secrets?')) return Response.json({ secrets: [{ name: 'OAW_LINE_MSG_ID' }, { name: 'SOMETHING_ELSE' }, ...put.map((name) => ({ name }))] });
+    if (o.method === 'PUT' && path.includes('/actions/secrets/')) put.push(path.split('/').pop()!);
+    return g.fetcher(url, o);
+  };
+  const run = (b: any) => oawBuildAction(b, db(), subject, project, respond, f as any, async () => 'jwt');
+  assert.deepEqual((await (await run({ action: 'oaw_build_key' })).json()).saved, ['OAW_LINE_MSG_ID']);
+  const r = await run({ action: 'oaw_build_save', keyId: 'k1', secrets: { OAW_LINE_MSG_SECRET: 'QUJD', NOT_OURS: 'QUJD' } });
+  assert.deepEqual(put, ['OAW_LINE_MSG_SECRET']); // only the build codes are written
+  assert.deepEqual((await r.json()).saved, ['OAW_LINE_MSG_ID', 'OAW_LINE_MSG_SECRET']);
+  // Nothing to save, an unsealed value, or no key id: refused, nothing written.
+  for (const bad of [{ secrets: {} }, { secrets: { OAW_LINE_MSG_ID: 'plain text!' } }, { secrets: { OAW_LINE_MSG_ID: 'QUJD' }, keyId: undefined }])
+    assert.equal((await run({ action: 'oaw_build_save', keyId: 'k1', ...bad })).status, 400);
+  assert.equal(put.length, 1);
 });

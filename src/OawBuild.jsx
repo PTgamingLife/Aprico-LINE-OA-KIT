@@ -13,6 +13,7 @@ import { Guide, Intro, INTRO_KEY, PromoCode, Step, SupabaseProject } from './Bui
 import NavigatorOffer, { SecretaryPlans } from './NavigatorOffer.jsx';
 import { WORDS } from './build-words.js';
 import { seal } from './seal.js';
+import { useSavedKeys } from './useSavedKeys.js';
 import './oaw-build.css';
 import './build-sky.css';
 
@@ -131,8 +132,10 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
   // so a blank field means "keep what I gave last time".
   const retry = phase === 'failed';
   const trouble = retry ? setupTrouble(status?.setupError, status?.ok) : null;
-  const keyOk = (...names) =>
-    names.every((n) => (retry && !String(keys[n] || '').trim()) || cleanKey(n, keys[n]));
+  // Codes typed earlier are already in the member's GitHub (sealed): a blank field keeps them.
+  const saved = useSavedKeys(api, projectId, connected && (phase === 'idle' || retry), keys);
+  const kept = (n) => (retry || saved.includes(n)) && !String(keys[n] || '').trim();
+  const keyOk = (...names) => names.every((n) => kept(n) || cleanKey(n, keys[n]));
   const lineOk = keyOk('OAW_LINE_MSG_ID', 'OAW_LINE_MSG_SECRET', 'OAW_LINE_LOGIN_ID', 'OAW_LINE_LOGIN_SECRET');
   const sbOk = keyOk('SUPABASE_ACCESS_TOKEN');
   const idle = phase === 'idle' || phase === 'failed';
@@ -145,11 +148,12 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
           value={keys[name] || ''}
           autoComplete="off"
           spellCheck={false}
-          placeholder={retry ? '留空＝沿用上次填的' : ''}
+          placeholder={kept(name) ? '已儲存 ✓（要更換才需要重填）' : ''}
           className={keys[name] && !cleanKey(name, keys[name]) ? 'bad' : ''}
           onChange={(e) => setKeys({ ...keys, [name]: e.target.value })}
         />
         {keys[name] && !cleanKey(name, keys[name]) && <small>格式不太對，請再複製一次。</small>}
+        {saved.includes(name) && <small className="ok">✓ 已存進你的 GitHub，離開再回來也不用重填</small>}
       </label>
     );
   };

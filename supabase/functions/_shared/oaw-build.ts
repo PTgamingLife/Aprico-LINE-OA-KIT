@@ -7,6 +7,7 @@ import { validOawConfig } from './oaw-api.ts';
 
 export const OAW_ACTIONS = [
   'oaw_build_key',
+  'oaw_build_save',
   'oaw_build_start',
   'oaw_build_status',
   'oaw_build_finish',
@@ -201,6 +202,12 @@ export async function oawBuildAction(
       );
     return respond({ error: 'GitHub 暫時無法存取', code: 'github_unavailable' }, 503);
   }
+  /** Names (never values) of the build codes already stored in the member's repo. */
+  const savedSecrets = async () => {
+    const listed = await ghRequest(`/repos/${repo}/actions/secrets?per_page=100`, token, 'GET', undefined, fetcher).catch(() => null);
+    const names = new Set((listed?.secrets ?? []).map((x: any) => x?.name));
+    return OAW_SECRETS.filter((n) => names.has(n));
+  };
   try {
     if (b.action === 'oaw_build_key') {
       // The customer's repo must come from the template: its setup workflow has to exist.
@@ -220,7 +227,24 @@ export async function oawBuildAction(
         undefined,
         fetcher,
       );
-      return respond({ repo, keyId: key.key_id, key: key.key, secrets: OAW_SECRETS });
+      return respond({ repo, keyId: key.key_id, key: key.key, secrets: OAW_SECRETS, saved: await savedSecrets() });
+    }
+    // Each code is stored (sealed in the browser) in the member's own repo as soon as it is
+    // typed, so a reload or a failed try never asks for it again. Aprico cannot read it back.
+    if (b.action === 'oaw_build_save') {
+      const values = b.secrets ?? {};
+      const given = OAW_SECRETS.filter((n) => values[n] !== undefined);
+      if (typeof b.keyId !== 'string' || !given.length || !given.every((n) => sealed(values[n])))
+        return respond({ error: '金鑰資料不完整', code: 'secrets_invalid' }, 400);
+      for (const name of given)
+        await ghRequest(
+          `/repos/${repo}/actions/secrets/${name}`,
+          token,
+          'PUT',
+          { encrypted_value: values[name], key_id: b.keyId },
+          fetcher,
+        );
+      return respond({ saved: await savedSecrets() });
     }
     if (b.action === 'oaw_build_start') {
       const values = b.secrets ?? {};
