@@ -152,7 +152,9 @@ export function setupTrouble(error: unknown, setupOk = false) {
     return {
       step: 4,
       title: 'LINE 的代碼不正確',
-      fix: e.slice(0, 120) + '。請回 LINE Developers 重新複製 Channel ID 和 Channel secret，貼到第 4 步。',
+      fix:
+        e.slice(0, 120) +
+        '。請回 LINE Developers 重新複製 Channel ID 和 Channel secret，貼到第 4 步。',
     };
   return {
     step: 0,
