@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPhase, cleanKey, initialConfig } from '../src/oaw-build-model.ts';
+import { buildPhase, cleanKey, initialConfig, setupTrouble } from '../src/oaw-build-model.ts';
 import { validOawConfig } from '../supabase/functions/_shared/oaw-api.ts';
 
 test('pasted keys are trimmed and shape-checked', () => {
@@ -32,4 +32,14 @@ test('build phase follows status.json and the latest run', () => {
   assert.equal(buildPhase({ run: { status: 'in_progress' } }), 'running');
   assert.equal(buildPhase({ run: { status: 'completed', conclusion: 'failure' } }), 'failed');
   assert.equal(buildPhase({ ok: true }), 'done');
+});
+
+test('a Supabase account without an organization is explained, old and new wording', () => {
+  for (const e of ['找不到 Supabase 組織', 'Supabase 帳號還沒有 Organization：請先到 Supabase 建立一個 Organization（名稱隨意、方案選 Free）再試一次']) {
+    const t = setupTrouble(e);
+    assert.equal(t.step, 5);
+    assert.match(t.title, /還沒有 Organization/);
+  }
+  // A token error that happens to mention organizations_read is still a permission problem.
+  assert.match(setupTrouble('Missing required permission(s): organizations_read').title, /權限不夠/);
 });

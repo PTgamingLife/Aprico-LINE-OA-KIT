@@ -109,6 +109,12 @@ export function setupTrouble(error: unknown, setupOk = false) {
       title: 'Supabase 的 Access Token 權限不夠',
       fix: `這組 Token 有限制權限，缺少：${missing[1].trim()}。請到 Supabase 的 Access Tokens 重新產生一組「不限制權限」的 Token（只需要填名稱的那一種）；如果一定要選權限，請把 Organizations 和 Projects 相關的讀取與寫入都打開，再貼到第 5 步。`,
     };
+  if (/Organization|找不到 Supabase 組織/i.test(e))
+    return {
+      step: 5,
+      title: 'Supabase 帳號還沒有 Organization',
+      fix: '請打開 supabase.com/dashboard，照畫面建立一個 Organization：名稱隨意、Type 選 Personal、Plan 選 Free。建立後不用再建立 Project，回來再按一次「開始打造」，欄位都留空就可以。',
+    };
   if (/Supabase Token|SUPABASE_ACCESS_TOKEN/i.test(e))
     return {
       step: 5,
@@ -119,7 +125,7 @@ export function setupTrouble(error: unknown, setupOk = false) {
     return {
       step: 5,
       title: 'Supabase 免費專案已經滿了',
-      fix: '免費帳號最多 2 個專案。請在第 5 步展開「已經有 2 個 Supabase 免費專案？」填入要沿用的專案 ID，或先到 Supabase 刪掉一個不用的專案。',
+      fix: '免費帳號最多 2 個專案。請在第 5 步展開「已經有 Supabase 專案想直接用？」填入要沿用的專案 ID，或先到 Supabase 刪掉一個不用的專案。',
     };
   if (/LINE Channel|Channel ID|Secret 不正確|LINE Login/i.test(e))
     return {
