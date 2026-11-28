@@ -7,7 +7,7 @@ import { healthScan } from '../_shared/oaw-health.ts';
 import { billingReminders } from '../_shared/oaw-billing.ts';
 
 // OAW template apps call /status, /design, /digest, /connect and /health-scan under this function.
-const OAW_ROUTES = new Set(['status', 'design', 'digest', 'settings', 'link', 'compose', 'orb', 'tally', 'unlock', 'voice', 'fit', 'study']);
+const OAW_ROUTES = new Set(['status', 'design', 'digest', 'settings', 'link', 'compose', 'orb', 'tally', 'unlock', 'voice', 'fit', 'study', 'morning', 'night', 'speak']);
 
 Deno.serve((req) => {
   // Both routes bill the subscription quota and run on Claude.
@@ -52,5 +52,8 @@ Deno.serve((req) => {
       }),
     );
   }
-  return OAW_ROUTES.has(route) ? oawApi(req, db, key) : runtimeAI(req, db, key);
+  // 每日關心的早晨語音 runs on OpenAI speech; the platform's existing OpenAI key is the fallback.
+  const ttsKey =
+    Deno.env.get('LINE_OA_KIT_TTS_OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '';
+  return OAW_ROUTES.has(route) ? oawApi(req, db, key, fetch, ttsKey) : runtimeAI(req, db, key);
 });
