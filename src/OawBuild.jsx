@@ -377,7 +377,7 @@ export default function OawBuild({ api, projectId, projectName = '' }) {
         <small>免費註冊後，產生一組 sbp_ 開頭的 Access Token 貼在下面。</small>
         {field('SUPABASE_ACCESS_TOKEN')}
         <details>
-          <summary>已經有 2 個 Supabase 免費專案？</summary>
+          <summary>已經有 Supabase 專案想直接用？</summary>
           <label>
             使用既有專案的 Project ID（選填）
             <input
