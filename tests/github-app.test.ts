@@ -549,3 +549,29 @@ test('Actions authorization distinguishes installation permissions from App auth
   );
   assert.deepEqual(JSON.parse(calls.at(-1)?.[2]), { repository_ids: [8], permissions });
 });
+
+test("a repo that holds another of the member's accounts is not offered again", async () => {
+  const { takenRepos } = await import('../supabase/functions/_shared/github-handler.ts');
+  const rows = [
+    { project_id: 'secretary', full_name: 'Me/Hearthear', line_subject: 'U1' },
+    { project_id: 'outward', full_name: 'me/biz-hearthear', line_subject: 'U1' },
+  ];
+  const db = {
+    from: () => {
+      const want: Record<string, string> = {};
+      let not = '';
+      const q: any = {
+        select: () => q,
+        eq: (k: string, v: string) => ((want[k] = v), q),
+        neq: (_k: string, v: string) => ((not = v), q),
+        then: (done: (r: unknown) => void) =>
+          done({ data: rows.filter((r) => r.line_subject === want.line_subject && r.project_id !== not) }),
+      };
+      return q;
+    },
+  };
+  // Building the 事業官方帳號: the secretary's repo is taken; its own repo is not.
+  assert.deepEqual([...(await takenRepos(db, 'U1', 'outward'))], ['me/hearthear']);
+  assert.deepEqual([...(await takenRepos(db, 'U1', 'secretary'))], ['me/biz-hearthear']);
+  assert.deepEqual([...(await takenRepos(db, 'U2', 'outward'))], []);
+});

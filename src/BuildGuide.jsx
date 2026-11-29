@@ -86,6 +86,16 @@ export function Step({ n, title, done, open, children }) {
   );
 }
 
+/** Said when repos were left out of the list because another of the member's accounts lives there. */
+export function RepoHidden({ flow }) {
+  if (!flow?.hidden) return null;
+  return (
+    <small>
+      已經放了你另一個官方帳號的 repo 不會出現在這裡（每個官方帳號要有自己的 repo，放在一起會互相覆蓋）。
+      {flow.choices.length ? '' : '請從範本再建立一個新的 repo，安裝時勾選它，再重新連接。'}
+    </small>
+  );
+}
 export { default as PromoCode } from './PromoCode.jsx';
 export { default as SupabaseProject } from './SupabaseProject.jsx';
 export { default as KeyField } from './KeyField.jsx';

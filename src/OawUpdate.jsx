@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import RELEASE from '../supabase/functions/_shared/oaw-release.json';
 import './oaw-build.css';
+import { RepoHidden } from './BuildGuide.jsx';
 
 export const UPDATE_FLAG = 'aprico-oaw-update';
 const STARTED = 'aprico-oaw-update-started';
@@ -176,6 +177,7 @@ export default function OawUpdate({ api, projectId }) {
             <small>選「Only select repositories」，只勾你的官方帳號 repo。</small>
           </li>
           <li>
+            <RepoHidden flow={gh?.flow} />
             {gh?.flow?.choices?.length ? (
               gh.flow.choices.map((r) => (
                 <button
