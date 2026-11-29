@@ -13,7 +13,8 @@
 //   /night   → { say }  每日關心: the closing words of the evening check-in; metered
 //   /speak   → audio/mpeg  a briefing as speech, billed by its length
 // Nothing the app sends is stored here except the usage row written by metering.
-import { DESIGN_INSTRUCTIONS } from './oaw-design-prompt.ts';
+import { DESIGN_INSTRUCTIONS, PAGE_INSTRUCTIONS, PLAIN_PAGE_INSTRUCTIONS } from './oaw-design-prompt.ts';
+import { imageRoute } from './oaw-image.ts';
 import RELEASE from './oaw-release.json' with { type: 'json' };
 import { claudeText, meteredText } from './metered-text.ts';
 import { oawLinks } from './oaw-links.ts';
@@ -177,7 +178,7 @@ export async function oawApi(
   let body: any;
   try {
     // 「適合功能」 carries up to three chat excerpts.
-    body = await readJson(req, route === 'fit' ? 64000 : route === 'study' ? 24000 : MAX_BODY);
+    body = await readJson(req, route === 'fit' ? 64000 : route === 'design' ? 40000 : route === 'study' ? 24000 : MAX_BODY);
   } catch (e) {
     const code = (e as Error).message;
     return respond({ error: code }, code === 'input_too_large' ? 413 : 400);
@@ -222,6 +223,7 @@ export async function oawApi(
     instructions: string,
     schema: unknown,
     name: string,
+    maxOutputTokens = 1800,
   ) =>
     meteredText(
       db,
@@ -236,11 +238,14 @@ export async function oawApi(
         input,
         schema: schema as Record<string, unknown>,
         schemaName: name,
-        maxOutputTokens: 1800,
+        maxOutputTokens,
+        ...(maxOutputTokens > 1800 ? { slow: true, maxInputBytes: 40000 } : {}),
         billing: 'quota',
       },
       fetcher,
     );
+  // 設計中心: one AI picture (the image API runs on the OpenAI key).
+  if (route === 'image') return imageRoute(db, ttsKey, grant, body, respond, fetcher);
   try {
     if (route === 'design') {
       if (
@@ -259,9 +264,11 @@ export async function oawApi(
             // Apps built before shapes existed send no shape; 0 is how they draw.
             config: { shape: 0, ...body.config },
           }),
-          DESIGN_INSTRUCTIONS,
+          // An app that draws one-page sites says so; an older one gets plain page text.
+          DESIGN_INSTRUCTIONS + (body.pages === true ? PAGE_INSTRUCTIONS : PLAIN_PAGE_INSTRUCTIONS),
           DESIGN_SCHEMA,
           'oaw_design',
+          3000, // a cell can hold a whole page
         ),
       );
       if (!validOawConfig(out.config) || typeof out.summary !== 'string')

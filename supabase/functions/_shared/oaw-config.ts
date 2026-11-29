@@ -60,7 +60,8 @@ export function validOawConfig(v: any) {
         c &&
         s(c.label, 20) &&
         ['message', 'full', 'web'].includes(c.action) &&
-        s(c.content, 1000) &&
+        // A cell that opens a page of its own can hold a whole one-page site.
+        s(c.content, c.action === 'full' ? 2000 : 1000) &&
         (c.action !== 'web' || !c.content || /^https:\/\/\S+$/.test(c.content)) &&
         ['text', 'card'].includes(c.format),
     )
