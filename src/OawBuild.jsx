@@ -277,6 +277,7 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
         done={connected || phase === 'done'}
         open={gate === 'ready' && answered && !connected && phase !== 'done'}
       >
+        {w.homeNote && <p className="oaw-note">{w.homeNote}</p>}
         <ol>
           <li>
             <div className="sub">
