@@ -50,7 +50,7 @@ function App() {
     [status, setStatus] = useState(''),
     [error, setError] = useState(false);
   // 領航者版: the member's second project (事業官方帳號) and the Supabase project to share.
-  const [outward, setOutward] = useState({ id: null, sharedRef: '' });
+  const [outward, setOutward] = useState({ id: null, sharedRef: '', connectedId: null });
   const [current, setCurrent] = useState(null),
     [baseline, setBaseline] = useState(JSON.stringify(emptyDraft())),
     [saved, setSaved] = useState(''),
@@ -144,12 +144,13 @@ function App() {
           }
           setUser(data.displayName);
           setProjects(data.projects);
-          setOutward({ id: data.outwardId || null, sharedRef: data.sharedRef || '' });
+          setOutward({ id: data.outwardId || null, sharedRef: data.sharedRef || '', connectedId: data.connectedId || null });
           const params = new URLSearchParams(location.search),
             requested = params.get('project') || sessionStorage.getItem('aprico-selected-project');
           // Without a choice, the page opens on the secretary account, never the outward one.
           const selected =
             data.projects.find((p) => p.id === requested) ||
+            data.projects.find((p) => p.id === data.connectedId) ||
             data.projects.find((p) => p.id !== data.outwardId) ||
             data.projects[0];
           if (selected) {
@@ -655,7 +656,7 @@ function App() {
                     projectName={draft.oaName || draft.name}
                     outward={Boolean(current?.id) && current.id === outward.id}
                     sharedRef={outward.sharedRef}
-                    onOutward={() => openOutward(api, outward.id)}
+                    onOutward={() => openOutward(api, outward.id, projects, outward.connectedId)}
                   />
                 </>
               )}

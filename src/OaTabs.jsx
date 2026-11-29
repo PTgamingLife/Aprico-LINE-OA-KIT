@@ -10,12 +10,16 @@ const go = (id) => {
  * 領航者版「打造事業官方帳號」: open the member's outward project, making it the first time.
  * The server decides whether they may have one (outward_open needs an active 領航者版).
  */
-export async function openOutward(api, outwardId) {
+export const OUTWARD_NAME = '我的事業官方帳號';
+
+export async function openOutward(api, outwardId, projects = [], connectedId = null) {
   if (outwardId) return go(outwardId);
-  const id = crypto.randomUUID();
-  const config = validateDraft({ ...emptyDraft(), name: '我的事業官方帳號' });
+  // An earlier try may have saved the project without finishing: use that one again.
+  const waiting = projects.find((p) => p.id !== connectedId && p.config?.name === OUTWARD_NAME);
+  const id = waiting?.id ?? crypto.randomUUID();
+  const config = validateDraft({ ...emptyDraft(), name: OUTWARD_NAME });
   try {
-    await api({ action: 'save', id, revision: 0, config });
+    if (!waiting) await api({ action: 'save', id, revision: 0, config });
     const r = await api({ action: 'outward_open', projectId: id });
     go(r.projectId);
   } catch (e) {
