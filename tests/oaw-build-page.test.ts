@@ -44,7 +44,7 @@ test('a Supabase account without an organization is explained, old and new wordi
   assert.match(setupTrouble('Missing required permission(s): organizations_read').title, /權限不夠/);
 });
 
-test('a 事業官方帳號 starts with a welcome and four menu cells for customers', () => {
+test('a 事業官方帳號 starts with a welcome and six menu cells for customers, one of them 小遊戲', () => {
   const c = initialConfig({ template: 'general', oaName: '小美甜點工作室', goal: '' }, true);
   assert.ok(validOawConfig(c));
   assert.match(c.welcome, /歡迎加入小美甜點工作室/);
@@ -53,6 +53,16 @@ test('a 事業官方帳號 starts with a welcome and four menu cells for custome
     ['關於我們', '服務項目', '聯絡我們', '最新消息'],
   );
   assert.ok(c.cells.slice(0, 4).every((cell: any) => cell.action === 'message' && cell.content));
-  assert.ok(c.cells.slice(4).every((cell: any) => !cell.label));
+  assert.equal(c.grid, 6);
+  // 小遊戲 opens a page of its own (the app makes it the games page); 常見問題 is text.
+  assert.deepEqual(
+    c.cells.slice(4, 6).map((cell: any) => [cell.label, cell.action]),
+    [
+      ['小遊戲', 'full'],
+      ['常見問題', 'message'],
+    ],
+  );
+  assert.ok(c.cells.slice(6).every((cell: any) => !cell.label));
+  assert.equal(c.cells.length, 8);
   assert.equal(c.secretary, true);
 });

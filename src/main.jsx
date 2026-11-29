@@ -626,6 +626,12 @@ function App() {
                 </p>
               </div>
               <a className="link" href="./member.html">← 回會員中心</a>
+              {onNavigatorPage() && outward.id && !isUpdate() && !isSecurity() && (
+                <a className="link" href="./navigator.html?update=1">檢查事業官方帳號的新版本</a>
+              )}
+              {onNavigatorPage() && (isUpdate() || isSecurity()) && (
+                <a className="link" href="./navigator.html">← 回領航者建置中心</a>
+              )}
             </section>
             <div className="build-layout">
               <section className="card project-picker" hidden={!loading && projects.length > 0}>
