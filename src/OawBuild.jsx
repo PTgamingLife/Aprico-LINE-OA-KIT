@@ -16,6 +16,7 @@ import { seal } from './seal.js';
 import { useSavedKeys } from './useSavedKeys.js';
 import './oaw-build.css';
 import './build-sky.css';
+import './navigator.css';
 
 export { seal };
 const APRICO_OA = '@228srwlt';
@@ -54,6 +55,7 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
   const params = new URLSearchParams(location.search);
   const [billingOpen, setBillingOpen] = useState(params.has('renew') || params.has('topup'));
   const [notice, setNotice] = useState('');
+  const [fee, setFee] = useState('secretary'); // which fee the subscription step shows
   const [intro, setIntro] = useState(() => {
     try {
       return !localStorage.getItem(INTRO_KEY);
@@ -78,7 +80,7 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
     setBusy(true);
     setError(null);
     try {
-      const r = await api({ action: 'sub_create', product, ...extra });
+      const r = await api({ action: 'sub_create', product, ...(outward ? { returnTo: 'navigator' } : {}), ...extra });
       if (r.order?.paymentUrl) location.href = r.order.paymentUrl;
     } catch (e) {
       setError(e);
@@ -115,6 +117,9 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
   }, [projectId]);
   useEffect(() => sessionStorage.setItem(answersKey, JSON.stringify(answers)), [answers]);
 
+  const member = Boolean(billing?.quota?.paid && billing.quota.plan === 'navigator');
+  // 領航者版 fees show on its own page, for a member, or after 切換領航者版費用.
+  const showNavigator = outward || member || fee === 'navigator';
   const phase = buildPhase(status);
   useEffect(() => {
     clearInterval(timer.current);
@@ -211,7 +216,7 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
         ) : (
           <p>包含 AI 秘書、每日整理與介面修改的使用額度，用 LINE Pay 付款。</p>
         )}
-        <SecretaryPlans billing={billing} busy={busy} pay={pay} />
+        {!(showNavigator && !member) && <SecretaryPlans billing={billing} busy={busy} pay={pay} />}
         {billing?.quota?.paid && (
           <div className="plans">
             <button className="btn" type="button" disabled={busy} onClick={() => pay('topup30')}>
@@ -223,7 +228,19 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
           </div>
         )}
         <PromoCode api={api} onDone={refresh} />
-        <NavigatorOffer billing={billing} busy={busy} pay={pay} api={api} onDone={refresh} onOutward={outward ? null : onOutward} />
+        {billing?.navigator && !member && !outward && (
+          <button
+            className="btn fee-switch"
+            type="button"
+            aria-pressed={fee === 'navigator'}
+            onClick={() => setFee(fee === 'navigator' ? 'secretary' : 'navigator')}
+          >
+            {fee === 'navigator' ? '切換回秘書版費用' : '切換領航者版費用'}
+          </button>
+        )}
+        {showNavigator && (
+          <NavigatorOffer billing={billing} busy={busy} pay={pay} api={api} onDone={refresh} onOutward={outward ? null : onOutward} />
+        )}
         {billing && !billing.available && (
           <p className="oaw-note">LINE Pay 暫時無法使用，請聯絡 Aprico。</p>
         )}

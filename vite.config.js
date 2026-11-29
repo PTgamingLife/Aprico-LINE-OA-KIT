@@ -19,6 +19,7 @@ export default defineConfig({
         [
           'index',
           'build',
+          'navigator',
           'admin',
           'intro',
           'showcase',

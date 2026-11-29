@@ -102,7 +102,3 @@ body[data-page='build'] footer, body[data-page='build'] footer a { color: var(--
 .oaw-build .navigator .quote { background: #fff; border-radius: 12px; padding: 10px 12px; font-size: 15px; }
 .oaw-build .navigator .agree { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; line-height: 1.6; }
 .oaw-build .navigator .agree input { width: 20px; height: 20px; flex: none; margin-top: 2px; }
-/* 領航者版: switch between the secretary account and the outward account. */
-body[data-page='build'] .app-shell .oa-tabs { display: flex; gap: 6px; padding: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.7); box-shadow: 0 4px 12px rgba(88, 102, 214, 0.12); }
-body[data-page='build'] .app-shell .oa-tabs button:not(.link):not(.plan):not(.project):not(.step-toggle) { box-shadow: none; flex: 1; min-height: 44px; border: 0; border-radius: 999px; background: transparent; color: #6b6a8c; font: inherit; font-weight: 700; }
-body[data-page='build'] .app-shell .oa-tabs button.on:not(.link):not(.plan):not(.project):not(.step-toggle) { box-shadow: 0 4px 0 #4350b8; background: linear-gradient(180deg, #8f9df5, #5866d6); color: #fff; }

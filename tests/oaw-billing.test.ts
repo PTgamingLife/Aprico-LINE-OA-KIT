@@ -207,10 +207,16 @@ test('加值碼 opens a free month without LINE Pay; wrong, full and oversized c
 
 const navEnv = (k: string) => (k === 'LINE_OA_KIT_NAVIGATOR_OFFER_ENABLED' ? 'true' : env()(k));
 
-test('領航者版 stays hidden until the switch is on', async () => {
+const offEnv = (k: string) => (k === 'LINE_OA_KIT_NAVIGATOR_OFFER_ENABLED' ? 'false' : env()(k));
+
+test('領航者版 is on sale unless the switch is off', async () => {
+  const shown = await (
+    await billingAction({ action: 'sub_status' }, fakeDb({ paid: true }), subject, respond, env())
+  ).json();
+  assert.equal(shown.navigator.products.navigator_month.amount, 990);
   const pay = linePayApi();
   const off = await (
-    await billingAction({ action: 'sub_status' }, fakeDb({ paid: true }), subject, respond, env())
+    await billingAction({ action: 'sub_status' }, fakeDb({ paid: true }), subject, respond, offEnv)
   ).json();
   assert.equal(off.navigator, undefined);
   const res = await billingAction(
@@ -218,7 +224,7 @@ test('領航者版 stays hidden until the switch is on', async () => {
     fakeDb({ paid: true }),
     subject,
     respond,
-    env(),
+    offEnv,
     pay.fetcher as any,
   );
   assert.equal(res.status, 400);
@@ -303,7 +309,7 @@ test('a 秘書版 加值碼 is refused for a 領航者版 member; reminders name
 test('a 領航者版 member sees their plan and can renew even while the offer is closed to others', async () => {
   const pay = linePayApi();
   const member = await (
-    await billingAction({ action: 'sub_status' }, fakeDb({ paid: true, plan: 'navigator' }), subject, respond, env())
+    await billingAction({ action: 'sub_status' }, fakeDb({ paid: true, plan: 'navigator' }), subject, respond, offEnv)
   ).json();
   assert.equal(member.navigator.products.navigator_month.amount, 990);
   const res = await billingAction(
@@ -311,11 +317,11 @@ test('a 領航者版 member sees their plan and can renew even while the offer i
     fakeDb({ paid: true, plan: 'navigator' }),
     subject,
     respond,
-    env(),
+    offEnv,
     pay.fetcher as any,
   );
   assert.equal(res.status, 200);
   // Everyone else still sees nothing.
-  const other = await (await billingAction({ action: 'sub_status' }, fakeDb({ paid: true }), subject, respond, env())).json();
+  const other = await (await billingAction({ action: 'sub_status' }, fakeDb({ paid: true }), subject, respond, offEnv)).json();
   assert.equal(other.navigator, undefined);
 });
