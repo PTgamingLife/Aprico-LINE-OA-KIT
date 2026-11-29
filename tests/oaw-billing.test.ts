@@ -299,3 +299,23 @@ test('a 秘書版 加值碼 is refused for a 領航者版 member; reminders name
   assert.match(reminderCard('due', '2026-12-29', 'switch').altText, /改為秘書版月費 NT\$180/);
   assert.match(reminderCard('soon', '2026-12-29').altText, /月費即將到期/);
 });
+
+test('a 領航者版 member sees their plan and can renew even while the offer is closed to others', async () => {
+  const pay = linePayApi();
+  const member = await (
+    await billingAction({ action: 'sub_status' }, fakeDb({ paid: true, plan: 'navigator' }), subject, respond, env())
+  ).json();
+  assert.equal(member.navigator.products.navigator_month.amount, 990);
+  const res = await billingAction(
+    { action: 'sub_create', product: 'navigator_month', acceptNavigator: true },
+    fakeDb({ paid: true, plan: 'navigator' }),
+    subject,
+    respond,
+    env(),
+    pay.fetcher as any,
+  );
+  assert.equal(res.status, 200);
+  // Everyone else still sees nothing.
+  const other = await (await billingAction({ action: 'sub_status' }, fakeDb({ paid: true }), subject, respond, env())).json();
+  assert.equal(other.navigator, undefined);
+});

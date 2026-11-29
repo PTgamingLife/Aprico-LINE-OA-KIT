@@ -50,8 +50,10 @@ export async function billingAction(
   const config = payConfig(env);
   const { data: quota } = await db.rpc('line_oa_kit_quota_status', { p_subject: subject });
   const status = quota?.paid === true ? quota : { paid: false };
-  const navigatorOffer = env('LINE_OA_KIT_NAVIGATOR_OFFER_ENABLED') === 'true';
   const navigatorActive = status.paid && status.plan === 'navigator';
+  // The 領航者版 is sold only while the switch is on. Someone who already is a member (for
+  // example through a 領航者 加值碼) always sees their plan and can renew it.
+  const navigatorOffer = env('LINE_OA_KIT_NAVIGATOR_OFFER_ENABLED') === 'true' || navigatorActive;
   if (b.action === 'sub_status') {
     // What upgrading now would turn into extra quota; shown before the owner pays.
     const { data: quote } = navigatorOffer
