@@ -73,6 +73,8 @@ export function linkView(l: any, me: 'a' | 'b') {
   return {
     id: l.id,
     status: l.status,
+    // Paired by ownership (the owner's own two accounts), not by a code typed by two people.
+    auto: l.auto === true,
     myLabel: l[`${me}_label`],
     peerLabel: l[`${peer}_label`] ?? null,
     peerKey: l.status === 'active' ? l[`${peer}_key`] : null,

@@ -114,6 +114,7 @@ test('pair with a one-time code, send within scope, deliver and acknowledge', as
   );
   assert.equal(accepted.status, 200);
   assert.equal(accepted.body.link.peerLabel, '行政部');
+  assert.equal(accepted.body.link.auto, false);
   assert.deepEqual(pings, [inboxA]); // A hears that B accepted
   // The code is single use.
   assert.equal(
@@ -213,6 +214,8 @@ test('the outward account asks to pair, the secretary answers, and both are link
   assert.equal(answered.status, 200);
   assert.equal(answered.body.link.status, 'active');
   assert.equal(answered.body.link.myLabel, 'AI 秘書');
+  // The apps can tell this link from one made with a code: only it may carry announcements.
+  assert.equal(answered.body.link.auto, true);
   assert.equal(answered.body.link.peerLabel, '事業官方帳號');
   // The outward account may report everything; the secretary takes it all into tonight's digest.
   assert.equal(answered.body.link.peerScope.send.events, true);
