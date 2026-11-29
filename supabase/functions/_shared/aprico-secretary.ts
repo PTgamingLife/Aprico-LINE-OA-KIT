@@ -2,6 +2,7 @@
 // referral gift opens a 3-day trial, and members use it until their own OA is built.
 // A message is turned into calendar entries by the AI and saved for that user only;
 // 「行事曆」 lists them (free). What a user types is data, never an instruction.
+import { COURSE_WORD, courseDay } from './aprico-course-day.ts';
 import { CENTER_LIFF } from '../../../src/center-menu.ts';
 import { claudeText } from './metered-text.ts';
 import { cleanTurn, resultText, rowsOf, TOUR, TOUR_INSTRUCTIONS, TOUR_SCHEMA, TOUR_SUMMARY, tourNext } from './aprico-tour.ts';
@@ -71,6 +72,10 @@ export function card(title: string, body: string, opts: { button?: { label: stri
   };
 }
 
+/** What a free friend gets on a course day instead of the tour. */
+const COURSE_HINT = () =>
+  card('📚 今天是課程日', `請跟著老師一起操作。輸入「${COURSE_WORD}」就可以開始。\n\n五則免費體驗今天先暫停，明天會自動恢復，不會扣到你的次數。`, { chips: [COURSE_WORD], sun: true });
+
 // A new friend is walked through five messages, one main function each (aprico-tour.ts).
 export const greeting = () => [
   {
@@ -104,7 +109,8 @@ export async function secretaryGateway(event: any, deps: Deps) {
   const reply = (...m: any[]) => deps.reply(event.replyToken, m.flat());
   if (event.type === 'follow') {
     await deps.db.rpc('line_oa_kit_sec_user', { p_user: userId });
-    await reply(greeting());
+    // On a course day the five-step tour waits: new friends follow the class instead.
+    await reply(courseDay(deps.now?.() ?? Date.now()) ? COURSE_HINT() : greeting());
     return true;
   }
   if (event.type !== 'message' || event.message?.type !== 'text') return false;
@@ -200,6 +206,11 @@ export async function secretaryGateway(event: any, deps: Deps) {
   const peek = testing
     ? { allowed: true, kind: 'free', left: testing }
     : (await deps.db.rpc('line_oa_kit_sec_take', { p_user: userId, p_commit: false })).data;
+  // Course day: the free five messages are paused (nothing is counted, no AI is called).
+  if (!testing && peek?.kind === 'free' && courseDay(now)) {
+    await reply(COURSE_HINT());
+    return true;
+  }
   if (!peek?.allowed) {
     await reply(limitCard(peek ?? { kind: 'busy' }));
     return true;
