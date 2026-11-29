@@ -1,11 +1,10 @@
 // 「課程開始」 in the Aprico OA on a course day: every friend who types it gets the mascot
 // card and a spoken welcome. The speech is made once (the cartoon voice of 每日關心), kept in
 // a public storage bucket, and reused for everyone after that; it is not billed to anyone.
+import { COURSE_WORD, courseDay } from './aprico-course-day.ts';
 import { lameMp3, raisePitch, TTS_MODEL, TTS_RATE, TTS_VOICE, type Mp3Encode } from './oaw-daily.ts';
 
-export const COURSE_WORD = '課程開始';
-/** Asia/Taipei days on which the word works. */
-export const COURSE_DAYS = ['2026-11-29'];
+export { COURSE_WORD, courseDay };
 export const COURSE_SAY = '歡迎來到今天的課程，期待我能為你創造生活更多精彩';
 const MASCOT = 'https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/mascot/secretary.png';
 const BUCKET = 'line-oa-kit-course',
@@ -21,8 +20,6 @@ type Deps = {
   fetcher?: typeof fetch;
   encode?: Mp3Encode;
 };
-
-export const courseDay = (now: number) => COURSE_DAYS.includes(new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10));
 
 export const courseCard = () => ({
   type: 'flex',

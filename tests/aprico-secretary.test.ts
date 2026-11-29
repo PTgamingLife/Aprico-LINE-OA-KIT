@@ -223,3 +223,33 @@ test('the operator replays the tour with 「測試導覽」: no allowance used, 
   await secretaryGateway(msg('測試導覽'), { ...g.deps(), operator: 'U' + 'c'.repeat(32) });
   assert.match(JSON.stringify(g.sent), /免費 5 則用完了/);
 });
+
+test('on a course day the free five messages are paused: a hint card, nothing counted, no AI', async () => {
+  const day = () => Date.parse('2026-11-29T02:00:00Z'); // 10:00 in Taipei on the course day
+  let called = false;
+  const spy = async () => ((called = true), new Response('{}'));
+  // A free friend, with messages left or already used up: the same card either way.
+  for (const peek of [{ allowed: true, kind: 'free', left: 5 }, { allowed: false, kind: 'free', left: 0 }]) {
+    const f = fixture([peek]);
+    assert.equal(await secretaryGateway(msg('週五下午三點開會'), { ...f.deps(spy), now: day }), true);
+    assert.match(JSON.stringify(f.sent[0]), /今天是課程日/);
+    assert.match(JSON.stringify(f.sent[0]), /課程開始/);
+    assert.deepEqual(f.calls.map((c) => c[1].p_commit), [false]); // looked up, never counted
+    assert.equal(f.saved.length, 0);
+  }
+  assert.equal(called, false);
+  // A new friend that day is greeted with the class, not the tour.
+  const n = fixture([]);
+  await secretaryGateway({ type: 'follow', replyToken: 'r', source: { type: 'user', userId: U } }, { ...n.deps(), now: day });
+  assert.match(JSON.stringify(n.sent), /今天是課程日/);
+  assert.doesNotMatch(JSON.stringify(n.sent), /五種功能/);
+  // Members are not paused.
+  const m = fixture([{ allowed: true, kind: 'member', left: 19 }, { allowed: true, kind: 'member', left: 18 }]);
+  await secretaryGateway(msg('記得繳停車費'), { ...m.deps(ai(turn({ todos: ['繳停車費'] }))), now: day });
+  assert.doesNotMatch(JSON.stringify(m.sent), /今天是課程日/);
+  assert.equal(m.saved.length, 1);
+  // The day after, the tour is back.
+  const t = fixture([{ allowed: true, kind: 'free', left: 5 }, { allowed: true, kind: 'free', left: 4 }]);
+  await secretaryGateway(msg('週五下午三點開會'), { ...t.deps(ai(turn({ events: [{ date: '2026-12-04', time: '15:00', title: '開會' }] }))), now: () => Date.parse('2026-11-30T02:00:00Z') });
+  assert.match(JSON.stringify(t.sent), /下一步（2\/5）/);
+});
