@@ -412,7 +412,7 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
             換一個
           </button>
         </p>
-        <SupabaseProject token={keys.SUPABASE_ACCESS_TOKEN} value={sbRef} onChange={setSbRef} />
+        <SupabaseProject token={keys.SUPABASE_ACCESS_TOKEN} value={sbRef} onChange={setSbRef} shared={outward ? sharedRef : ''} />
         {!keysOk && <p className="oaw-note">把第 4、5 步的代碼都填好，這顆按鈕就會亮起來。</p>}
         {retry && (
           <div className="oaw-error">
