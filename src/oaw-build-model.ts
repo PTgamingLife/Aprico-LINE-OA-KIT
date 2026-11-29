@@ -127,6 +127,19 @@ export function setupTrouble(error: unknown, setupOk = false) {
       title: '秘書裝好了，但秘書的頁面還沒辦法發布',
       fix: '你的 GitHub 空間還沒開啟「Pages（網頁）」功能。請打開你的 GitHub 空間 → Settings → 左邊選 Pages → Build and deployment 的 Source 選「GitHub Actions」。選好後回來再按一次「開始打造」，所有欄位都留空就可以。',
     };
+  // The setup looked at the Supabase account first and says exactly what it found.
+  if (/看不到專案|目前無法使用/.test(e))
+    return {
+      step: 6,
+      title: '選的 Supabase 專案不能用',
+      fix: `${e.slice(0, 120)}。請在第 5 步重新貼上 Access Token，再到第 6 步的「資料庫專案」選單重新選一個。`,
+    };
+  if (/已暫停/.test(e))
+    return {
+      step: 6,
+      title: 'Supabase 專案暫停中',
+      fix: `${e.slice(0, 140)}。處理好後回來再按一次「開始打造」，欄位都留空就可以。`,
+    };
   // A limited (scoped) token: Supabase names the permission it is missing.
   const missing = e.match(/Missing required permission\(s\): ([a-z_, ]+)/i);
   if (missing)
@@ -151,7 +164,7 @@ export function setupTrouble(error: unknown, setupOk = false) {
     return {
       step: 5,
       title: 'Supabase 免費專案已經滿了',
-      fix: '免費帳號最多 2 個專案。請在第 5 步重新貼上 Access Token，再到第 6 步的「資料庫專案」選單選一個既有的專案來用，或先到 Supabase 刪掉一個不用的專案。',
+      fix: '免費帳號最多 2 個專案，而且目前沒有可以共用的專案。請先到 Supabase 恢復或刪掉一個不用的專案，再按一次「開始打造」；也可以在第 5 步重新貼上 Access Token，到第 6 步的「資料庫專案」選單指定一個既有的專案。',
     };
   if (/LINE Channel|Channel ID|Secret 不正確|LINE Login/i.test(e))
     return {
@@ -164,6 +177,8 @@ export function setupTrouble(error: unknown, setupOk = false) {
   return {
     step: 0,
     title: e ? e.slice(0, 120) : '打造過程中斷了',
+    // No fixed advice fits: the page asks the server to put the error into plain words.
+    unknown: Boolean(e),
     fix: '可以直接再按一次「開始打造」；如果還是一樣，請到「問題回報」告訴我們。',
   };
 }

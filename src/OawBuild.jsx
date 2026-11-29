@@ -15,6 +15,7 @@ import LineEnableStep from './LineEnableStep.jsx';
 import { WORDS } from './build-words.js';
 import { seal } from './seal.js';
 import { useSavedKeys } from './useSavedKeys.js';
+import BuildTrouble from './BuildTrouble.jsx';
 import './oaw-build.css';
 import './build-sky.css';
 import './navigator.css';
@@ -415,18 +416,7 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
         </p>
         <SupabaseProject token={keys.SUPABASE_ACCESS_TOKEN} value={sbRef} onChange={setSbRef} shared={outward ? sharedRef : ''} />
         {!keysOk && <p className="oaw-note">把第 4、5 步的代碼都填好，這顆按鈕就會亮起來。</p>}
-        {retry && (
-          <div className="oaw-error">
-            <b>上一次沒有完成：{trouble.title}</b>
-            <p>{trouble.fix}</p>
-            {!status?.ok && <p>其他代碼都還留著，不用重填；只要在第 {trouble.step || '4、5'} 步改掉有問題的那一格，再按一次「開始打造」。</p>}
-            {status?.run?.url && (
-              <a href={status.run.url} target="_blank" rel="noreferrer">
-                查看紀錄 ↗
-              </a>
-            )}
-          </div>
-        )}
+        {retry && <BuildTrouble api={api} projectId={projectId} trouble={trouble} status={status} />}
         <button className="btn brand" type="button" disabled={!keysOk || busy} onClick={start}>
           {busy ? '加密並送出中…' : '開始打造'}
         </button>
@@ -480,6 +470,7 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
           </li>
         </ol>
         {status?.basicId && <p className="oaw-note">你的官方帳號：{status.basicId}</p>}
+        {status?.shared && <p className="oaw-note">你的 Supabase 免費專案已滿，所以秘書裝在既有的專案「{status.shared}」裡。秘書的資料表都有自己的前綴，不會動到原本的資料。</p>}
         {(removed || status?.finished) && <p className="oaw-note">✓ Aprico 已移除對你 GitHub 的存取。</p>}
       </Step>
 

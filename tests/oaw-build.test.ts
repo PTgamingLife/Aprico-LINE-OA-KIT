@@ -173,7 +173,7 @@ test('after access was removed, the status of a finished build is read from the 
   const raw = (body: unknown, status = 200) => async (url: any) => (seen.push(String(url)), Response.json(body, { status }));
   const done = await oawBuildAction({ action: 'oaw_build_status' }, gone, subject, project, respond, raw({ ok: true, steps: { liff: 'x', webhook: { success: true } }, basic_id: '@100abcde', finished_at: 'T' }) as any, async () => 'jwt');
   assert.equal(done.status, 200);
-  assert.deepEqual(await done.json(), { ok: true, steps: { liff: 'x', webhook: { success: true } }, finishedAt: 'T', setupError: '', basicId: '@100abcde', run: null, finished: true });
+  assert.deepEqual(await done.json(), { ok: true, steps: { liff: 'x', webhook: { success: true } }, finishedAt: 'T', setupError: '', basicId: '@100abcde', shared: '', run: null, finished: true });
   assert.deepEqual(seen, ['https://raw.githubusercontent.com/cust/my-oa/main/oaw/status.json']); // no GitHub API, no token
   // Not finished, unreadable (private repo) or not a status file: the page is told to connect GitHub.
   for (const f of [raw({ ok: false, steps: {} }), raw({}, 404), raw({ ok: true })]) {

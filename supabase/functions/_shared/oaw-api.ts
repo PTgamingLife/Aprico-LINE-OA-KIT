@@ -16,7 +16,7 @@
 import { DESIGN_INSTRUCTIONS, PAGE_INSTRUCTIONS, PLAIN_PAGE_INSTRUCTIONS } from './oaw-design-prompt.ts';
 import { imageRoute } from './oaw-image.ts';
 import RELEASE from './oaw-release.json' with { type: 'json' };
-import { claudeText, meteredText } from './metered-text.ts';
+import { claudeText, meteredText, SMART_MODEL } from './metered-text.ts';
 import { oawLinks } from './oaw-links.ts';
 import { oawUnlock } from './oaw-navigator.ts';
 import { navigatorState, statusExtras } from './oaw-outward.ts';
@@ -108,7 +108,7 @@ const DIGEST_SCHEMA = {
   additionalProperties: false,
   required: ['events', 'expenses', 'todos', 'life', 'summary'],
   properties: {
-    events: ITEM({ date: { type: 'string' }, time: { type: 'string' }, title: { type: 'string' } }),
+    events: ITEM({ date: { type: 'string' }, time: { type: 'string' }, title: { type: 'string' }, place: { type: 'string' } }),
     expenses: ITEM({
       date: { type: 'string' },
       amount: { type: 'integer' },
@@ -122,7 +122,7 @@ const DIGEST_SCHEMA = {
 
 const DIGEST_INSTRUCTIONS =
   "You are a LINE secretary. Read today's chat lines (owner and friends) and extract only what is clearly stated: " +
-  'events (date YYYY-MM-DD, time HH:MM or empty, concrete title), expenses (actual or committed spending in TWD integers, ' +
+  'events (date YYYY-MM-DD, time HH:MM or empty, concrete title, place = the venue or address exactly as the chat names it, or empty when none is named; never guess one), expenses (actual or committed spending in TWD integers, ' +
   'date of spending, short note), todos (one actionable sentence each), life (things that already happened, with date). ' +
   'Resolve relative dates such as "tomorrow" from the date of the line that said it (Asia/Taipei). ' +
   'Record each thing once. Skip small talk, hypotheticals and cancelled plans. Never record passwords, ID numbers or account numbers. ' +
@@ -144,6 +144,7 @@ export function cleanDigest(d: any) {
         date: e.date,
         time: /^([01]\d|2[0-3]):[0-5]\d$/.test(e.time) ? e.time : '',
         title: clip(e.title, 80),
+        place: clip(e.place, 80),
       })),
     expenses: (d.expenses ?? [])
       .filter((e: any) => isYmd(e.date) && Number.isSafeInteger(e.amount) && e.amount > 0)
@@ -224,6 +225,7 @@ export async function oawApi(
     schema: unknown,
     name: string,
     maxOutputTokens = 1800,
+    smart = false,
   ) =>
     meteredText(
       db,
@@ -238,9 +240,10 @@ export async function oawApi(
         input,
         schema: schema as Record<string, unknown>,
         schemaName: name,
-        maxOutputTokens,
-        ...(maxOutputTokens > 1800 ? { slow: true, maxInputBytes: 40000 } : {}),
+        maxOutputTokens: smart ? 6000 : maxOutputTokens, // the smart model's thinking counts as output
+        ...(maxOutputTokens > 1800 && !smart ? { slow: true, maxInputBytes: 40000 } : {}),
         billing: 'quota',
+        ...(smart ? { model: SMART_MODEL } : {}),
       },
       fetcher,
     );
@@ -298,7 +301,7 @@ export async function oawApi(
       if (!input) return respond({ error: 'invalid_input' }, 400);
       const out = orbOutput(
         JSON.parse(
-          await meter('orb', JSON.stringify(input), ORB_INSTRUCTIONS, ORB_SCHEMA, 'oaw_orb'),
+          await meter('orb', JSON.stringify(input), ORB_INSTRUCTIONS, ORB_SCHEMA, 'oaw_orb', 1800, body.patient === true),
         ),
         input,
       );
