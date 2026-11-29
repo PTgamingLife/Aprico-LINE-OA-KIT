@@ -194,7 +194,7 @@ export function raisePitch(pcm: Int16Array, factor = TTS_PITCH) {
 export type Mp3Encode = (pcm: Int16Array, rate: number) => Promise<Uint8Array<ArrayBuffer>>;
 
 /** Mono PCM as a 64 kbps MP3 (LINE plays MP3 and M4A only). */
-async function lameMp3(pcm: Int16Array, rate: number) {
+export async function lameMp3(pcm: Int16Array, rate: number) {
   const { Mp3Encoder } = await import('npm:@breezystack/lamejs@1.2.7');
   const encoder = new Mp3Encoder(1, rate, 64),
     parts: Int8Array[] = [], // lamejs returns signed bytes
