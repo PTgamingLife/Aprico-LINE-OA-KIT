@@ -4,7 +4,7 @@ import { themes, emptyDraft, validateDraft, actionNames } from './model.ts';
 import './style.css';
 import './fresh.js';
 import OawBuild from './OawBuild.jsx';
-import { NAVIGATOR_PAGE, onNavigatorPage, openOutward } from './OaTabs.jsx';
+import { NAVIGATOR_PAGE, onNavigatorPage, openOutward, returnToNavigator } from './OaTabs.jsx';
 import NavigatorStart from './NavigatorStart.jsx';
 import OawUpdate, { UPDATE_FLAG } from './OawUpdate.jsx';
 import OawSecurity, { SECURITY_FLAG } from './OawSecurity.jsx';
@@ -145,6 +145,7 @@ function App() {
           }
           setUser(data.displayName);
           setProjects(data.projects);
+          if (returnToNavigator(data.outwardId)) return;
           setOutward({ id: data.outwardId || null, sharedRef: data.sharedRef || '', connectedId: data.connectedId || null });
           const params = new URLSearchParams(location.search),
             requested = params.get('project') || sessionStorage.getItem('aprico-selected-project');
@@ -836,4 +837,5 @@ function Scratch({ content }) {
     </button>
   );
 }
-createRoot(document.getElementById('root')).render(<App />);
+// Back from GitHub for the 領航者 page: go on to it instead of drawing this one.
+if (!returnToNavigator()) createRoot(document.getElementById('root')).render(<App />);

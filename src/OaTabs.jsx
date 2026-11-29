@@ -4,6 +4,30 @@ import { emptyDraft, validateDraft } from './model.ts';
 export const NAVIGATOR_PAGE = './navigator.html';
 export const onNavigatorPage = () => document.body.dataset.edition === 'navigator';
 
+const EDITION = 'aprico-edition';
+/**
+ * GitHub always sends the member back to build.html. When they left from the 領航者 page (or
+ * came back for the 事業官方帳號), go on to that page with the same answer. True while leaving.
+ */
+export function returnToNavigator(outwardId = null) {
+  if (document.body.dataset.page !== 'build') return false;
+  const params = new URLSearchParams(location.search);
+  let from = '';
+  try {
+    from = sessionStorage.getItem(EDITION) || '';
+    if (!outwardId)
+      sessionStorage.setItem(
+        EDITION,
+        onNavigatorPage() ? 'navigator' : params.has('github') ? from : 'secretary',
+      );
+  } catch {}
+  if (onNavigatorPage() || !params.has('github')) return false;
+  const mine = outwardId ? params.get('project') === outwardId : from === 'navigator';
+  if (!mine) return false;
+  location.replace(new URL(NAVIGATOR_PAGE + location.search, location.href).href);
+  return true;
+}
+
 const go = (id) => {
   const url = new URL(NAVIGATOR_PAGE, location.href);
   url.searchParams.set('project', id);
