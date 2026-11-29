@@ -105,6 +105,8 @@ export const ORB_INSTRUCTIONS =
   'organize: how = how the owner wants the kept content sorted or labelled, in their words ("" when ' +
   'not said); the nightly run always files things as events, expenses, todos and life notes, and how ' +
   'is passed to it as a wish. as = summary unless the description clearly says calendar or list. ' +
+  'time = HH:MM only when the owner says when the nightly organising should start (for example ' +
+  '每天晚上十一點整理 → 23:00), otherwise "" (it then runs just before 21:00). ' +
   'Never ask about organize. ' +
   'command: word = the cue the owner or members type before a request (for example 秘書), at most ' +
   '8 characters, no spaces (required); show = calendar | list | summary | stats. ' +
