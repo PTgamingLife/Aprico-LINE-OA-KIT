@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { cleanScope, inboxUrl, oawLinks } from '../supabase/functions/_shared/oaw-links.ts';
 import { navigatorState, pairWaiting } from '../supabase/functions/_shared/oaw-outward.ts';
 
@@ -261,4 +262,16 @@ test('an outward account stays public but its AI pauses when the owner leaves th
     outward: false,
     aiPaused: false,
   });
+});
+
+test('every action the studio function handles by name is one it accepts', () => {
+  const src = readFileSync(
+    new URL('../supabase/functions/line-oa-kit-studio/index.ts', import.meta.url),
+    'utf8',
+  );
+  const accepted = src.slice(0, src.indexOf("error: '不支援的操作'"));
+  const handled = [...src.matchAll(/b\.action\s*===\s*'([a-z_]+)'/g)].map((m) => m[1]);
+  assert.ok(handled.includes('outward_open'));
+  const missing = [...new Set(handled)].filter((a) => !accepted.includes(`'${a}'`));
+  assert.deepEqual(missing, []);
 });

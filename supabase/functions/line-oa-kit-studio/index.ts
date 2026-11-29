@@ -137,6 +137,7 @@ Deno.serve(async (req: Request) => {
         'deploy_acceptance',
         'runtime_key_rotate',
         'runtime_key_revoke',
+        'outward_open',
         ...OAW_ACTIONS,
         ...UPDATE_ACTIONS,
         ...SECURITY_ACTIONS,
@@ -209,6 +210,8 @@ Deno.serve(async (req: Request) => {
         displayName: typeof identity.name === 'string' ? identity.name : 'LINE 會員',
         outwardId,
         sharedRef: (keys ?? []).find((k: any) => k.project_id !== outwardId && k.app_ref)?.app_ref ?? null,
+        // The project a connected app belongs to: the page opens on it, not on a newer empty one.
+        connectedId: (keys ?? []).find((k: any) => k.project_id !== outwardId)?.project_id ?? null,
       });
     }
     if (

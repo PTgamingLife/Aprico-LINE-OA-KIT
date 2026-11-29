@@ -108,7 +108,11 @@ export async function connectGateway(event: any, deps: GatewayDeps) {
     .eq('line_subject', subject)
     .order('updated_at', { ascending: false })
     .limit(5);
-  const project = outward ? { id: outwardId } : (mine ?? []).find((p: any) => p.id !== outwardId);
+  const { data: keyed } = await deps.db.from('line_oa_kit_runtime_keys').select('project_id').eq('line_subject', subject);
+  const connected = new Set((keyed ?? []).map((k: any) => k.project_id));
+  const own = (mine ?? []).filter((p: any) => p.id !== outwardId);
+  // Reconnecting goes to the account that was connected before, not to a newer empty project.
+  const project = outward ? { id: outwardId } : (own.find((p: any) => connected.has(p.id)) ?? own[0]);
   if (!project?.id) {
     await say('還沒有專案', '請先在 Aprico 完成建置，再回來連接。');
     return true;
