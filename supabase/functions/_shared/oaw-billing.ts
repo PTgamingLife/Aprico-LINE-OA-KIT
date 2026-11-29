@@ -25,6 +25,7 @@ export const NAVIGATOR_PRODUCTS: Record<string, { amount: number; name: string }
   navigator_year: { amount: 9900, name: 'Aprico 領航者版年費（12 個月）' },
 };
 const BUILD_PAGE = 'https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/build.html';
+const NAVIGATOR_PAGE = 'https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/navigator.html';
 const MEMBER_PAGE = 'https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/member.html';
 export const RENEW_URL = 'https://liff.line.me/2012197506-Vmb4O5iT/build.html?renew=1';
 const table = 'line_oa_kit_quota_orders';
@@ -51,9 +52,9 @@ export async function billingAction(
   const { data: quota } = await db.rpc('line_oa_kit_quota_status', { p_subject: subject });
   const status = quota?.paid === true ? quota : { paid: false };
   const navigatorActive = status.paid && status.plan === 'navigator';
-  // The 領航者版 is sold only while the switch is on. Someone who already is a member (for
-  // example through a 領航者 加值碼) always sees their plan and can renew it.
-  const navigatorOffer = env('LINE_OA_KIT_NAVIGATOR_OFFER_ENABLED') === 'true' || navigatorActive;
+  // The 領航者版 is on sale unless the switch says 'false'. Someone who already is a member
+  // always sees their plan and can renew it.
+  const navigatorOffer = env('LINE_OA_KIT_NAVIGATOR_OFFER_ENABLED') !== 'false' || navigatorActive;
   if (b.action === 'sub_status') {
     // What upgrading now would turn into extra quota; shown before the owner pays.
     const { data: quote } = navigatorOffer
@@ -147,8 +148,10 @@ export async function billingAction(
       .select('*')
       .single();
     if (error) return respond({ error: '無法建立訂單，請稍後再試' }, 503);
-    // The member centre sends returnTo: 'member' so LINE Pay comes back to it.
-    const back = new URL(b.returnTo === 'member' ? MEMBER_PAGE : BUILD_PAGE);
+    // LINE Pay comes back to the page the payment started on.
+    const back = new URL(
+      b.returnTo === 'member' ? MEMBER_PAGE : b.returnTo === 'navigator' ? NAVIGATOR_PAGE : BUILD_PAGE,
+    );
     back.searchParams.set('pay', 'sub');
     back.searchParams.set('order', order.id);
     const cancel = new URL(back);

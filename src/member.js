@@ -206,6 +206,13 @@ function member() {
       ),
     );
   }
+  out.push(
+    panel(
+      h('h2', {}, '🧭 領航者版'),
+      h('p', { class: 'muted' }, '再打造一個給顧客加入的事業官方帳號，和你的 AI 秘書連動。'),
+      h('a', { class: 'btn3d navigator', href: './navigator.html' }, '前往領航者建置中心'),
+    ),
+  );
   const orb = h('button', { class: me.gift === 'locked' ? 'locked' : '', type: 'button', 'aria-label': '禮物光球' });
   const note = h('p', { class: 'muted' },
     me.gift === 'locked' ? '推薦 1 位朋友，就會得到一顆禮物光球。' : me.gift === 'ready' ? '你有一顆禮物光球，點一下打開：3 天試用，每天 20 則。' : me.trialUntil ? '禮物光球已打開，試用進行中。' : '禮物光球已經打開過了。');

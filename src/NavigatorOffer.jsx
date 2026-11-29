@@ -100,7 +100,7 @@ function Member({ billing, busy, pay, api, onDone, onOutward, products }) {
       )}
       {onOutward && (
         <button className="btn" type="button" disabled={busy || working} onClick={onOutward}>
-          打造事業官方帳號
+          前往打造事業官方帳號
         </button>
       )}
       {!switching && (
@@ -121,7 +121,8 @@ export default function NavigatorOffer({ billing, busy, pay, api, onDone, onOutw
   const { navigator_month: month, navigator_year: year } = offer.products;
   const active = billing.quota?.paid && billing.quota.plan === 'navigator';
   const off = busy || !billing.available || !agreed;
-  const buy = (product) => pay(product, { acceptNavigator: true });
+  // After paying, LINE Pay comes back to the 領航者 page, where the account is built.
+  const buy = (product) => pay(product, { acceptNavigator: true, returnTo: 'navigator' });
   return (
     <section className="navigator" aria-label="領航者版">
       <h3>{active ? '領航者版已開通' : '開啟領航者帳號功能'}</h3>

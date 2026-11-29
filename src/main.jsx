@@ -4,7 +4,8 @@ import { themes, emptyDraft, validateDraft, actionNames } from './model.ts';
 import './style.css';
 import './fresh.js';
 import OawBuild from './OawBuild.jsx';
-import OaTabs, { openOutward } from './OaTabs.jsx';
+import { NAVIGATOR_PAGE, onNavigatorPage, openOutward } from './OaTabs.jsx';
+import NavigatorStart from './NavigatorStart.jsx';
 import OawUpdate, { UPDATE_FLAG } from './OawUpdate.jsx';
 import OawSecurity, { SECURITY_FLAG } from './OawSecurity.jsx';
 import { launchGithub } from './github-launch.js';
@@ -147,15 +148,16 @@ function App() {
           setOutward({ id: data.outwardId || null, sharedRef: data.sharedRef || '', connectedId: data.connectedId || null });
           const params = new URLSearchParams(location.search),
             requested = params.get('project') || sessionStorage.getItem('aprico-selected-project');
-          // Without a choice, the page opens on the secretary account, never the outward one.
-          const selected =
-            data.projects.find((p) => p.id === requested) ||
-            data.projects.find((p) => p.id === data.connectedId) ||
-            data.projects.find((p) => p.id !== data.outwardId) ||
-            data.projects[0];
+          // The 事業官方帳號 is built on the 領航者 page only; every other page never opens it.
+          const mine = data.projects.filter((p) => p.id !== data.outwardId);
+          const selected = onNavigatorPage()
+            ? data.projects.find((p) => p.id === data.outwardId)
+            : mine.find((p) => p.id === requested) ||
+              mine.find((p) => p.id === data.connectedId) ||
+              mine[0];
           if (selected) {
             accept(selected);
-            sessionStorage.setItem('aprico-selected-project', selected.id);
+            if (!onNavigatorPage()) sessionStorage.setItem('aprico-selected-project', selected.id);
           }
           if (route === 'design' && params.get('preview') === 'chat') {
             const url = new URL(location.href);
@@ -615,9 +617,13 @@ function App() {
           <>
             <section className="page-heading">
               <div>
-                <span className="eyebrow">YOUR BUILD CENTER</span>
-                <h1>建置中心</h1>
-                <p>一步一步，在你自己的帳號裡打造專屬的 AI 秘書。</p>
+                <span className="eyebrow">{onNavigatorPage() ? 'NAVIGATOR' : 'YOUR BUILD CENTER'}</span>
+                <h1>{onNavigatorPage() ? '領航者建置中心' : '建置中心'}</h1>
+                <p>
+                  {onNavigatorPage()
+                    ? '打造服務顧客的事業官方帳號，和你的 AI 秘書連動。'
+                    : '一步一步，在你自己的帳號裡打造專屬的 AI 秘書。'}
+                </p>
               </div>
               <a className="link" href="./member.html">← 回會員中心</a>
             </section>
@@ -646,9 +652,15 @@ function App() {
                 <OawSecurity key={current?.id || 'none'} api={api} projectId={current?.id} />
               ) : isUpdate() ? (
                 <OawUpdate key={current?.id || 'none'} api={api} projectId={current?.id} />
+              ) : onNavigatorPage() && !outward.id ? (
+                !loading && user && (
+                  <NavigatorStart
+                    api={api}
+                    onOutward={() => openOutward(api, null, projects, outward.connectedId)}
+                  />
+                )
               ) : (
                 <>
-                  <OaTabs projects={projects} outwardId={outward.id} currentId={current?.id} />
                   <OawBuild
                     key={current?.id || 'none'}
                     api={api}
@@ -656,7 +668,7 @@ function App() {
                     projectName={draft.oaName || draft.name}
                     outward={Boolean(current?.id) && current.id === outward.id}
                     sharedRef={outward.sharedRef}
-                    onOutward={() => openOutward(api, outward.id, projects, outward.connectedId)}
+                    onOutward={() => location.assign(NAVIGATOR_PAGE)}
                   />
                 </>
               )}

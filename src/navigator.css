@@ -1,0 +1,48 @@
+/* 領航者建置中心 (navigator.html): the 秘書版 look in a deep night-indigo. Loaded on every build
+   page, scoped to body[data-edition=navigator]. */
+body[data-page='build'][data-edition='navigator'] {
+  --ink: #eef0ff; --ink-soft: #b4b8e6; --accent: #7c8cf0; --accent-deep: #aab4ff;
+  --sun: #ffc53d; --sun-deep: #f29a1f; --line: #3d4180;
+  background: linear-gradient(160deg, #1b1d3a, #23265a 55%, #171931) fixed;
+}
+:root:has(body[data-edition='navigator']) { background: #1b1d3a; }
+body[data-edition='navigator'] .eyebrow { color: var(--sun); }
+body[data-edition='navigator'] .brand b { color: #fff; }
+body[data-edition='navigator'] .card,
+body[data-edition='navigator'] .oaw-step {
+  background: rgba(46, 50, 104, 0.88); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+body[data-edition='navigator'] .oaw-step.open { box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(124, 140, 240, 0.55); }
+body[data-edition='navigator'] .oaw-step .num { background: #3d4180; color: #eef0ff; }
+body[data-edition='navigator'] .oaw-build input,
+body[data-edition='navigator'] .oaw-build textarea,
+body[data-edition='navigator'] .oaw-build select { color: #2b2a4a; border-color: #5b62b8; }
+body[data-edition='navigator'] .app-shell button:not(.link):not(.plan):not(.project):not(.step-toggle),
+body[data-edition='navigator'] .oaw-build a.btn { color: #4350b8; box-shadow: 0 5px 0 #14163a, 0 12px 18px rgba(0, 0, 0, 0.35), inset 0 2px 0 #fff; }
+body[data-edition='navigator'] .app-shell button.primary,
+body[data-edition='navigator'] .app-shell button.btn.brand,
+body[data-edition='navigator'] .app-shell .oaw-build button.primary { color: #fff; box-shadow: 0 6px 0 #2f3a99, 0 14px 22px rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.55); }
+body[data-edition='navigator'] .oaw-error { color: #ff9db3; }
+body[data-edition='navigator'] .notice,
+body[data-edition='navigator'] .oaw-notice { background: #2e3268; color: #eef0ff; }
+body[data-edition='navigator'] .oaw-build small,
+body[data-edition='navigator'] .oaw-build .oaw-note,
+body[data-edition='navigator'] .oaw-build details summary { color: var(--ink-soft); }
+body[data-edition='navigator'] .oaw-build .link { color: var(--accent-deep); }
+body[data-edition='navigator'] .oaw-build .progress li.ok::before,
+body[data-edition='navigator'] .oaw-build .promo-ok,
+body[data-edition='navigator'] .oaw-build small.ok,
+body[data-edition='navigator'] .oaw-build .key-saved b { color: #7fd8b6; }
+body[data-edition='navigator'] .oaw-build .promo-bad { color: #ff9db3; }
+/* Light panels inside the dark page keep dark words. */
+body[data-edition='navigator'] .oaw-build .navigator,
+body[data-edition='navigator'] .oaw-intro .part,
+body[data-edition='navigator'] .oaw-intro .safe { color: #2b2a4a; }
+body[data-edition='navigator'] .oaw-build .navigator .oaw-note { color: #6b6a8c; }
+body[data-edition='navigator'] .oaw-build .navigator button.link { color: #5866d6; }
+body[data-edition='navigator'] .oaw-intro > p { color: var(--ink-soft); }
+.oaw-build .navigator-start { display: grid; gap: 12px; padding: 20px; }
+.oaw-build .navigator-start h2 { margin: 0; }
+.oaw-build .navigator-start p { margin: 0; line-height: 1.8; }
+/* 秘書版 page: the switch to 領航者版 fees. */
+body[data-page='build'] .app-shell .oaw-build button.fee-switch { margin-top: 12px; width: 100%; }
