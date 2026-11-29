@@ -45,13 +45,18 @@ export function cleanKey(name: string, value: string) {
 const empty = { label: '', action: 'message', content: '', format: 'text' };
 
 /** Initial OA settings: the name the member chose, and nothing a stranger could be shown. */
-/** 領航者版 事業官方帳號 starts with a welcome and four menu cells the owner then rewrites. */
+/**
+ * 領航者版 事業官方帳號 starts with a welcome and six menu cells the owner then rewrites in the
+ * 設計中心. 小遊戲 opens the games page (the app turns that on the first time the owner visits).
+ */
 const OUTWARD_CELLS = [
   ['關於我們', '在這裡介紹你的品牌：你是誰、提供什麼、有什麼特色。'],
   ['服務項目', '在這裡列出你的服務或商品，以及價格與方式。'],
   ['聯絡我們', '在這裡放聯絡方式、營業時間與地址。'],
   ['最新消息', '在這裡放最近的活動、優惠或公告。'],
-].map(([label, content]) => ({ label, action: 'message', content, format: 'text' }));
+  ['小遊戲', ''],
+  ['常見問題', '在這裡整理顧客最常問的問題與回答。'],
+].map(([label, content]) => ({ label, action: content ? 'message' : 'full', content, format: 'text' }));
 
 export function initialConfig(
   answers: { template: string; oaName: string; goal: string },
@@ -67,12 +72,12 @@ export function initialConfig(
   if (outward)
     return {
       oaName,
-      grid: 4,
+      grid: 6,
       theme: 0,
       welcome: `歡迎加入${oaName}！點下方選單看看我們的服務，有問題也可以直接傳訊息。`,
       failure: '這個問題我還不會回答，已經幫你記下來，我們會盡快回覆。',
       secretary: true,
-      cells: [...OUTWARD_CELLS, empty, empty, empty, empty],
+      cells: [...OUTWARD_CELLS, empty, empty],
     };
   return {
     oaName,
