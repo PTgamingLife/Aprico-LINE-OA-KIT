@@ -301,7 +301,7 @@ export async function oawApi(
       if (!input) return respond({ error: 'invalid_input' }, 400);
       const out = orbOutput(
         JSON.parse(
-          await meter('orb', JSON.stringify(input), ORB_INSTRUCTIONS, ORB_SCHEMA, 'oaw_orb', 1800, true),
+          await meter('orb', JSON.stringify(input), ORB_INSTRUCTIONS, ORB_SCHEMA, 'oaw_orb', 1800, body.patient === true),
         ),
         input,
       );

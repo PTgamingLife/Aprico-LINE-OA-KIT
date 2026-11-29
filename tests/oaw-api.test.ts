@@ -283,7 +283,7 @@ test('光球設定 runs on the smart model with room to think; every other route
     });
   };
   const res = await oawApi(
-    req('orb', { requestId: 'evt-orb-smart-01', target: 'both', pieces: [{ id: 1, type: 'record', text: '記下行程' }] }),
+    req('orb', { requestId: 'evt-orb-smart-01', patient: true, target: 'both', pieces: [{ id: 1, type: 'record', text: '記下行程' }] }),
     db,
     'k',
     fetcher as typeof fetch,
@@ -304,4 +304,19 @@ test('光球設定 runs on the smart model with room to think; every other route
   // The default model's hold is unchanged.
   assert.equal(quotaHoldUsd(1000, 400), quotaHoldUsd(1000, 400, QUOTA_MODEL));
   assert.equal(quotaHoldUsd(1000, 400), 0.007);
+});
+
+test('an app from before the longer wait keeps the default model for 光球設定', async () => {
+  // Older apps give up after 60 s; the smart model could still be thinking (and be billed).
+  const { db } = fixture();
+  let model = '';
+  const fetcher = async (_u: any, o: any) => {
+    const sent = JSON.parse(String(o.body));
+    model = sent.model;
+    return Response.json({ id: 'm', model, stop_reason: 'end_turn', usage: { input_tokens: 300, output_tokens: 200 },
+      content: [{ type: 'text', text: JSON.stringify({ pieces: [{ id: 1, text: '記下行程', question: '', params: { topic: '行程' } }], note: '', template: '', face: '', suggest: [], drop: [] }) }] });
+  };
+  const res = await oawApi(req('orb', { requestId: 'evt-orb-old-0001', target: 'me', pieces: [{ id: 1, type: 'record', text: '記下行程' }] }), db, 'k', fetcher as typeof fetch);
+  assert.equal(res.status, 200);
+  assert.equal(model, 'claude-sonnet-5-5');
 });
