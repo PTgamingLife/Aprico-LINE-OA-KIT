@@ -11,6 +11,19 @@ import {
 const uuid = (v: any) =>
   typeof v === 'string' && /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(v);
 const connectionFields = 'full_name,login,verified_at,revoked_at';
+/**
+ * Repos (lower case) that hold another account of this member: the secretary's repo while
+ * building the 事業官方帳號, and the other way round. Putting a second account into one would
+ * overwrite the first.
+ */
+export async function takenRepos(db: any, subject: string, projectId: string) {
+  const { data } = await db
+    .from('line_oa_kit_github_connections')
+    .select('project_id,full_name')
+    .eq('line_subject', subject)
+    .neq('project_id', projectId);
+  return new Set<string>((data ?? []).map((r: any) => String(r.full_name ?? '').toLowerCase()).filter(Boolean));
+}
 export function callbackPage(ok: boolean, projectId?: string, reason = 'authorization_failed') {
   const url = new URL(githubReturn);
   url.searchParams.set('github', ok ? 'complete' : 'failed');
@@ -144,11 +157,15 @@ export async function githubAction(
       .limit(1)
       .maybeSingle();
     if (r.error || f.error) return response({ error: '讀取 GitHub 連線失敗' }, 503);
+    const flow = f.data?.status === 'ready' ? f.data : null;
+    // A repo that already holds another of the member's accounts is not offered again.
+    const taken = flow ? await takenRepos(db, subject, project.id) : new Set<string>();
+    const free = (flow?.choices ?? []).filter((c: any) => !taken.has(String(c.fullName).toLowerCase()));
     return response({
       configured: true,
       installationUrl: `https://github.com/apps/${settings.slug}/installations/new`,
       connection: r.data && !r.data.revoked_at ? r.data : null,
-      flow: f.data?.status === 'ready' ? f.data : null,
+      flow: flow ? { ...flow, choices: free, hidden: flow.choices.length - free.length } : null,
     });
   }
   if (b.action === 'github_begin') {
@@ -176,6 +193,15 @@ export async function githubAction(
   if (b.action === 'github_select') {
     if (!uuid(b.flowId) || !Number.isSafeInteger(b.repositoryId) || b.repositoryId <= 0)
       return response({ error: '請從已核對的清單選擇專案' }, 400);
+    const { data: asked } = await db
+      .from('line_oa_kit_github_flows')
+      .select('choices')
+      .eq('id', b.flowId)
+      .eq('line_subject', subject)
+      .maybeSingle();
+    const pick = (asked?.choices ?? []).find((c: any) => c.repositoryId === b.repositoryId);
+    if (pick && (await takenRepos(db, subject, project.id)).has(String(pick.fullName).toLowerCase()))
+      return response({ error: '這個 repo 已經是你另一個官方帳號的家，請另外建立一個新的 repo。' }, 409);
     const r = await db.rpc('line_oa_kit_github_bind', {
       p_project: project.id,
       p_subject: subject,

@@ -9,7 +9,7 @@ import {
   setupTrouble,
 } from './oaw-build-model.ts';
 import { GUIDES } from './build-guides.js';
-import { Guide, Intro, INTRO_KEY, KeyField, PromoCode, Step, SupabaseProject } from './BuildGuide.jsx';
+import { Guide, Intro, INTRO_KEY, KeyField, PromoCode, RepoHidden, Step, SupabaseProject } from './BuildGuide.jsx';
 import NavigatorOffer, { SecretaryPlans } from './NavigatorOffer.jsx';
 import LineEnableStep from './LineEnableStep.jsx';
 import { WORDS } from './build-words.js';
@@ -309,6 +309,7 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
             </small>
           </li>
           <li>
+            <RepoHidden flow={gh?.flow} />
             <div className="sub">
               {gh?.flow?.choices?.length ? (
                 gh.flow.choices.map((r) => (
