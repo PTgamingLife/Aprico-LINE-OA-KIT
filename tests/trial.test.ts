@@ -151,6 +151,7 @@ test('integrated entrypoint validates raw platform and original assistant HMAC s
     'connectGateway',
     'lockGateway',
     'menuGateway',
+    'courseGateway',
     code,
   )(
     {
@@ -168,6 +169,7 @@ test('integrated entrypoint validates raw platform and original assistant HMAC s
     },
     broadcastGateway,
     introFollowGateway,
+    async () => false,
     async () => false,
     async () => false,
     async () => false,
