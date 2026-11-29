@@ -4,12 +4,21 @@ export const REVIEW_MAX_USD = 0.01;
 export const RUNTIME_MAX_USD = 0.01;
 // Subscription-quota calls (OAW apps) run on Claude; legacy points calls stay on OpenAI.
 export const QUOTA_MODEL = 'claude-sonnet-5-5';
-const QUOTA_USD_PER_TOKEN = { input: 2e-6, output: 10e-6 };
+// 光球設定 (reading what the owner wants and planning pieces) needs more judgement: one model up.
+export const SMART_MODEL = 'claude-opus-5-5';
+// US$ per token, the output cap, and the most one call may hold. The settle RPC prices by the
+// same model names, so a model must be added there before it is used here.
+const MODELS: Record<string, { input: number; output: number; cap: number; hold: number }> = {
+  [QUOTA_MODEL]: { input: 2e-6, output: 10e-6, cap: 3000, hold: 0.1 },
+  // Thinking is billed as output, so the cap leaves room for it.
+  [SMART_MODEL]: { input: 4e-6, output: 20e-6, cap: 6000, hold: 0.3 },
+};
 
 /** Worst-case cost to hold: every input byte as a token, plus the full output cap. */
-export function quotaHoldUsd(bytes: number, maxOutputTokens: number) {
-  const usd = bytes * QUOTA_USD_PER_TOKEN.input + maxOutputTokens * QUOTA_USD_PER_TOKEN.output;
-  return Math.min(0.1, Math.ceil((usd + 0.001) * 1000) / 1000);
+export function quotaHoldUsd(bytes: number, maxOutputTokens: number, model = QUOTA_MODEL) {
+  const m = MODELS[model] ?? MODELS[QUOTA_MODEL];
+  const usd = bytes * m.input + maxOutputTokens * m.output;
+  return Math.min(m.hold, Math.ceil((usd + 0.001) * 1000) / 1000);
 }
 
 /** One Claude call with no metering; callers must apply their own limit first. */
@@ -22,10 +31,13 @@ export async function claudeText(
     images?: { type: string; data: string }[];
     /** A long input with a long answer (e.g. chat analysis): wait up to 90 s. */
     slow?: boolean;
+    /** SMART_MODEL for the few calls that need judgement; default is QUOTA_MODEL. */
+    model?: string;
   },
   maxTokens: number,
   fetcher: typeof fetch,
 ) {
+  const smart = request.model === SMART_MODEL;
   const response = await fetcher('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -35,14 +47,15 @@ export async function claudeText(
     },
     redirect: 'error',
     // Photo reports write ~2000 tokens; text calls stay short.
-    signal: AbortSignal.timeout(request.images?.length || request.slow ? 90000 : 30000),
+    signal: AbortSignal.timeout(smart ? 120000 : request.images?.length || request.slow ? 90000 : 30000),
     body: JSON.stringify({
-      model: QUOTA_MODEL,
+      model: smart ? SMART_MODEL : QUOTA_MODEL,
       max_tokens: maxTokens,
       // Short replies and extraction: no thinking, low effort keeps cost per message down.
-      thinking: { type: 'between_tools' },
+      // The smart model decides for itself how much to think (it cannot be turned off there).
+      thinking: { type: smart ? 'adaptive' : 'between_tools' },
       output_config: {
-        effort: 'low',
+        effort: smart ? 'medium' : 'low',
         ...(request.schema ? { format: { type: 'json_schema', schema: request.schema } } : {}),
       },
       system: request.instructions,
@@ -116,13 +129,16 @@ export async function meteredText(
     slow?: boolean;
     /** Input size limit in bytes (default 12000). */
     maxInputBytes?: number;
+    /** Quota calls only: SMART_MODEL instead of the default model. */
+    model?: string;
   },
   fetcher: typeof fetch = fetch,
 ) {
   if (!apiKey) throw Error('platform_ai_unavailable');
   if (new TextEncoder().encode(request.input).length > (request.maxInputBytes ?? 12000)) throw Error('ai_input_too_large');
   const quota = request.billing === 'quota';
-  const maxTokens = Math.min(request.maxOutputTokens ?? 400, 3000);
+  const model = quota ? (request.model === SMART_MODEL ? SMART_MODEL : QUOTA_MODEL) : BUILD_MODEL;
+  const maxTokens = Math.min(request.maxOutputTokens ?? 400, MODELS[model]?.cap ?? 3000);
   const maxUsd = quota
     ? quotaHoldUsd(
         new TextEncoder().encode(
@@ -131,6 +147,7 @@ export async function meteredText(
           // A phone photo is resized by the API to at most ~1600 tokens.
           (request.images?.length ?? 0) * 1600,
         maxTokens,
+        model,
       )
     : request.purpose === 'review'
       ? REVIEW_MAX_USD
@@ -156,7 +173,6 @@ export async function meteredText(
   if (error || !held) throw Error('points_reservation_failed');
   if (held.error) throw Error(held.error);
   let result: any;
-  const model = quota ? QUOTA_MODEL : BUILD_MODEL;
   try {
     if (quota) result = await claudeText(apiKey, request, maxTokens, fetcher);
     else {
@@ -205,7 +221,7 @@ export async function meteredText(
             ...(request.feature ? { feature: request.feature } : {}),
           }
         : quota && result?.refused
-          ? { model: QUOTA_MODEL, inputTokens: 0, outputTokens: 0, cachedTokens: 0 }
+          ? { model, inputTokens: 0, outputTokens: 0, cachedTokens: 0 }
           : null,
     });
     if (settled.error) throw Error('points_settlement_failed');

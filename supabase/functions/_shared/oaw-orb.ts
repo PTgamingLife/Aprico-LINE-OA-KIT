@@ -92,8 +92,10 @@ export const ORB_SCHEMA = {
 };
 
 export const ORB_INSTRUCTIONS =
-  'You configure one "orb" of a LINE secretary. An orb is one conversation (the owner\'s own 1:1 chat, ' +
-  'or one group) and holds puzzle pieces; each piece has a fixed type and the owner\'s description in ' +
+  'You configure one "orb" of a LINE secretary. An orb serves the conversations named in the input (the ' +
+  'owner\'s own 1:1 chat, one or more groups, or both) and holds puzzle pieces; every piece runs in each of ' +
+  'those conversations, except that stats and announce run only in the groups and study and divine only ' +
+  'in the owner\'s own chat; each piece has a fixed type and the owner\'s description in ' +
   'Traditional Chinese. For every piece return: id (unchanged); text (the description rewritten as one ' +
   'clear sentence in Traditional Chinese, keeping every fact; fold in any answer the owner gave); params ' +
   '(fill the fields this type uses, leave the others as "" / [] / true); question ("" when everything ' +
@@ -163,7 +165,7 @@ export function orbInput(body: any) {
   const pieces = body?.pieces;
   // An empty orb is fine when the owner is asking for a proposal (request).
   const asking = typeof body?.request === 'string' && body.request.trim();
-  if (!['me', 'group'].includes(body?.target) || !Array.isArray(pieces) || pieces.length > 12) return null;
+  if (!['me', 'group', 'both'].includes(body?.target) || !Array.isArray(pieces) || pieces.length > 12) return null;
   if (!pieces.length && !asking) return null;
   const ids = new Set<number>();
   for (const p of pieces) {
@@ -187,7 +189,8 @@ export function orbInput(body: any) {
   return {
     ...(face ? { face, templates, template: templates.includes(body.template) ? body.template : templates[0] } : {}),
     ...(body.request ? { request: body.request.trim() } : {}),
-    conversation: body.target === 'me' ? "the owner's own 1:1 chat" : 'a group',
+    conversation:
+      body.target === 'me' ? "the owner's own 1:1 chat" : body.target === 'both' ? "the owner's own 1:1 chat and one or more groups" : 'one or more groups',
     pieces: pieces.map((p: any) => ({
       id: p.id,
       type: p.type,

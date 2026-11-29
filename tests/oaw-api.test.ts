@@ -162,7 +162,7 @@ test('digest extracts records and drops malformed ones', async () => {
     'k',
     ai({
       events: [
-        { date: '2026-11-13', time: '15:00', title: '看牙醫' },
+        { date: '2026-11-13', time: '15:00', title: '看牙醫', place: ' 仁愛路牙醫診所 ' },
         { date: 'tomorrow', time: '', title: 'x' },
       ],
       expenses: [
@@ -175,7 +175,8 @@ test('digest extracts records and drops malformed ones', async () => {
     }),
   );
   const out = await res.json();
-  assert.deepEqual(out.events, [{ date: '2026-11-13', time: '15:00', title: '看牙醫' }]);
+  // The place the chat named is kept (trimmed); an event without one gets ''.
+  assert.deepEqual(out.events, [{ date: '2026-11-13', time: '15:00', title: '看牙醫', place: '仁愛路牙醫診所' }]);
   assert.deepEqual(out.expenses, [{ date: '2026-11-12', amount: 120, note: '午餐' }]);
 });
 
@@ -261,4 +262,46 @@ test('status tells the secretary account when its owner is on the 領航者版',
   const off = await (await oawApi(req('status', {}), fixture(paid, false, false, 'secretary').db, 'k')).json();
   assert.equal(off.navigatorMember, undefined);
   assert.equal((await (await oawApi(req('status', {}), fixture().db, 'k')).json()).navigatorMember, undefined);
+});
+
+test('光球設定 runs on the smart model with room to think; every other route keeps the default', async () => {
+  const { quotaHoldUsd, SMART_MODEL, QUOTA_MODEL } = await import('../supabase/functions/_shared/metered-text.ts');
+  const { db, calls } = fixture();
+  let sent: any;
+  const fetcher = async (_url: any, options: any) => {
+    sent = JSON.parse(String(options.body));
+    return Response.json({
+      id: 'msg',
+      model: sent.model,
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 2500, output_tokens: 1800 },
+      // A thinking block comes first; only the text block is the answer.
+      content: [
+        { type: 'thinking', thinking: '', signature: 'x' },
+        { type: 'text', text: JSON.stringify({ pieces: [{ id: 1, text: '記下行程', question: '', params: { topic: '行程' } }], note: '會記下行程。', template: '', face: '', suggest: [], drop: [] }) },
+      ],
+    });
+  };
+  const res = await oawApi(
+    req('orb', { requestId: 'evt-orb-smart-01', target: 'both', pieces: [{ id: 1, type: 'record', text: '記下行程' }] }),
+    db,
+    'k',
+    fetcher as typeof fetch,
+  );
+  assert.equal(res.status, 200);
+  assert.equal(sent.model, SMART_MODEL);
+  assert.equal(SMART_MODEL, 'claude-opus-5-5');
+  assert.deepEqual(sent.thinking, { type: 'adaptive' });
+  assert.equal(sent.output_config.effort, 'medium');
+  assert.equal(sent.max_tokens, 6000);
+  assert.match(JSON.parse(sent.messages[0].content).conversation, /1:1 chat and one or more groups/);
+  // The hold covers the dearer model and stays under the database's per-call ceiling (US$0.30).
+  const reserve = calls.find((c: any) => c.name === 'line_oa_kit_quota_reserve').args.p_max_usd;
+  assert.ok(reserve > 0.12 && reserve <= 0.3, String(reserve));
+  const settle = calls.find((c: any) => c.name === 'line_oa_kit_quota_settle').args.p_usage;
+  assert.equal(settle.model, SMART_MODEL);
+  assert.equal(settle.outputTokens, 1800);
+  // The default model's hold is unchanged.
+  assert.equal(quotaHoldUsd(1000, 400), quotaHoldUsd(1000, 400, QUOTA_MODEL));
+  assert.equal(quotaHoldUsd(1000, 400), 0.007);
 });

@@ -13,7 +13,7 @@ test('orb input is validated', () => {
   assert.equal(orbInput({ target: 'me', pieces: [{ id: 1, type: 'hack', text: 'a' }] }), null);
   assert.equal(orbInput({ target: 'me', pieces: [pieces[0], pieces[0]] }), null);
   const input = orbInput({ target: 'group', pieces });
-  assert.equal(input?.conversation, 'a group');
+  assert.equal(input?.conversation, 'one or more groups');
   assert.deepEqual(input?.pieces[1], { id: 4, type: 'push', description: '推播行事曆', ownerAnswer: '每天 21:00' });
 });
 

@@ -3,6 +3,7 @@
 // the platform only relays ciphertext it cannot read. After a successful setup the App
 // installation is removed, so Aprico keeps no access to the customer's GitHub.
 import { appJwt, ghRequest, githubSettings } from './github-app.ts';
+import { explainSetupError } from './oaw-build-explain.ts';
 import { validOawConfig } from './oaw-api.ts';
 
 export const OAW_ACTIONS = [
@@ -10,6 +11,7 @@ export const OAW_ACTIONS = [
   'oaw_build_save',
   'oaw_build_start',
   'oaw_build_status',
+  'oaw_build_explain',
   'oaw_build_finish',
 ];
 // Secret names the setup workflow reads; nothing else can be written.
@@ -109,6 +111,7 @@ export async function finishedStatus(repo: string, f: typeof fetch) {
     finishedAt: status.finished_at ?? null,
     setupError: '',
     basicId: typeof status.basic_id === 'string' ? status.basic_id : '',
+    shared: typeof status.project_shared === 'string' ? status.project_shared.slice(0, 80) : '',
     run: null,
     finished: true,
   };
@@ -149,6 +152,8 @@ export async function readStatus(repo: string, token: string, f: typeof fetch) {
     // Why the last setup stopped, in the setup script's own words (never a secret).
     setupError: typeof status?.error === 'string' ? status.error.slice(0, 300) : '',
     basicId: typeof status?.basic_id === 'string' ? status.basic_id : '',
+    // The free plan was full, so the app shares this existing project of the member's.
+    shared: typeof status?.project_shared === 'string' ? status.project_shared.slice(0, 80) : '',
     run: run
       ? {
           status: run.status,
@@ -335,6 +340,12 @@ export async function oawBuildAction(
       return respond({ started: true, repo });
     }
     if (b.action === 'oaw_build_status') return respond(await readStatus(repo, token, fetcher));
+    if (b.action === 'oaw_build_explain') {
+      // The text explained is read from the member's repo here, never taken from the request.
+      const { setupError } = await readStatus(repo, token, fetcher);
+      const key = (globalThis as any).Deno?.env.get('ANTHROPIC_API_KEY') ?? '';
+      return respond({ text: await explainSetupError(setupError, key, fetcher) });
+    }
     if (b.action === 'oaw_build_finish') {
       const status = await readStatus(repo, token, fetcher);
       // Keep access until the pages are published too, so a retry can still be started.
