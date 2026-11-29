@@ -6,6 +6,7 @@ export const WORDS = {
     nameLabel: '秘書的名字',
     namePlaceholder: '例如：小美的 AI 秘書',
     homeTitle: '準備秘書的家（GitHub）',
+    homeNote: '',
     lineTitle: '建立你的 LINE 官方帳號',
     lineNote: '',
     memoryTitle: '建立秘書的記憶（Supabase 資料庫）',
@@ -19,7 +20,9 @@ export const WORDS = {
     nameTitle: '幫你的事業官方帳號取名字',
     nameLabel: '官方帳號的名字',
     namePlaceholder: '例如：小美甜點工作室',
-    homeTitle: '準備事業帳號的家（GitHub）',
+    homeTitle: '準備領航者的家（GitHub）',
+    homeNote:
+      '為什麼要再開一個新的 repo？你的 AI 秘書和事業官方帳號是兩個不同的 LINE 官方帳號，各有自己的程式、選單和更新。分開放，事業帳號改版或出問題時不會影響到你的秘書，之後也能各自更新。請從範本再建立一個新的 repo，不要用秘書那一個。',
     lineTitle: '建立一個新的 LINE 官方帳號',
     lineNote: '這是給顧客加入的帳號，請建立一個新的官方帳號，不要用你的秘書那一個。',
     memoryTitle: '連接資料庫（Supabase）',

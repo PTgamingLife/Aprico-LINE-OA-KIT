@@ -11,6 +11,7 @@ import {
 import { GUIDES } from './build-guides.js';
 import { Guide, Intro, INTRO_KEY, KeyField, PromoCode, Step, SupabaseProject } from './BuildGuide.jsx';
 import NavigatorOffer, { SecretaryPlans } from './NavigatorOffer.jsx';
+import LineEnableStep from './LineEnableStep.jsx';
 import { WORDS } from './build-words.js';
 import { seal } from './seal.js';
 import { useSavedKeys } from './useSavedKeys.js';
@@ -277,6 +278,7 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
         done={connected || phase === 'done'}
         open={gate === 'ready' && answered && !connected && phase !== 'done'}
       >
+        {w.homeNote && <p className="oaw-note">{w.homeNote}</p>}
         <ol>
           <li>
             <div className="sub">
@@ -357,8 +359,9 @@ export default function OawBuild({ api, projectId, projectName = '', outward = f
               </a>
               <Guide id="oa" />
             </div>
-            <small>免費。建好後在後台「設定 → Messaging API」按啟用。</small>
+            <small>免費，用手機 App 或網頁建立都可以。</small>
           </li>
+          <LineEnableStep />
           <li>
             <div className="sub">
               <a className="btn" href={GUIDES.msg.link[1]} target="_blank" rel="noreferrer">
