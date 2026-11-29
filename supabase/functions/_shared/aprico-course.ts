@@ -5,10 +5,12 @@ import { COURSE_WORD, courseDay } from './aprico-course-day.ts';
 import { lameMp3, raisePitch, TTS_MODEL, TTS_RATE, TTS_VOICE, type Mp3Encode } from './oaw-daily.ts';
 
 export { COURSE_WORD, courseDay };
-export const COURSE_SAY = '歡迎來到今天的課程，期待我能為你創造生活更多精彩';
+/** Two sentences: the card shows them on two lines, the voice reads them one after the other. */
+export const COURSE_LINES = ['歡迎來到今天的課程，期待我能為你創造生活更多精彩', '今天要帶大家體驗，有我幫你做完事情是一件多快樂的事情'];
+export const COURSE_SAY = COURSE_LINES.join('。') + '。';
 const MASCOT = 'https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/mascot/secretary.png';
 const BUCKET = 'line-oa-kit-course',
-  FILE = 'welcome-20261129';
+  FILE = 'welcome-20261129-2';
 
 type Deps = {
   authenticated: boolean;
@@ -32,7 +34,8 @@ export const courseCard = () => ({
       type: 'box',
       layout: 'vertical',
       backgroundColor: '#FFFFFF',
-      contents: [{ type: 'text', text: COURSE_SAY + '！', wrap: true, weight: 'bold', color: '#2B2A4A', align: 'center' }],
+      spacing: 'md',
+      contents: COURSE_LINES.map((line) => ({ type: 'text', text: line + '！', wrap: true, weight: 'bold', color: '#2B2A4A', align: 'center' })),
     },
   },
 });
@@ -52,7 +55,7 @@ async function welcomeAudio(deps: Deps): Promise<{ url: string; ms: number } | n
     headers: { Authorization: 'Bearer ' + deps.ttsKey, 'Content-Type': 'application/json' },
     redirect: 'error',
     signal: AbortSignal.timeout(30000),
-    body: JSON.stringify({ model: TTS_MODEL, voice: TTS_VOICE, input: COURSE_SAY + '。', speed: 0.9, response_format: 'pcm' }),
+    body: JSON.stringify({ model: TTS_MODEL, voice: TTS_VOICE, input: COURSE_SAY, speed: 0.9, response_format: 'pcm' }),
   });
   if (!res.ok) return null;
   const raw = await res.arrayBuffer();

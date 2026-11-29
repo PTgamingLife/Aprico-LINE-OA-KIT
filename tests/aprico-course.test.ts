@@ -29,13 +29,15 @@ function fixture(stored: Record<string, any> = {}) {
 test('on the course day 「課程開始」 gets the mascot card and the spoken welcome', async () => {
   const f = fixture();
   assert.equal(await courseGateway(msg(' 課程開始 '), f.deps()), true);
-  assert.equal(f.tts[0].input, COURSE_SAY + '。');
-  assert.deepEqual(f.uploads, ['welcome-20261129.mp3', 'welcome-20261129.json']);
+  assert.equal(f.tts[0].input, '歡迎來到今天的課程，期待我能為你創造生活更多精彩。今天要帶大家體驗，有我幫你做完事情是一件多快樂的事情。');
+  assert.equal(f.tts[0].input, COURSE_SAY);
+  assert.deepEqual(f.uploads, ['welcome-20261129-2.mp3', 'welcome-20261129-2.json']);
   assert.equal(f.sent[0].type, 'flex');
   assert.match(JSON.stringify(f.sent[0]), /mascot\/secretary\.png/);
   assert.match(JSON.stringify(f.sent[0]), /歡迎來到今天的課程，期待我能為你創造生活更多精彩/);
+  assert.match(JSON.stringify(f.sent[0]), /今天要帶大家體驗，有我幫你做完事情是一件多快樂的事情/);
   assert.equal(f.sent[1].type, 'audio');
-  assert.equal(f.sent[1].originalContentUrl, 'https://x.supabase.co/storage/v1/object/public/line-oa-kit-course/welcome-20261129.mp3');
+  assert.equal(f.sent[1].originalContentUrl, 'https://x.supabase.co/storage/v1/object/public/line-oa-kit-course/welcome-20261129-2.mp3');
   assert.ok(f.sent[1].duration > 500 && f.sent[1].duration < 2000);
   // The next person reuses the stored speech: no second TTS call.
   assert.equal(await courseGateway(msg('課程開始'), f.deps()), true);
