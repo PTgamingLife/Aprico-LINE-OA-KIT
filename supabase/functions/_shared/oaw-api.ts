@@ -15,6 +15,7 @@
 // Nothing the app sends is stored here except the usage row written by metering.
 import { DESIGN_INSTRUCTIONS, PAGE_INSTRUCTIONS, PLAIN_PAGE_INSTRUCTIONS } from './oaw-design-prompt.ts';
 import { imageRoute } from './oaw-image.ts';
+import { impactRoute, releaseImpacts } from './oaw-impact.ts';
 import RELEASE from './oaw-release.json' with { type: 'json' };
 import { claudeText, meteredText, SMART_MODEL } from './metered-text.ts';
 import { oawLinks } from './oaw-links.ts';
@@ -201,7 +202,7 @@ export async function oawApi(
       ...quota,
       locked: Boolean(lock.data),
       // The newest released version and what is in it, so the app can tell its owner.
-      latest: RELEASE.version, latestNotes: RELEASE.notes,
+      latest: RELEASE.version, latestNotes: RELEASE.notes, latestImpacts: releaseImpacts(),
       ...(await statusExtras(db, grant, quota, body)),
     });
   }
@@ -215,9 +216,9 @@ export async function oawApi(
     if (lock.error || lock.data) return respond({ error: 'owner_locked' }, 423);
     return oawUnlock(body, db, grant.project_id, respond);
   }
+  if (route === 'impact') return impactRoute(db, grant, body, respond); // 更新影響: the secretary's own report, no AI
   // Below spends AI quota: an outward account is paused while its owner is off the 領航者版.
   if ((await navigatorState(db, grant)).aiPaused) return respond({ error: 'navigator_paused' }, 402);
-
   const meter = (
     purpose: string,
     input: string,
@@ -247,8 +248,7 @@ export async function oawApi(
       },
       fetcher,
     );
-  // 設計中心: one AI picture (the image API runs on the OpenAI key).
-  if (route === 'image') return imageRoute(db, ttsKey, grant, body, respond, fetcher);
+  if (route === 'image') return imageRoute(db, ttsKey, grant, body, respond, fetcher); // 設計中心: one AI picture (OpenAI key)
   try {
     if (route === 'design') {
       if (

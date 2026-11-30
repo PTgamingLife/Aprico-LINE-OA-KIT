@@ -8,7 +8,7 @@ import { lockGateway } from '../_shared/oaw-security.ts';
 import { menuGateway } from '../_shared/menu-switch.ts';
 import { secretaryGateway } from '../_shared/aprico-secretary.ts';
 import { courseGateway } from '../_shared/aprico-course.ts';
-import { updateNoticeGateway } from '../_shared/aprico-update-notice.ts';
+import { operatorGateway } from '../_shared/aprico-operator.ts';
 import { chatDesignGateway } from '../_shared/chat-design.ts';
 import { introFollowGateway, processIntroJob } from '../_shared/intro-delivery.ts';
 // 小A — Aprico AI 助教(LINE 群組問答機器人)— Supabase Edge Function (Deno)
@@ -370,9 +370,9 @@ Deno.serve(async (req) => {
             return;
           if (await connectGateway(e, { authenticated: trialAuthenticated, db: trialDb, reply }))
             return;
-          // Operator only: 「通知更新」 tells every member with a secretary that a new version is out.
+          // Operator only: 「通知更新」 (a new version is out) and 「加值碼」 (a 15-minute code).
           if (
-            await updateNoticeGateway(e, {
+            await operatorGateway(e, {
               authenticated: trialAuthenticated,
               db: trialDb,
               operator: Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '',

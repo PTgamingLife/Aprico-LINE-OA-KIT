@@ -239,3 +239,4 @@
 .oaw-build .key-saved .link {
   margin-left: auto;
 }
+.oaw-error ul,.oaw-note ul{margin:8px 0;padding-left:18px;display:grid;gap:6px}.oaw-error small,.oaw-note small{display:block;opacity:.8}.oaw-agree{display:flex;gap:8px;align-items:center;font-weight:700;margin-top:8px}.oaw-agree input{width:20px;height:20px;flex:none}
