@@ -4,6 +4,7 @@ import { oawApi } from '../_shared/oaw-api.ts';
 import { reportDigest } from '../_shared/aprico-member.ts';
 import { oawConnect } from '../_shared/oaw-connect.ts';
 import { healthScan } from '../_shared/oaw-health.ts';
+import { visionScan } from '../_shared/oaw-vision.ts';
 import { billingReminders } from '../_shared/oaw-billing.ts';
 
 // OAW template apps call /status, /design, /digest, /connect and /health-scan under this function.
@@ -19,6 +20,7 @@ Deno.serve((req) => {
   );
   const route = new URL(req.url).pathname.split('/').pop() ?? '';
   if (route === 'health-scan') return healthScan(req, db, key);
+  if (route === 'vision') return visionScan(req, db, key); // 讀圖: one picture → events, expenses, todos
   if (route === 'billing-reminders')
     return billingReminders(req, db, (to, messages) =>
       fetch('https://api.line.me/v2/bot/message/push', {
