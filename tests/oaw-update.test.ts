@@ -44,7 +44,9 @@ test('classify: untouched files update, edits conflict, data files are never lis
     { path: 'liff/app.js', action: 'conflict', kind: 'modified' },
     { path: 'liff/menu-shapes.js', action: 'add' },
     { path: 'liff/old.js', action: 'delete' },
-    { path: 'tests/t.ts', action: 'conflict', kind: 'deleted' },
+    // Missing with a history: a member who skipped versions never had it. It is added, not
+    // treated as something they deleted (leaving it out broke the build).
+    { path: 'tests/t.ts', action: 'add' },
   ]);
 });
 
@@ -141,17 +143,14 @@ test('plan lists changes and conflicts without writing anything', async () => {
   assert.equal(res.status, 200);
   assert.equal(body.version, '2026.11.15');
   assert.equal(body.current, null);
-  assert.equal(body.changes, 3);
-  assert.deepEqual(body.conflicts, [
-    { path: 'liff/app.js', kind: 'modified' },
-    { path: 'tests/t.ts', kind: 'deleted' },
-  ]);
+  assert.equal(body.changes, 4);
+  assert.deepEqual(body.conflicts, [{ path: 'liff/app.js', kind: 'modified' }]);
   assert.ok(!s.calls.some((c) => /^(POST|PATCH) \/repos/.test(c)));
 });
 
 test('apply keeps conflicts by default, never touches data files, reports without personal data', async () => {
   const s = setup();
-  const res = await run({ action: 'oaw_update_apply', choices: { 'tests/t.ts': 'take' } }, s);
+  const res = await run({ action: 'oaw_update_apply', choices: {} }, s);
   assert.equal(res.status, 200);
   const tree = JSON.parse(s.calls.find((c) => c.startsWith('TREE '))!.slice(5));
   const paths = tree.tree.map((e: any) => e.path).sort();
@@ -173,7 +172,6 @@ test('apply keeps conflicts by default, never touches data files, reports withou
     [
       ['applied', null, null],
       ['modified', 'liff/app.js', 'keep'],
-      ['deleted', 'tests/t.ts', 'take'],
     ],
   );
 });

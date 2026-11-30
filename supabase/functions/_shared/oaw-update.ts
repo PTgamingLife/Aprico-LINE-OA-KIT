@@ -44,10 +44,11 @@ export function classify(release: Release, current: Record<string, string>): Ste
     }
     if (have === f.sha) continue;
     if (!have) {
-      // Missing: new in this release, or the customer deleted a file they used to have.
-      steps.push(
-        f.known.length ? { path, action: 'conflict', kind: 'deleted' } : { path, action: 'add' },
-      );
+      // Missing: added. A member who skips versions never had the files that came in between,
+      // and those files have older versions too, so "it has a history" cannot mean "the member
+      // deleted it". Leaving one out breaks the build (the functions import each other), while
+      // putting back a file someone removed on purpose costs nothing.
+      steps.push({ path, action: 'add' });
       continue;
     }
     steps.push(
