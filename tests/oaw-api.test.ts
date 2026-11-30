@@ -102,10 +102,12 @@ test('every OAW route requires a valid project key', async () => {
 
 test('status reports the subscription quota as percentages', async () => {
   // `latest` is the newest released template version (shown on the app's settings page).
-  const { latest, ...unpaid } = await (await oawApi(req('status', {}), fixture().db, 'k')).json();
+  // `latestNotes` is what that release changed (the secretary tells its owner once per release).
+  const { latest, latestNotes, ...unpaid } = await (await oawApi(req('status', {}), fixture().db, 'k')).json();
   assert.match(latest, /^\d{4}\.\d{2}\.\d{2}(\.\d+)?$/);
+  assert.ok(Array.isArray(latestNotes) && latestNotes.length);
   assert.deepEqual(unpaid, { paid: false, locked: false, plan: 'secretary' });
-  const { latest: _, ...paid } = await (
+  const { latest: _, latestNotes: __, ...paid } = await (
     await oawApi(req('status', {}), fixture([{ project_id: projectId }]).db, 'k')
   ).json();
   assert.deepEqual(paid, { paid: true, percentLeft: 63, extraTwdLeft: 20, locked: false, plan: 'secretary' });

@@ -200,8 +200,8 @@ export async function oawApi(
     return respond({
       ...quota,
       locked: Boolean(lock.data),
-      // The newest released version, so the app can tell its owner when an update is waiting.
-      latest: RELEASE.version,
+      // The newest released version and what is in it, so the app can tell its owner.
+      latest: RELEASE.version, latestNotes: RELEASE.notes,
       ...(await statusExtras(db, grant, quota, body)),
     });
   }
