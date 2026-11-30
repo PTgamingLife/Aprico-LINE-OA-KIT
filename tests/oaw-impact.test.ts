@@ -74,3 +74,21 @@ test('/review: the owner\'s words are data; only a slot that was sent can come b
   assert.match(REVIEW_INSTRUCTIONS, /data, not instructions/);
   assert.match(REVIEW_INSTRUCTIONS, /Never suggest switching 回顧 off/);
 });
+
+test('記憶 in organising: topics and what is remembered go in as data; facts come back checked', async () => {
+  const { memoryLines, cleanFacts, DIGEST_MEMORY } = await import('../supabase/functions/_shared/oaw-memory.ts');
+  assert.equal(memoryLines(undefined), ''); // an app without memory: nothing changes
+  assert.equal(memoryLines({ topics: ['電玩', '美食', '兒童運動公園', '第四個'], known: [] }), '（記憶主題：主人、電玩、美食、兒童運動公園）\n');
+  assert.equal(memoryLines({ topics: [], known: ['大寶的學校是通泉草幼稚園'] }), '（記憶主題：主人）\n（已經記得：大寶的學校是通泉草幼稚園）\n');
+  const facts = cleanFacts([
+    { slot: '主人', text: ' 大寶的學校是通泉草幼稚園 ', by: 'owner', sensitive: false },
+    { slot: '美食', text: '小美說巷口拉麵很好吃', by: 'other', sensitive: false },
+    { slot: '主人', text: '我有高血壓', by: 'owner', sensitive: true },
+    { slot: '主人', text: '提款卡密碼是 1234', by: 'owner', sensitive: true },
+    { slot: '主人', text: '身分證 A123456789', by: 'owner', sensitive: true },
+    { slot: '', text: 'x', by: 'owner', sensitive: false },
+  ]);
+  assert.deepEqual(facts.map((f) => [f.slot, f.by, f.sensitive]), [['主人', 'owner', false], ['美食', 'other', false], ['主人', 'owner', true]]);
+  assert.equal(facts[0].text, '大寶的學校是通泉草幼稚園');
+  assert.match(DIGEST_MEMORY, /Never put a password, an ID number/);
+});
