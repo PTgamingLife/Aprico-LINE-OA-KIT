@@ -125,6 +125,11 @@ const DIGEST_INSTRUCTIONS =
   "You are a LINE secretary. Read today's chat lines (owner and friends) and extract only what is clearly stated: " +
   'events (date YYYY-MM-DD, time HH:MM or empty, concrete title, place = the venue or address exactly as the chat names it, or empty when none is named; never guess one), expenses (actual or committed spending in TWD integers, ' +
   'date of spending, short note), todos (one actionable sentence each), life (things that already happened, with date). ' +
+  'An event is anything the owner plans to do, must do or will attend on a day that can be worked out, even ' +
+  'with no time and no place: 「明天要帶大寶」 is an event tomorrow, time empty, title 帶大寶. Something with a ' +
+  'day is an event, not a todo; a todo has no day. ' +
+  'Lines that only tell the secretary what to do (整理, 行事曆, 整理行事曆, 幫我整理 and the like) are commands, ' +
+  'not content: never turn them into events, todos or notes, and do not mention them in summary. ' +
   'Resolve relative dates such as "tomorrow" from the date of the line that said it (Asia/Taipei). ' +
   'Record each thing once. Skip small talk, hypotheticals and cancelled plans. Never record passwords, ID numbers or account numbers. ' +
   'summary: one warm sentence of at most 40 characters in Traditional Chinese. ' +
