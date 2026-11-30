@@ -56,6 +56,15 @@ const out = 'supabase/functions/_shared/';
 for (const i of impacts)
   if (!/^[a-z0-9-]{3,40}$/.test(i?.id ?? '') || !['convert', 'change'].includes(i.effect) || !String(i.text ?? '').trim() || typeof i.match !== 'object')
     throw Error(`bad impact in notes.json: ${JSON.stringify(i)}`);
-writeFileSync(out + 'oaw-release.json', JSON.stringify({ version, ref, notes, ...(impacts.length ? { impacts } : {}) }, null, 2) + '\n');
+// Impacts pile up: a member who skips versions must still be told what the versions in between
+// changed. Each one remembers the version it came with (`since`).
+let earlier = [];
+try {
+  const prev = JSON.parse(readFileSync(out + 'oaw-release.json', 'utf8'));
+  if (prev.version !== version) earlier = (prev.impacts ?? []).map((i) => ({ since: prev.version, ...i }));
+  else earlier = (prev.impacts ?? []).filter((i) => i.since && i.since !== version);
+} catch {}
+const all = [...earlier, ...impacts.map((i) => ({ since: version, ...i }))].slice(-60);
+writeFileSync(out + 'oaw-release.json', JSON.stringify({ version, ref, notes, ...(all.length ? { impacts: all } : {}) }, null, 2) + '\n');
 writeFileSync(out + 'oaw-release-files.json', JSON.stringify({ ref, files }) + '\n');
 console.log(`release ${version} @ ${ref.slice(0, 7)}: ${Object.keys(files).length} paths`);

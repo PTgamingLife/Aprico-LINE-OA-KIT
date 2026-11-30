@@ -15,14 +15,14 @@
 // Nothing the app sends is stored here except the usage row written by metering.
 import { DESIGN_INSTRUCTIONS, PAGE_INSTRUCTIONS, PLAIN_PAGE_INSTRUCTIONS } from './oaw-design-prompt.ts';
 import { imageRoute } from './oaw-image.ts';
-import { impactRoute, releaseImpacts } from './oaw-impact.ts';
+import { impactRoute, latestImpacts, releaseImpacts } from './oaw-impact.ts';
 import RELEASE from './oaw-release.json' with { type: 'json' };
 import { claudeText, meteredText, SMART_MODEL } from './metered-text.ts';
 import { oawLinks } from './oaw-links.ts';
 import { oawUnlock } from './oaw-navigator.ts';
 import { navigatorState, statusExtras } from './oaw-outward.ts';
 import { TALLY_INSTRUCTIONS, TALLY_SCHEMA, tallyInput, tallyOutput } from './oaw-tally.ts';
-import { ORB_SCHEMA, orbInput, orbInstructions, orbOutput } from './oaw-orb.ts';
+import { moreRoutes } from './oaw-routes.ts';
 import { COMPOSE_INSTRUCTIONS, COMPOSE_SCHEMA, composeInput, composeOutput } from './oaw-compose.ts';
 import { FIT_INSTRUCTIONS, FIT_SCHEMA, fitInput, fitOutput } from './oaw-fit.ts';
 import { STUDY_INSTRUCTIONS, STUDY_SCHEMA, studyInput, studyOutput } from './oaw-study.ts';
@@ -202,7 +202,7 @@ export async function oawApi(
       ...quota,
       locked: Boolean(lock.data),
       // The newest released version and what is in it, so the app can tell its owner.
-      latest: RELEASE.version, latestNotes: RELEASE.notes, latestImpacts: releaseImpacts(),
+      latest: RELEASE.version, latestNotes: RELEASE.notes, latestImpacts: latestImpacts(), impactsSince: releaseImpacts(),
       ...(await statusExtras(db, grant, quota, body)),
     });
   }
@@ -296,18 +296,8 @@ export async function oawApi(
       if (!out) return respond({ error: 'settings_invalid' }, 502);
       return respond(out);
     }
-    if (route === 'orb') {
-      const input = requestIdOk(body.requestId) ? orbInput(body) : null;
-      if (!input) return respond({ error: 'invalid_input' }, 400);
-      const out = orbOutput(
-        JSON.parse(
-          await meter('orb', JSON.stringify(input), orbInstructions(body.merged === true), ORB_SCHEMA, 'oaw_orb', 1800, body.patient === true),
-        ),
-        input,
-      );
-      if (!out) return respond({ error: 'orb_invalid' }, 502);
-      return respond(out);
-    }
+    const more = await moreRoutes(route, body, meter, respond);
+    if (more) return more;
     if (route === 'tally') {
       const input = requestIdOk(body.requestId) ? tallyInput(body) : null;
       if (!input) return respond({ error: 'invalid_input' }, 400);

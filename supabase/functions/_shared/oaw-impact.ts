@@ -9,8 +9,26 @@ type Respond = (data: unknown, status?: number) => Response;
 const VERSION = /^\d{4}\.\d{2}\.\d{2}(\.\d+)?$/;
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-/** The impacts of the current release as written at release time ([] when it lists none). */
-export const releaseImpacts = (): any[] => (Array.isArray((RELEASE as any).impacts) ? (RELEASE as any).impacts : []);
+/**
+ * Every impact still on record, each with the version it came with (`since`). They pile up
+ * across releases so a member who skips versions is still told what the ones in between changed.
+ */
+export const releaseImpacts = (): any[] =>
+  (Array.isArray((RELEASE as any).impacts) ? (RELEASE as any).impacts : []).map((i: any) => ({ since: RELEASE.version, ...i }));
+/** Only what the newest release itself changed (what apps up to 2026.12.29 are sent). */
+export const latestImpacts = () => releaseImpacts().filter((i) => i.since === RELEASE.version);
+
+/** Versions compare part by part. An unknown `mine` counts as older than everything. */
+export function newer(v: string, mine: string | null | undefined) {
+  if (!VERSION.test(mine ?? '')) return true;
+  const a = v.split('.').map(Number),
+    b = String(mine).split('.').map(Number);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  return false;
+}
+/** The impacts that apply to a member who now runs `current` (null: never updated, so all of them). */
+export const impactsAfter = (current: string | null | undefined, impacts: any[] = releaseImpacts()) =>
+  impacts.filter((i) => newer(String(i.since), current));
 
 /** A reported item, cleaned: an impact id of this release, its effect, and where it applies. */
 export function cleanItems(v: unknown, impacts: any[] = releaseImpacts()) {
@@ -51,8 +69,8 @@ export async function impactRoute(db: any, grant: { project_id: string }, body: 
  * For the update page. `checked` is false when the secretary has not reported for this
  * release yet (an app from before the check existed, or tonight's run has not happened).
  */
-export async function plannedImpacts(db: any, projectId: string) {
-  const impacts = releaseImpacts();
+export async function plannedImpacts(db: any, projectId: string, current: string | null = null) {
+  const impacts = impactsAfter(current);
   if (!impacts.length) return { checked: true, items: [] };
   const { data } = await db
     .from('line_oa_kit_update_impacts')
@@ -60,7 +78,8 @@ export async function plannedImpacts(db: any, projectId: string) {
     .eq('project_id', projectId)
     .eq('version', RELEASE.version)
     .maybeSingle();
-  if (data) return { checked: true, items: cleanItems(data.items) };
+  // The report may list more than applies (an app that cannot filter by version): keep what does.
+  if (data) return { checked: true, items: cleanItems(data.items, impacts) };
   // Not checked: show everything the release may change, so nothing is hidden.
   return { checked: false, items: impacts.map((i) => ({ id: i.id, effect: i.effect, text: String(i.text), where: [] })) };
 }

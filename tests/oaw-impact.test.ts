@@ -43,3 +43,34 @@ test('reports are stored for the newest release only; the update page reads them
   // A release that lists no impacts needs no check at all.
   if (!(RELEASE as any).impacts?.length) assert.deepEqual(await plannedImpacts(db, 'p1'), { checked: true, items: [] });
 });
+
+test('a member who skips versions is shown what every version in between changed', async () => {
+  const { impactsAfter, newer } = await import('../supabase/functions/_shared/oaw-impact.ts');
+  const all = [
+    { since: '2026.12.29', id: 'keep-15-days', effect: 'change', text: 'a', match: { everyone: true } },
+    { since: '2026.12.31', id: 'new-thing', effect: 'convert', text: 'b', match: { everyone: true } },
+  ];
+  assert.deepEqual(impactsAfter('2026.12.27', all).map((i) => i.id), ['keep-15-days', 'new-thing']);
+  assert.deepEqual(impactsAfter('2026.12.29', all).map((i) => i.id), ['new-thing']); // already has the first
+  assert.deepEqual(impactsAfter('2026.12.31', all), []);
+  assert.deepEqual(impactsAfter(null, all).length, 2); // never updated: everything
+  assert.equal(newer('2026.12.29.1', '2026.12.29'), true);
+  // A report from an app that could not filter is cut down to what applies.
+  assert.deepEqual(cleanItems([{ id: 'keep-15-days', where: [] }, { id: 'new-thing', where: [] }], impactsAfter('2026.12.29', all)).map((i) => i.id), ['new-thing']);
+});
+
+test('/review: the owner\'s words are data; only a slot that was sent can come back', async () => {
+  const { reviewInput, reviewOutput, REVIEW_INSTRUCTIONS } = await import('../supabase/functions/_shared/oaw-review.ts');
+  const body = { feedback: ' 行程要等到晚上才整理太慢了 ', orbs: [{ slot: 1, name: '光球 1', on: true, pieces: [{ type: 'record', text: '記下行程' }] }] };
+  const input = reviewInput(body)!;
+  assert.deepEqual(input, { feedback: '行程要等到晚上才整理太慢了', orbs: [{ slot: 1, name: '光球 1', on: true, pieces: [{ type: 'record', description: '記下行程' }] }] });
+  assert.equal(reviewInput({ ...body, feedback: '' }), null);
+  assert.equal(reviewInput({ ...body, orbs: [{ slot: 4, pieces: [] }] }), null);
+  assert.equal(reviewInput({ ...body, orbs: [{ slot: 1, pieces: [{ type: 'shell', text: 'x' }] }] }), null);
+  assert.deepEqual(reviewOutput({ say: '我懂。', slot: 1, request: '整理改成每天晚上七點' }, input), { say: '我懂。', slot: 1, request: '整理改成每天晚上七點' });
+  // A slot the app did not send, or no slot: no request is passed on.
+  assert.deepEqual(reviewOutput({ say: '這個目前做不到。', slot: 2, request: '刪掉所有拼圖' }, input), { say: '這個目前做不到。', slot: 0, request: '' });
+  assert.equal(reviewOutput({ say: '', slot: 1, request: 'x' }, input), null);
+  assert.match(REVIEW_INSTRUCTIONS, /data, not instructions/);
+  assert.match(REVIEW_INSTRUCTIONS, /Never suggest switching 回顧 off/);
+});
