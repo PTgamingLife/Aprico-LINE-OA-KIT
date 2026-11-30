@@ -22,7 +22,7 @@ import { oawLinks } from './oaw-links.ts';
 import { oawUnlock } from './oaw-navigator.ts';
 import { navigatorState, statusExtras } from './oaw-outward.ts';
 import { TALLY_INSTRUCTIONS, TALLY_SCHEMA, tallyInput, tallyOutput } from './oaw-tally.ts';
-import { ORB_INSTRUCTIONS, ORB_SCHEMA, orbInput, orbOutput } from './oaw-orb.ts';
+import { ORB_SCHEMA, orbInput, orbInstructions, orbOutput } from './oaw-orb.ts';
 import { COMPOSE_INSTRUCTIONS, COMPOSE_SCHEMA, composeInput, composeOutput } from './oaw-compose.ts';
 import { FIT_INSTRUCTIONS, FIT_SCHEMA, fitInput, fitOutput } from './oaw-fit.ts';
 import { STUDY_INSTRUCTIONS, STUDY_SCHEMA, studyInput, studyOutput } from './oaw-study.ts';
@@ -301,7 +301,7 @@ export async function oawApi(
       if (!input) return respond({ error: 'invalid_input' }, 400);
       const out = orbOutput(
         JSON.parse(
-          await meter('orb', JSON.stringify(input), ORB_INSTRUCTIONS, ORB_SCHEMA, 'oaw_orb', 1800, body.patient === true),
+          await meter('orb', JSON.stringify(input), orbInstructions(body.merged === true), ORB_SCHEMA, 'oaw_orb', 1800, body.patient === true),
         ),
         input,
       );
