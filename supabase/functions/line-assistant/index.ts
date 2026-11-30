@@ -8,6 +8,7 @@ import { lockGateway } from '../_shared/oaw-security.ts';
 import { menuGateway } from '../_shared/menu-switch.ts';
 import { secretaryGateway } from '../_shared/aprico-secretary.ts';
 import { courseGateway } from '../_shared/aprico-course.ts';
+import { updateNoticeGateway } from '../_shared/aprico-update-notice.ts';
 import { chatDesignGateway } from '../_shared/chat-design.ts';
 import { introFollowGateway, processIntroJob } from '../_shared/intro-delivery.ts';
 // 小A — Aprico AI 助教(LINE 群組問答機器人)— Supabase Edge Function (Deno)
@@ -368,6 +369,17 @@ Deno.serve(async (req) => {
           if (Deno.env.get('APRICO_SECRETARY_ENABLED') !== 'true' && await menuGateway(e, { authenticated: trialAuthenticated, token: trialToken, reply }))
             return;
           if (await connectGateway(e, { authenticated: trialAuthenticated, db: trialDb, reply }))
+            return;
+          // Operator only: 「通知更新」 tells every member with a secretary that a new version is out.
+          if (
+            await updateNoticeGateway(e, {
+              authenticated: trialAuthenticated,
+              db: trialDb,
+              operator: Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '',
+              reply,
+              push: (to, messages) => trialLine(trialToken)('/v2/bot/message/push', 'POST', { to, messages }),
+            })
+          )
             return;
           // Course day: 「課程開始」 gets the mascot and a spoken welcome, for every friend.
           if (
