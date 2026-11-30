@@ -54,6 +54,10 @@ test('通知更新: only the operator; each member once per version; a failed se
   assert.deepEqual(f.pushed, [M1, M2]);
   assert.match(f.replies[1], /已發送：1 人\n這個版本已通知過：1 人\n沒有送達：0 人/);
   assert.match(JSON.stringify(updateCard('2026.12.27')), /版本 2026.12.27/);
+  // The card lists what the release itself says is new (at most four lines).
+  const card = JSON.stringify(updateCard('2027.01.01', ['皮可會長大', '說「整理」就馬上整理', 'a', 'b', 'c']));
+  assert.match(card, /這次更新：\\n・皮可會長大\\n・說「整理」就馬上整理\\n・a\\n・b\\n\\n更新不會刪掉/);
+  assert.doesNotMatch(card, /・c/);
 });
 
 test('加值碼: the operator gets a 15-minute code for 50 accounts; a custom word works; others are ignored', async () => {
