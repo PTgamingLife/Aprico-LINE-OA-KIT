@@ -1,6 +1,6 @@
 // Build the OAW template release manifest that the update page applies to customer repos.
 // Usage: node scripts/oaw-release.mjs <oaw-template checkout> <notes.json>
-//   notes.json: { "version": "2026.11.15", "notes": ["……", "……"] }
+//   notes.json: { "version": "2026.11.15", "notes": ["……", "……"], "impacts": [ … ] (optional) }
 // Writes supabase/functions/_shared/oaw-release.json (version + notes, also shown on the page)
 // and supabase/functions/_shared/oaw-release-files.json (per-path blob SHAs).
 // "known" lists every blob a path has had in any template commit, so a customer file that
@@ -20,7 +20,7 @@ export const PROTECTED = [
   'oaw/template-version.json',
 ];
 
-const { version, notes } = JSON.parse(readFileSync(notesFile, 'utf8'));
+const { version, notes, impacts = [] } = JSON.parse(readFileSync(notesFile, 'utf8'));
 // The template tells each app its own version through liff/version.json; it must be this one.
 const shipped = JSON.parse(readFileSync(`${dir}/liff/version.json`, 'utf8')).version;
 if (shipped !== version)
@@ -51,6 +51,11 @@ for (const [path, shas] of Object.entries(known)) {
 }
 
 const out = 'supabase/functions/_shared/';
-writeFileSync(out + 'oaw-release.json', JSON.stringify({ version, ref, notes }, null, 2) + '\n');
+// impacts: what this release touches in a member's setup. id, effect (convert = same behaviour,
+// change = behaves differently), text for the member, and match (anyPiece / allPieces / everyone).
+for (const i of impacts)
+  if (!/^[a-z0-9-]{3,40}$/.test(i?.id ?? '') || !['convert', 'change'].includes(i.effect) || !String(i.text ?? '').trim() || typeof i.match !== 'object')
+    throw Error(`bad impact in notes.json: ${JSON.stringify(i)}`);
+writeFileSync(out + 'oaw-release.json', JSON.stringify({ version, ref, notes, ...(impacts.length ? { impacts } : {}) }, null, 2) + '\n');
 writeFileSync(out + 'oaw-release-files.json', JSON.stringify({ ref, files }) + '\n');
 console.log(`release ${version} @ ${ref.slice(0, 7)}: ${Object.keys(files).length} paths`);

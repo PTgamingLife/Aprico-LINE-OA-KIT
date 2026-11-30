@@ -1,6 +1,7 @@
 // Template update for an OA the customer already built: authorise once, review conflicts,
 // apply, then the App is removed again. Opened from the 版本更新 card (build.html?update=1).
 import React, { useEffect, useRef, useState } from 'react';
+import UpdateImpacts, { needsAgree } from './UpdateImpacts.jsx';
 import RELEASE from '../supabase/functions/_shared/oaw-release.json';
 import './oaw-build.css';
 import { RepoHidden } from './BuildGuide.jsx';
@@ -46,6 +47,7 @@ export default function OawUpdate({ api, projectId }) {
   const [gh, setGh] = useState(null);
   const [plan, setPlan] = useState(null);
   const [choices, setChoices] = useState({});
+  const [agreed, setAgreed] = useState(false);
   const [startedAt, setStartedAt] = useState(read(STARTED));
   const [status, setStatus] = useState(null);
   const [removed, setRemoved] = useState(false);
@@ -278,7 +280,8 @@ export default function OawUpdate({ api, projectId }) {
                 ))}
               </>
             )}
-            <button className="btn brand" type="button" disabled={busy} onClick={apply}>
+            <UpdateImpacts impacts={plan.impacts} agreed={agreed} onAgree={setAgreed} />
+            <button className="btn brand" type="button" disabled={busy || (needsAgree(plan.impacts) && !agreed)} onClick={apply}>
               {busy ? '更新中…' : '開始更新'}
             </button>
           </>

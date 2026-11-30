@@ -6,6 +6,7 @@
 import { ghRequest } from './github-app.ts';
 import { defaultJwt, PERMISSIONS, readStatus, repoToken } from './oaw-build.ts';
 import RELEASE from './oaw-release.json' with { type: 'json' };
+import { plannedImpacts } from './oaw-impact.ts';
 import RELEASE_FILES from './oaw-release-files.json' with { type: 'json' };
 
 export const UPDATE_ACTIONS = ['oaw_update_plan', 'oaw_update_apply'];
@@ -179,6 +180,8 @@ export async function oawUpdateAction(
         upToDate: steps.length === 0,
         changes: steps.length - conflicts.length,
         conflicts: conflicts.map(({ path, kind }) => ({ path, kind })),
+        // What this release touches in the member's own orbs and settings (see oaw-impact.ts).
+        impacts: await plannedImpacts(db, project.id).catch(() => ({ checked: false, items: [] })),
       });
 
     // oaw_update_apply: the plan is recomputed here; the browser only sends choices.
