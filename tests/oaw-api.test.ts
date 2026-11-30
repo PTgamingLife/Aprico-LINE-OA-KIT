@@ -103,12 +103,13 @@ test('every OAW route requires a valid project key', async () => {
 test('status reports the subscription quota as percentages', async () => {
   // `latest` is the newest released template version (shown on the app's settings page).
   // `latestNotes` is what that release changed (the secretary tells its owner once per release).
-  const { latest, latestNotes, latestImpacts, ...unpaid } = await (await oawApi(req('status', {}), fixture().db, 'k')).json();
+  const { latest, latestNotes, latestImpacts, impactsSince, ...unpaid } = await (await oawApi(req('status', {}), fixture().db, 'k')).json();
   assert.match(latest, /^\d{4}\.\d{2}\.\d{2}(\.\d+)?$/);
   assert.ok(Array.isArray(latestNotes) && latestNotes.length);
+  assert.ok(Array.isArray(impactsSince) && impactsSince.every((i: any) => i.since)); // every impact on record, with its version
   assert.ok(Array.isArray(latestImpacts)); // what the release touches; the secretary matches it to its own orbs
   assert.deepEqual(unpaid, { paid: false, locked: false, plan: 'secretary' });
-  const { latest: _, latestNotes: __, latestImpacts: ___, ...paid } = await (
+  const { latest: _, latestNotes: __, latestImpacts: ___, impactsSince: ____, ...paid } = await (
     await oawApi(req('status', {}), fixture([{ project_id: projectId }]).db, 'k')
   ).json();
   assert.deepEqual(paid, { paid: true, percentLeft: 63, extraTwdLeft: 20, locked: false, plan: 'secretary' });

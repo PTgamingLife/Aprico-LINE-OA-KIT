@@ -173,16 +173,17 @@ export async function oawUpdateAction(
       return respond({ error: '這個 repo 不是從 Aprico 範本建立的', code: 'not_template' }, 409);
     const steps = classify(release, tree.files);
     const conflicts = steps.filter((s) => s.action === 'conflict');
+    const current = b.action === 'oaw_update_plan' ? await currentVersion(repo, token, fetcher) : null;
     if (b.action === 'oaw_update_plan')
       return respond({
         repo,
         version: release.version,
-        current: await currentVersion(repo, token, fetcher),
+        current,
         upToDate: steps.length === 0,
         changes: steps.length - conflicts.length,
         conflicts: conflicts.map(({ path, kind }) => ({ path, kind })),
         // What this release touches in the member's own orbs and settings (see oaw-impact.ts).
-        impacts: await plannedImpacts(db, project.id).catch(() => ({ checked: false, items: [] })),
+        impacts: await plannedImpacts(db, project.id, current).catch(() => ({ checked: false, items: [] })),
       });
 
     // oaw_update_apply: the plan is recomputed here; the browser only sends choices.
