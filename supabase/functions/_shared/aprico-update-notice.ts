@@ -8,9 +8,10 @@ export const NOTICE_WORD = '通知更新';
 const UPDATE_URL = 'https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/build.html?update=1';
 const BRAND = { accent: '#E4E8FF', ink: '#2B2A4A', button: '#5866D6' };
 
-export function updateCard(version = RELEASE.version) {
-  const body =
-    '這次新增：光球模板、行事曆可直接新增修改、行程附地圖、光球可以用在多個對話。\n\n更新不會動到你的設定和資料，大約 3 分鐘。';
+export function updateCard(version = RELEASE.version, notes: string[] = RELEASE.notes) {
+  // What is new comes from the release itself, so the card never describes an older version.
+  const lines = notes.filter((n) => typeof n === 'string' && n.trim()).slice(0, 4).map((n) => `・${n.trim().slice(0, 90)}`);
+  const body = `${lines.length ? `這次更新：\n${lines.join('\n')}\n\n` : ''}更新不會刪掉你的光球和拼圖設定，大約 3 分鐘。`;
   return {
     type: 'flex',
     altText: '你的 AI 秘書有新版本了 ✨',
