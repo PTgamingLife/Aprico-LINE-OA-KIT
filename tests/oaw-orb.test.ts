@@ -81,3 +81,19 @@ test('proposals: an empty orb may ask; suggestions are limited to known pieces, 
   assert.equal(o2.face, '');
   assert.deepEqual(o2.drop, [1]);
 });
+
+test('apps where 記錄 and 整理分類 are one piece get their own wording and are never offered 整理', async () => {
+  const { orbInstructions, ORB_INSTRUCTIONS } = await import('../supabase/functions/_shared/oaw-orb.ts');
+  assert.equal(orbInstructions(false), ORB_INSTRUCTIONS); // older apps: unchanged
+  const merged = orbInstructions(true);
+  assert.match(merged, /record \(記錄整理: keeps content and organises it every night\)/);
+  assert.match(merged, /There is no separate organize piece/);
+  assert.doesNotMatch(merged, /record \| organize/);
+  assert.match(ORB_INSTRUCTIONS, /record \| organize/);
+  const input = orbInput({ target: 'me', merged: true, request: '幫我記行程', pieces: [] })!;
+  assert.equal((input as any).merged, true);
+  const out = orbOutput({ pieces: [], note: '', template: '', face: '', drop: [], suggest: [{ type: 'record', text: '記下行程' }, { type: 'organize', text: '整理' }] }, input)!;
+  assert.deepEqual(out.suggest.map((s) => s.type), ['record']);
+  const older = orbInput({ target: 'me', request: '幫我記行程', pieces: [] })!;
+  assert.deepEqual(orbOutput({ pieces: [], note: '', template: '', face: '', drop: [], suggest: [{ type: 'record', text: 'a' }, { type: 'organize', text: 'b' }] }, older)!.suggest.map((s) => s.type), ['record', 'organize']);
+});
