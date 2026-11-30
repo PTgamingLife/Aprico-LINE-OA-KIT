@@ -226,6 +226,10 @@ const MERGED =
   'in a group; at most one command; never propose answer unless the owner asks for every message to ' +
   'be replied to; propose study only when the owner wants to learn or be tested on material, and ' +
   'only in their own chat; propose divine only when the owner asks for 卜卦 or divination. When the input has no pieces, suggest the whole set. [] when nothing is missing. ' +
+  'When there is NO request, look at the pieces as a whole before the owner switches the orb on: if ' +
+  'something a description clearly asks for has no piece that does it, suggest that piece (at most ' +
+  'two suggestions). Do not suggest extras the owner did not ask for, and never suggest answer, ' +
+  'stats or announce on your own. [] when the pieces cover what was described. ' +
   'drop: ids of existing pieces the request makes unnecessary, [] otherwise. ' +
   'face: when the input has no face, the page that fits (calendar | stats | notes), else "". ' +
   'You only propose: the owner decides. ' +
