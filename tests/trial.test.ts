@@ -152,7 +152,7 @@ test('integrated entrypoint validates raw platform and original assistant HMAC s
     'lockGateway',
     'menuGateway',
     'courseGateway',
-    'updateNoticeGateway',
+    'operatorGateway',
     code,
   )(
     {

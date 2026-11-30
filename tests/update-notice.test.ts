@@ -55,3 +55,31 @@ test('通知更新: only the operator; each member once per version; a failed se
   assert.match(f.replies[1], /已發送：1 人\n這個版本已通知過：1 人\n沒有送達：0 人/);
   assert.match(JSON.stringify(updateCard('2026.12.27')), /版本 2026.12.27/);
 });
+
+test('加值碼: the operator gets a 15-minute code for 50 accounts; a custom word works; others are ignored', async () => {
+  const { operatorGateway, wantedCode, randomCode, PROMO } = await import('../supabase/functions/_shared/aprico-operator.ts');
+  assert.deepEqual(PROMO, { minutes: 15, max: 50, months: 1 });
+  assert.match(randomCode(), /^[A-HJKMNP-Z2-9]{6}$/);
+  assert.equal(wantedCode('加值碼', () => 'ABC234'), 'ABC234');
+  assert.equal(wantedCode('加值碼 AIPrime-2'), 'AIPrime-2');
+  assert.equal(wantedCode('加值碼 ab'), null);
+  assert.equal(wantedCode('加值碼 has space'), null);
+  const calls: any[] = [];
+  const replies: string[] = [];
+  const deps = {
+    authenticated: true,
+    operator: OP,
+    db: { rpc: async (name: string, args: any) => (calls.push([name, args]), { data: '2026-12-01T02:15:00Z', error: null }) },
+    reply: async (_t: string, m: any[]) => void replies.push(m[0].text),
+    push: async () => {},
+  };
+  assert.equal(await operatorGateway(msg('加值碼', M1), deps), false); // not the operator: an ordinary message
+  assert.equal(await operatorGateway(msg('加值碼是什麼'), deps), false); // a sentence, not the command
+  assert.equal(calls.length, 0);
+  assert.equal(await operatorGateway(msg('加值碼 Class1201'), deps), true);
+  assert.deepEqual(calls[0], ['line_oa_kit_promo_create', { p_code: 'Class1201', p_months: 1, p_max: 50, p_minutes: 15, p_note: 'operator command' }]);
+  assert.match(replies[0], /加值碼：Class1201\n\n有效到今天 10:15（15 分鐘）\n最多 50 人使用，每人一次\n內容：免費 1 個月會員/);
+  assert.equal(await operatorGateway(msg('加值碼 !!'), deps), true);
+  assert.match(replies[1], /4 到 40 個字/);
+  assert.equal(calls.length, 1);
+});
