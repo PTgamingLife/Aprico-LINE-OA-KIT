@@ -21,11 +21,15 @@ test('讀圖: the picture goes to Claude as an image; what comes back is cleaned
     req({ requestId: 'vision-0000001', image: img, today: '2026-12-01', focus: '行程與花費', sort: '行程整理成行事曆' }),
     d,
     'k',
-    ai({ events: [{ date: '2026-12-05', time: '14:00', title: '親師座談', place: '通泉草幼稚園' }, { date: '12/6', time: '', title: '日期看不清楚', place: '' }], expenses: [{ date: '2026-12-01', amount: 1280, note: '全聯' }, { date: '2026-12-01', amount: -5, note: 'x' }], todos: [{ text: '回條週五前交' }], summary: '12 月的行事曆' }, seen),
+    ai({ events: [{ date: '2026-12-05', time: '14:00', title: '親師座談', place: '通泉草幼稚園', note: '示範：世華；PM：智傑', sure: true }, { date: '2026-12-04', time: '', title: 'RC', place: '', note: '', sure: false }, { date: '12/6', time: '', title: '日期看不清楚', place: '' }], expenses: [{ date: '2026-12-01', amount: 1280, note: '全聯' }, { date: '2026-12-01', amount: -5, note: 'x' }], todos: [{ text: '回條週五前交' }], summary: '12 月的行事曆' }, seen),
   );
   assert.equal(res.status, 200);
   const out = await res.json();
-  assert.deepEqual(out.events, [{ date: '2026-12-05', time: '14:00', title: '親師座談', place: '通泉草幼稚園' }]);
+  assert.deepEqual(out.events, [
+    { date: '2026-12-05', time: '14:00', title: '親師座談', place: '通泉草幼稚園', note: '示範：世華；PM：智傑', sure: true },
+    { date: '2026-12-04', time: '', title: 'RC', place: '', note: '', sure: false },
+  ]);
+  assert.equal(seen[0].max_tokens, 5000);
   assert.deepEqual(out.expenses, [{ date: '2026-12-01', amount: 1280, note: '全聯' }]);
   assert.deepEqual(out.todos, [{ text: '回條週五前交' }]);
   assert.equal(out.life, undefined);

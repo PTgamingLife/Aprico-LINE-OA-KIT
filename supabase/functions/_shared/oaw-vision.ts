@@ -16,7 +16,7 @@ export const VISION_SCHEMA = {
   additionalProperties: false,
   required: ['events', 'expenses', 'todos', 'summary'],
   properties: {
-    events: ITEM({ date: { type: 'string' }, time: { type: 'string' }, title: { type: 'string' }, place: { type: 'string' } }),
+    events: ITEM({ date: { type: 'string' }, time: { type: 'string' }, title: { type: 'string' }, place: { type: 'string' }, note: { type: 'string' }, sure: { type: 'boolean' } }),
     expenses: ITEM({ date: { type: 'string' }, amount: { type: 'integer' }, note: { type: 'string' } }),
     todos: ITEM({ text: { type: 'string' } }),
     summary: { type: 'string' },
@@ -25,12 +25,21 @@ export const VISION_SCHEMA = {
 export const VISION_INSTRUCTIONS =
   'You are a LINE secretary. The owner sent one picture: a calendar or schedule screenshot, a poster, a notice, ' +
   'a timetable, or a receipt. Read only what is written in it and extract: ' +
-  'events (date YYYY-MM-DD, time HH:MM or empty, concrete title, place exactly as written or empty; never guess a place), ' +
+  'events (date YYYY-MM-DD, time HH:MM or empty, title, place exactly as written or empty; never guess a place; ' +
+  'title = the name of the class, meeting or activity only; note = every other line written for that entry, in the ' +
+  'order written and joined with 「；」 (who presents, who hosts, the subject, labels such as 示範／PM／H/C and their names), ' +
+  'at most 200 characters, empty when there is nothing more), ' +
   'expenses (money actually paid, in TWD integers, date of payment, short note; a receipt is one expense with its total), ' +
   'todos (one actionable sentence each, only when the picture clearly asks for something to be done and gives no day). ' +
   'Work out the year and month from the picture; when it shows none, use the nearest date on or after today (the text gives today, Asia/Taipei). ' +
-  'A month grid: one event per entry written in a day cell; skip empty days and holidays printed by the calendar itself. ' +
-  'Record each thing once. If a date or amount cannot be read with confidence, leave that item out rather than guess. ' +
+  'A month grid or timetable: go through it cell by cell, row by row, and make one event for every entry written in a day ' +
+  'cell, including small or abbreviated ones; never leave an entry out because it is short, repeated or unclear. ' +
+  'Match each cell to the weekday column it stands under (the grid may start on Monday or on Sunday; read the header) and ' +
+  'to the day number printed in that cell. Skip empty days and holidays printed by the calendar itself. ' +
+  'sure: true when the entry is clearly an activity on that day; false when you cannot tell whether the owner wants it ' +
+  'kept (a bare abbreviation or label whose meaning is unclear, a faint repeated tag, something outside the grid such as a ' +
+  'side notice). Doubtful entries are still listed; the owner decides. ' +
+  'Record each thing once. If a date or amount cannot be read at all, leave that item out rather than guess. ' +
   'When the text names what the owner keeps (只需要記下…), extract only that. ' +
   'Never record passwords, ID numbers, account or card numbers. ' +
   'summary: one sentence of at most 40 characters in Traditional Chinese saying what the picture is. ' +
@@ -39,6 +48,21 @@ export const VISION_INSTRUCTIONS =
 const picture = (p: any) =>
   p && ['image/jpeg', 'image/png'].includes(p.type) && typeof p.data === 'string' && p.data.length <= MAX_IMAGE_B64 && /^[A-Za-z0-9+/]+={0,2}$/.test(p.data);
 const line = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+
+/** Events read from a picture: like a digest's, plus the rest of the entry (note) and whether it is certain. */
+export function cleanEvents(list: unknown) {
+  return (Array.isArray(list) ? list : [])
+    .filter((e: any) => /^\d{4}-\d{2}-\d{2}$/.test(e?.date ?? '') && !Number.isNaN(Date.parse(e.date)) && line(e?.title, 80))
+    .slice(0, 80)
+    .map((e: any) => ({
+      date: e.date,
+      time: /^([01]\d|2[0-3]):[0-5]\d$/.test(e.time) ? e.time : '',
+      title: line(e.title, 80),
+      place: line(e.place, 80),
+      note: line(e.note, 200),
+      sure: e.sure !== false,
+    }));
+}
 
 /** The text sent with the picture: today, and what the owner's 記錄整理 piece keeps. */
 export function visionInput(body: any) {
@@ -76,13 +100,14 @@ export async function visionScan(req: Request, db: any, aiKey: string, fetcher: 
         images: [{ type: body.image.type, data: body.image.data }],
         schema: VISION_SCHEMA,
         schemaName: 'oaw_vision',
-        maxOutputTokens: 3000, // a full month of entries
+        maxOutputTokens: 5000, // a full month of entries with their notes
         billing: 'quota',
       },
       fetcher,
     );
-    const d = cleanDigest({ ...JSON.parse(text), life: [], facts: [] });
-    return respond({ events: d.events, expenses: d.expenses, todos: d.todos, summary: d.summary });
+    const out = JSON.parse(text);
+    const d = cleanDigest({ ...out, events: [], life: [], facts: [] });
+    return respond({ events: cleanEvents(out.events), expenses: d.expenses, todos: d.todos, summary: d.summary });
   } catch (e) {
     const code = e instanceof Error ? e.message : '';
     if (code === 'points_insufficient') return respond({ error: code }, 402);

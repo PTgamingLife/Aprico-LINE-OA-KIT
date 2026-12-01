@@ -138,7 +138,8 @@ export async function meteredText(
   if (new TextEncoder().encode(request.input).length > (request.maxInputBytes ?? 12000)) throw Error('ai_input_too_large');
   const quota = request.billing === 'quota';
   const model = quota ? (request.model === SMART_MODEL ? SMART_MODEL : QUOTA_MODEL) : BUILD_MODEL;
-  const maxTokens = Math.min(request.maxOutputTokens ?? 400, MODELS[model]?.cap ?? 3000);
+  // A picture of a whole month's timetable needs room to list every entry.
+  const maxTokens = Math.min(request.maxOutputTokens ?? 400, request.images?.length ? 5000 : (MODELS[model]?.cap ?? 3000));
   const maxUsd = quota
     ? quotaHoldUsd(
         new TextEncoder().encode(
