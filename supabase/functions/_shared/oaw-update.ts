@@ -9,7 +9,7 @@ import RELEASE from './oaw-release.json' with { type: 'json' };
 import { plannedImpacts } from './oaw-impact.ts';
 import RELEASE_FILES from './oaw-release-files.json' with { type: 'json' };
 
-export const UPDATE_ACTIONS = ['oaw_update_plan', 'oaw_update_apply'];
+export const UPDATE_ACTIONS = ['oaw_update_plan', 'oaw_update_apply', 'oaw_update_retry'];
 // Updating workflow files needs one more permission than building.
 const UPDATE_PERMISSIONS = { ...PERMISSIONS, workflows: 'write' };
 const TEMPLATE_RAW = 'https://raw.githubusercontent.com/PTgamingLife/oaw-template/';
@@ -171,6 +171,13 @@ export async function oawUpdateAction(
     const tree = await readTree(repo, token, fetcher);
     if (!tree.files['.github/workflows/oaw-setup.yml'])
       return respond({ error: '這個 repo 不是從 Aprico 範本建立的', code: 'not_template' }, 409);
+    // oaw_update_retry: the files are already in the repo; only the setup is run again (after
+    // the member fixed what stopped it, e.g. a new Supabase token). Nothing else is changed.
+    if (b.action === 'oaw_update_retry') {
+      const startedAt = new Date().toISOString();
+      await ghRequest(`/repos/${repo}/actions/workflows/oaw-setup.yml/dispatches`, token, 'POST', { ref: tree.branch }, fetcher);
+      return respond({ retried: true, startedAt });
+    }
     const steps = classify(release, tree.files);
     const conflicts = steps.filter((s) => s.action === 'conflict');
     const current = b.action === 'oaw_update_plan' ? await currentVersion(repo, token, fetcher) : null;

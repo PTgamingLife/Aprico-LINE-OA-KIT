@@ -235,3 +235,16 @@ test('a removed App installation closes the stale binding and asks to re-authori
   assert.equal((await res.json()).code, 'github_binding_required');
   assert.ok(updates[0]?.revoked_at);
 });
+
+test('retry only runs the setup again: no files, no report, no variables are touched', async () => {
+  const s = setup();
+  const res = await run({ action: 'oaw_update_retry' }, s);
+  assert.equal(res.status, 200);
+  const out = await res.json();
+  assert.equal(out.retried, true);
+  assert.ok(Date.parse(out.startedAt) > 0);
+  assert.ok(s.calls.some((c) => c.includes('oaw-setup.yml/dispatches')));
+  // Reading the repo is fine; nothing is written to it.
+  assert.deepEqual(s.calls.filter((c) => /^(TREE |POST|PUT|PATCH|DELETE)/.test(c) && !c.includes('dispatches') && !c.includes('access_tokens') && !c.includes('/installation/token')), []);
+  assert.equal(s.inserted.length, 0);
+});

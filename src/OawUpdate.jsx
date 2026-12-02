@@ -1,6 +1,7 @@
 // Template update for an OA the customer already built: authorise once, review conflicts,
 // apply, then the App is removed again. Opened from the 版本更新 card (build.html?update=1).
 import React, { useEffect, useRef, useState } from 'react';
+import UpdateTrouble from './UpdateTrouble.jsx';
 import UpdateImpacts, { needsAgree } from './UpdateImpacts.jsx';
 import RELEASE from '../supabase/functions/_shared/oaw-release.json';
 import './oaw-build.css';
@@ -70,7 +71,11 @@ export default function OawUpdate({ api, projectId }) {
     setBusy(true);
     setError(null);
     try {
-      setPlan(await api({ action: 'oaw_update_plan', projectId }));
+      const p = await api({ action: 'oaw_update_plan', projectId });
+      setPlan(p);
+      // The files are current, but the last deploy may have stopped half way (for example an
+      // expired Supabase token): look, so it can be finished from here.
+      if (p.upToDate) setStatus(await api({ action: 'oaw_build_status', projectId }).catch(() => null));
     } catch (e) {
       // A stale binding was closed on the server: go back to the authorise step.
       if (e.code === 'github_binding_required') return void (await refresh());
@@ -234,7 +239,19 @@ export default function OawUpdate({ api, projectId }) {
           </button>
         </p>
         {!plan && !error && <p className="oaw-note">{busy ? '比對中…' : '準備比對你的專案'}</p>}
-        {plan?.upToDate && (
+        {plan?.upToDate && !startedAt && status?.ok === false && (
+          <UpdateTrouble
+            api={api}
+            projectId={projectId}
+            status={status}
+            onRetried={(at) => {
+              write(STARTED, at);
+              setStatus(null);
+              setStartedAt(at);
+            }}
+          />
+        )}
+        {plan?.upToDate && !(status?.ok === false) && (
           <>
             <p>已經是最新版本，不需要更新。</p>
             <button className="btn brand" type="button" onClick={finish}>
@@ -292,14 +309,16 @@ export default function OawUpdate({ api, projectId }) {
       <Step n="4" title="部署新版本" done={removed} open={Boolean(startedAt) && !removed}>
         {phase === 'running' && <p>正在部署，約 3–5 分鐘，可以先離開這頁。</p>}
         {phase === 'failed' && (
-          <>
-            <p className="oaw-error">部署沒有成功，你的設定沒有變動。</p>
-            {status?.run?.url && (
-              <a className="btn" href={status.run.url} target="_blank" rel="noreferrer">
-                查看 GitHub 紀錄 ↗
-              </a>
-            )}
-          </>
+          <UpdateTrouble
+            api={api}
+            projectId={projectId}
+            status={status}
+            onRetried={(at) => {
+              write(STARTED, at);
+              setStatus(null);
+              setStartedAt(at);
+            }}
+          />
         )}
       </Step>
       {removed && <p className="oaw-notice">✓ 更新完成，已收回 Aprico 的 GitHub 授權。</p>}
