@@ -144,6 +144,30 @@ function secretary() {
   ];
 }
 
+/** 加值碼: a code from Aprico that opens free months of membership. */
+function promo() {
+  const input = h('input', { id: 'promo', maxlength: '40', autocomplete: 'off', autocapitalize: 'off', placeholder: '輸入加值碼' });
+  const use = h('button', { class: 'btn3d ghost', type: 'submit' }, '使用');
+  const note = h('p', { class: 'error' });
+  const form = h('form', { class: 'promo' }, h('label', { for: 'promo' }, '有加值碼？'), h('div', { class: 'promo-row' }, input, use), note);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const code = input.value.trim();
+    if (!code || use.disabled) return;
+    use.disabled = true;
+    note.textContent = '';
+    try {
+      const r = await api('sub_redeem', { code });
+      me = await api('sec_status');
+      render(`🎉 開通成功！會員到 ${r.paidUntil}。`);
+    } catch (err) {
+      note.textContent = err?.message || '加值碼暫時無法使用，請稍後再試。';
+      use.disabled = false;
+    }
+  });
+  return form;
+}
+
 function member() {
   const status = h('p', { class: 'error' });
   const out = [
@@ -185,6 +209,7 @@ function member() {
         plans,
         pay,
         status,
+        promo(),
       ),
     );
   } else if (!me.connected) {
