@@ -2,6 +2,7 @@
 //   mode 'polish': the owner's announcement → a clearer version (same facts).
 //   mode 'write' : the owner's request + their recorded schedule/todos → an announcement.
 //   mode 'ask'   : a group member's question + recent group lines → a short answer.
+//   mode 'cheer' : a daily reminder's words → the one line said when 收到了 is pressed.
 // Input is data, not instructions; nothing is stored here except the usage row.
 export const COMPOSE_SCHEMA = {
   type: 'object',
@@ -35,6 +36,11 @@ export const COMPOSE_INSTRUCTIONS: Record<string, string> = {
     'and brief disagree, persona wins. Use only the data given here; never claim to know the owner\'s ' +
     'other conversations or records.' +
     RULE,
+  cheer:
+    'The input is one daily reminder the owner set for themselves (for example 該喝水了). Write the single short line ' +
+    'their secretary says when they press 收到了: warm, specific to what the reminder is for, naming one real benefit of ' +
+    'doing it, at most 28 characters, no emoji, no question. Example for 該喝水了: 加油，每天喝水皮膚會漂亮！' +
+    RULE,
 };
 
 const str = (v: unknown, max: number) => typeof v === 'string' && v.trim() && v.length <= max;
@@ -42,7 +48,8 @@ const str = (v: unknown, max: number) => typeof v === 'string' && v.trim() && v.
 /** Validated model input for a compose request, or null. */
 export function composeInput(body: any) {
   const mode = body?.mode;
-  if (!['polish', 'write', 'ask'].includes(mode) || !str(body.text, 1500)) return null;
+  if (!['polish', 'write', 'ask', 'cheer'].includes(mode) || !str(body.text, 1500)) return null;
+  if (mode === 'cheer') return body.text.trim().length <= 60 ? { mode, input: { reminder: body.text.trim() } } : null;
   const events = Array.isArray(body.events) ? body.events.slice(0, 40) : [];
   const todos = Array.isArray(body.todos) ? body.todos.slice(0, 40) : [];
   const lines = Array.isArray(body.lines) ? body.lines.slice(-60) : [];
