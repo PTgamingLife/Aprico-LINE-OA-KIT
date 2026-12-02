@@ -8,7 +8,7 @@ import { visionScan } from '../_shared/oaw-vision.ts';
 import { billingReminders } from '../_shared/oaw-billing.ts';
 
 // OAW template apps call /status, /design, /digest, /connect and /health-scan under this function.
-const OAW_ROUTES = new Set(['status', 'design', 'digest', 'settings', 'link', 'compose', 'orb', 'tally', 'unlock', 'voice', 'fit', 'study', 'morning', 'night', 'speak']);
+const OAW_ROUTES = new Set(['status', 'design', 'digest', 'settings', 'link', 'compose', 'orb', 'tally', 'unlock', 'voice', 'fit', 'study', 'morning', 'night', 'speak', 'review', 'impact', 'image', 'suggest']);
 
 Deno.serve((req) => {
   // Both routes bill the subscription quota and run on Claude.
