@@ -15,6 +15,8 @@ export default function UpdateTrouble({ api, projectId, status, onRetried }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const trouble = setupTrouble(status?.setupError || '', false);
+  // A limited token: Supabase names what it may not do.
+  const missing = (status?.setupError || '').match(/Missing required permission\(s\): ([a-z_, ]+)/i)?.[1]?.trim();
   const needsToken = /Supabase Token|SUPABASE_ACCESS_TOKEN|Access Token/i.test(`${status?.setupError || ''}${trouble.title}`);
 
   async function retry(withToken) {
@@ -44,6 +46,11 @@ export default function UpdateTrouble({ api, projectId, status, onRetried }) {
       <p>你原本的秘書和設定都沒有變動，照常運作。</p>
       {needsToken ? (
         <>
+          {missing && (
+            <p>
+              你貼的這組有限制權限，缺少：<b>{missing}</b>。最簡單的做法是產生一組<b>不限制權限</b>的（建立時不要選限定專案或自訂權限）。
+            </p>
+          )}
           <p>請重新產生一組 Supabase 的 Access Token，貼在下面，我們會幫你存好並重新部署。</p>
           <ol>
             <li>
@@ -52,7 +59,7 @@ export default function UpdateTrouble({ api, projectId, status, onRetried }) {
                 打開 Supabase ↗
               </a>
             </li>
-            <li>按「Generate new token」，名稱隨意，到期日選「Never」（不會到期），不要限制權限。</li>
+            <li>按「Generate new token」，名稱隨意，到期日選「Never」（不會到期）。權限請選完整存取，不要限定專案，也不要自訂權限。</li>
             <li>把產生的那一串（開頭是 sbp_）複製起來，貼到下面。</li>
           </ol>
           <label htmlFor="update-sb-token">新的 Access Token</label>
