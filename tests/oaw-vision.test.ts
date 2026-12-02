@@ -31,7 +31,7 @@ test('讀圖: the picture goes to Claude as an image; what comes back is cleaned
   ]);
   assert.equal(seen[0].max_tokens, 5000);
   assert.deepEqual(out.expenses, [{ date: '2026-12-01', amount: 1280, note: '全聯' }]);
-  assert.deepEqual(out.todos, [{ text: '回條週五前交' }]);
+  assert.deepEqual(out.todos, [{ text: '回條週五前交', by: '' }]);
   assert.equal(out.life, undefined);
   const content = seen[0].messages[0].content;
   assert.equal(content[0].type, 'image');

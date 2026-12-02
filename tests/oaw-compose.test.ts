@@ -36,3 +36,8 @@ test('ask carries the owner persona and the brief flag as data; an oversized per
   assert.equal((composeInput({ mode: 'ask', text: 'x' })!.input as any).persona, undefined);
   assert.equal(composeInput({ mode: 'ask', text: 'x', persona: 'x'.repeat(801) }), null);
 });
+
+test('cheer: one reminder goes in as data; a long one is refused', () => {
+  assert.deepEqual(composeInput({ mode: 'cheer', text: ' 該喝水了 ' }), { mode: 'cheer', input: { reminder: '該喝水了' } });
+  assert.equal(composeInput({ mode: 'cheer', text: 'x'.repeat(61) }), null);
+});

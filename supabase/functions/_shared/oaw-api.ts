@@ -116,7 +116,7 @@ const DIGEST_SCHEMA = {
       amount: { type: 'integer' },
       note: { type: 'string' },
     }),
-    todos: ITEM({ text: { type: 'string' } }),
+    todos: ITEM({ text: { type: 'string' }, by: { type: 'string' } }),
     life: ITEM({ date: { type: 'string' }, text: { type: 'string' } }),
     facts: ITEM({ slot: { type: 'string' }, text: { type: 'string' }, by: { type: 'string' }, sensitive: { type: 'boolean' } }),
     summary: { type: 'string' },
@@ -126,7 +126,7 @@ const DIGEST_SCHEMA = {
 const DIGEST_INSTRUCTIONS =
   "You are a LINE secretary. Read today's chat lines (owner and friends) and extract only what is clearly stated: " +
   'events (date YYYY-MM-DD, time HH:MM or empty, concrete title, place = the venue or address exactly as the chat names it, or empty when none is named; never guess one), expenses (actual or committed spending in TWD integers, ' +
-  'date of spending, short note), todos (one actionable sentence each), life (things that already happened, with date). ' +
+  'date of spending, short note), todos (one actionable sentence each; by = the label in brackets, such as M2, of the speaker who asked for it, else empty), life (things that already happened, with date). ' +
   'An event is anything the owner plans to do, must do or will attend on a day that can be worked out, even ' +
   'with no time and no place: 「明天要帶大寶」 is an event tomorrow, time empty, title 帶大寶. Something with a ' +
   'day is an event, not a todo; a todo has no day. ' +
@@ -160,7 +160,7 @@ export function cleanDigest(d: any) {
       .slice(0, 50)
       .map((e: any) => ({ date: e.date, amount: e.amount, note: clip(e.note, 60) })),
     todos: (d.todos ?? [])
-      .map((t: any) => ({ text: clip(t.text, 120) }))
+      .map((t: any) => ({ text: clip(t.text, 120), by: /^M\d{1,2}$/.test(t.by) ? t.by : '' }))
       .filter((t: any) => t.text)
       .slice(0, 50),
     life: (d.life ?? [])
@@ -480,7 +480,7 @@ export async function oawApi(
         focus +
         sort +
         lines
-          .map((m: any) => `[${m.at}] ${m.who === 'owner' ? '我' : '朋友'}：${m.text}`)
+          .map((m: any) => `[${m.at}] ${m.who === 'owner' ? '我' : '朋友'}${/^M\d{1,2}$/.test(m.as ?? '') ? `(${m.as})` : ''}：${m.text}`)
           .join('\n');
       const out = JSON.parse(
         await meter('digest', transcript, DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, 'oaw_digest'),
