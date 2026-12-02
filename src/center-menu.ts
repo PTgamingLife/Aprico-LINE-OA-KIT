@@ -77,13 +77,15 @@ export function secretaryMenu() {
     ['推薦好友', 'refer'],
     ['問題回報', 'report'],
   ];
+  // The picture is a banner (not tappable) over four cards; the cards are not equally wide.
+  const x = [0, 317, 600, 885, 1200];
   return {
-    size: { width: 1200, height: 405 },
+    size: { width: 1200, height: 631 },
     selected: true,
     name: 'Aprico secretary four cells',
     chatBarText: '打開 AI 秘書選單',
     areas: cells.map(([label, tab], i) => ({
-      bounds: { x: i * 300, y: 0, width: 300, height: 405 },
+      bounds: { x: x[i], y: 299, width: x[i + 1] - x[i], height: 332 },
       action: { type: 'uri', label, uri: `${MEMBER_PAGE}?tab=${tab}` },
     })),
   };
