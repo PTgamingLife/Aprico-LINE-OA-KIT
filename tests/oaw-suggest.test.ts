@@ -21,3 +21,9 @@ test('every route an app calls is handed to the app API, not to the older runtim
   const routes = index.slice(index.indexOf('OAW_ROUTES = new Set(['), index.indexOf(']);', index.indexOf('OAW_ROUTES = new Set([')));
   for (const r of ['status', 'digest', 'compose', 'orb', 'review', 'impact', 'image', 'suggest']) assert.ok(routes.includes(`'${r}'`), r);
 });
+
+test('整理: a to-do keeps the label of whoever asked for it; anything else is dropped', async () => {
+  const { cleanDigest } = await import('../supabase/functions/_shared/oaw-api.ts');
+  const d = cleanDigest({ todos: [{ text: '幫忙影印 20 份', by: 'M2' }, { text: '買咖啡', by: '小美' }, { text: '寄合約' }] });
+  assert.deepEqual(d.todos, [{ text: '幫忙影印 20 份', by: 'M2' }, { text: '買咖啡', by: '' }, { text: '寄合約', by: '' }]);
+});
