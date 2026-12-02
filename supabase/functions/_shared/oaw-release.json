@@ -1,6 +1,6 @@
 {
   "version": "2027.02.04",
-  "ref": "b6dcd1e682b1000b591ad16fbd3989cc3d7d46e0",
+  "ref": "71d0bcca6cc8e1b7d60cde6fccc8014d16b8ac20",
   "notes": [
     "更新時若需要重填 Supabase 金鑰，限定單一專案的金鑰現在也能用"
   ],
