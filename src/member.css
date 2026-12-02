@@ -59,6 +59,11 @@ button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px sol
 .plan.on { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(124, 140, 240, 0.25); }
 .plan strong { font-size: 20px; font-variant-numeric: tabular-nums; }
 .plan s { color: var(--ink-soft); font-size: 12px; }
+.promo { display: grid; gap: 6px; border-top: 1px dashed var(--line); padding-top: 12px; }
+.promo label { font-size: 13px; font-weight: 700; }
+.promo-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+.promo input { min-width: 0; border: 2px solid var(--line); border-radius: 14px; padding: 10px 12px; font-size: 16px; background: #fff; }
+.promo .btn3d { width: auto; margin: 0; padding-inline: 18px; }
 .steps { display: flex; gap: 6px; }
 .steps i { flex: 1; height: 8px; border-radius: 99px; background: #e3e6fa; }
 .steps i.done { background: linear-gradient(90deg, #ffe07a, #ffc53d); }
