@@ -48,7 +48,7 @@ export default function UpdateTrouble({ api, projectId, status, onRetried }) {
         <>
           {missing && (
             <p>
-              你貼的這組有限制權限，缺少：<b>{missing}</b>。最簡單的做法是產生一組<b>不限制權限</b>的（建立時不要選限定專案或自訂權限）。
+              你貼的這組有限制權限，缺少：<b>{missing}</b>。範圍請選 <b>organization</b>（不要選 project），權限全部打開。
             </p>
           )}
           <p>請重新產生一組 Supabase 的 Access Token，貼在下面，我們會幫你存好並重新部署。</p>
@@ -59,7 +59,7 @@ export default function UpdateTrouble({ api, projectId, status, onRetried }) {
                 打開 Supabase ↗
               </a>
             </li>
-            <li>按「Generate new token」，名稱隨意，到期日選「Never」（不會到期）。權限請選完整存取，不要限定專案，也不要自訂權限。</li>
+            <li>按「Generate new token」，名稱隨意，到期日選「Never」（不會到期）。範圍選 organization（不要選 project），權限全部打開。</li>
             <li>把產生的那一串（開頭是 sbp_）複製起來，貼到下面。</li>
           </ol>
           <label htmlFor="update-sb-token">新的 Access Token</label>
