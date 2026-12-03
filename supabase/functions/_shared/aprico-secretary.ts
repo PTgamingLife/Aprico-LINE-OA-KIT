@@ -351,7 +351,12 @@ export async function secretaryGateway(event: any, deps: Deps) {
   });
   await reply(
     next.done
-      ? [main, card('🎉 五項功能都試過了', TOUR_SUMMARY + '\n\n推薦 1 位朋友，還能先拿到 3 天試用。', { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true })]
+      ? [
+          main,
+          card('🎉 五項功能都試過了', TOUR_SUMMARY + '\n\n推薦 1 位朋友，還能先拿到 3 天試用。', { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true }),
+          // The tour is over: from now on 「皮可」 shows every command.
+          card('🐣 你現在可以呼叫秘書皮可', `忘記怎麼用的時候，輸入「${PICO_WORD}」，我會把所有指令變成按鈕給你選。`, { chips: [PICO_WORD], sun: true }),
+        ]
       : [main],
   );
   return true;

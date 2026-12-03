@@ -132,10 +132,12 @@ test('the five steps: each kind is saved for what it is, and the fifth ends with
   );
   assert.match(seen, /records/);
   assert.equal(q.saved.length, 0);
-  assert.equal(q.sent.length, 2);
+  assert.equal(q.sent.length, 3);
   assert.match(JSON.stringify(q.sent[0]), /秘書的回答/);
   assert.match(JSON.stringify(q.sent[1]), /五項功能都試過了/);
   assert.match(JSON.stringify(q.sent[1]), /member\.html/);
+  assert.match(JSON.stringify(q.sent[2]), /你現在可以呼叫秘書皮可/);
+  assert.equal(q.sent[2].quickReply.items[0].action.text, '皮可'); // one tap shows the commands
   // Members are not on the tour.
   const m = fixture([{ allowed: true, kind: 'member', left: 19 }, { allowed: true, kind: 'member', left: 18 }]);
   await secretaryGateway(msg('我明天有什麼事？'), m.deps(ai(turn({ kind: 'ask', reply: '明天沒有行程。' }))));
