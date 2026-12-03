@@ -7,14 +7,21 @@ import { eventLine } from './aprico-tour.ts';
 export const SEC_TOUR_FREE = 5; // the tour's messages: not counted against the 10
 export const SEC_FREE_AFTER = 10; // free messages after the tour
 export const SEC_DEFAULTS = { organize: '22:00', morning: '08:00' };
-export type SecSettings = typeof SEC_DEFAULTS;
+/**
+ * Each friend's settings. `remind`: the friend's own choice about Aprico's pushes (null = not
+ * chosen: on, unless their own OA is connected). `moved`: they were told once that their own
+ * OA is connected and Aprico's reminders were turned off.
+ */
+export type SecSettings = { organize: string; morning: string; remind: boolean | null; moved: boolean };
 const HALF = /^([01]\d|2[0-3]):(00|30)$/;
 
 /** Stored settings, cleaned: two half-hour times; anything else falls back to the default. */
 export function secSettings(raw: any): SecSettings {
-  const pick = (k: keyof SecSettings) => (typeof raw?.[k] === 'string' && HALF.test(raw[k]) ? raw[k] : SEC_DEFAULTS[k]);
-  return { organize: pick('organize'), morning: pick('morning') };
+  const pick = (k: 'organize' | 'morning') => (typeof raw?.[k] === 'string' && HALF.test(raw[k]) ? raw[k] : SEC_DEFAULTS[k]);
+  return { organize: pick('organize'), morning: pick('morning'), remind: typeof raw?.remind === 'boolean' ? raw.remind : null, moved: raw?.moved === true };
 }
+/** Does Aprico push reminders to this friend? Once their own OA is connected, only if they turned it back on. */
+export const remindOn = (s: SecSettings, ownOa: boolean) => (s.remind === null ? !ownOa : s.remind);
 
 /** Taipei clock of `ms`, rounded to the nearest half hour (the tick runs at :00 and :30). */
 export function secSlot(ms: number) {
@@ -112,5 +119,5 @@ export function morningText(events: Row[], todos: Row[]) {
 /** The reply when a message is kept for later. */
 export function keptText(s: SecSettings, take: { kind?: string; left?: number }) {
   const left = take.kind === 'free' && Number.isInteger(take.left) ? `\n\n免費還剩 ${take.left} 則。` : '';
-  return `我記下了，${s.organize} 會幫你整理進「行事曆」和「備註待辦」。想問我事情，句尾加「？」我馬上回答。${left}`;
+  return `我記下了，${s.organize} 會幫你整理進「行事曆」和「備註待辦」；想馬上整理就說「整理」。想問我事情，句尾加「？」我馬上回答。${left}`;
 }

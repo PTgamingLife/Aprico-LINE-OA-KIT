@@ -4,7 +4,7 @@
 // LINE user the studio function verified.
 import { claudeText } from './metered-text.ts';
 import release from './oaw-release.json' with { type: 'json' };
-import { secSettings } from './aprico-sec-model.ts';
+import { remindOn, secSettings } from './aprico-sec-model.ts';
 
 export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings'];
 const NOTE_KINDS = ['todo', 'memo', 'remind'];
@@ -50,9 +50,11 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
     return notes(db, subject, !b.archived, respond);
   }
   if (b.action === 'sec_settings') {
-    // Only the two times can change; the three features are fixed.
-    const settings = secSettings(b.settings);
-    await db.rpc('line_oa_kit_sec_user', { p_user: subject });
+    // Only the two times and whether Aprico sends reminders can change; the three features are fixed.
+    const { data: user } = await db.rpc('line_oa_kit_sec_user', { p_user: subject });
+    const old = secSettings(user?.settings);
+    const set = secSettings(b.settings);
+    const settings = { ...set, remind: typeof b.settings?.remind === 'boolean' ? b.settings.remind : old.remind, moved: old.moved };
     const { error } = await db.from('line_oa_kit_sec_users').update({ settings }).eq('line_user_id', subject);
     if (error) return respond({ error: '暫時無法儲存，請稍後再試' }, 503);
     return respond({ settings });
@@ -106,11 +108,13 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
     ]);
   if (error || !user) return respond({ error: '暫時無法讀取，請稍後再試' }, 503);
   const refs = Number(user.refs) || 0;
+  const settings = secSettings(user.settings);
   return respond({
     kind: take?.kind === 'busy' ? 'free' : (take?.kind ?? 'free'), // free | trial | member
     left: Number(take?.left) || 0,
     tour: take?.kind === 'free' && Number(take?.used) < 5, // the five tour messages are not done yet
-    settings: secSettings(user.settings),
+    settings,
+    remind: remindOn(settings, Boolean(key?.data)), // does Aprico push reminders to this friend
     trialUntil: user.trial_until && Date.parse(user.trial_until) > Date.now() ? user.trial_until : null,
     refCode: `APR-${user.ref_code}`,
     refs,

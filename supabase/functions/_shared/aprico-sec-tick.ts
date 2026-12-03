@@ -2,15 +2,16 @@
 //   * 整理: whoever's 整理時間 it is gets the day's kept messages organised into 行事曆 and
 //     備註待辦 (everyone; members are also sent the summary).
 //   * 提醒 (members only): the morning reminder at 提醒時間, and each 定時提醒 at its time.
-// Members whose own OA is connected are left alone: their secretary lives there.
+// Once a member's own OA is connected, Aprico's reminders are off unless they turn them back on.
 import { claudeText } from './metered-text.ts';
 import { useTick } from './aprico-member.ts';
-import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
+import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
 const WEEK = '日一二三四五六';
 const MAX_USERS = 24; // organised per tick (each one AI call)
 
+/** Paid members, and which of them have their own OA connected. */
 async function paidMembers(db: any, today: string) {
   const { data: subs } = await db
     .from('line_oa_kit_subscriptions')
@@ -18,11 +19,20 @@ async function paidMembers(db: any, today: string) {
     .eq('status', 'active')
     .gte('paid_until', today)
     .limit(2000);
-  const ids = (subs ?? []).map((s: any) => s.line_subject).filter((id: string) => /^U[0-9a-f]{32}$/.test(id));
-  if (!ids.length) return new Set<string>();
+  const ids: string[] = (subs ?? []).map((s: any) => s.line_subject).filter((id: string) => /^U[0-9a-f]{32}$/.test(id));
+  if (!ids.length) return { ids, own: new Set<string>() };
   const { data: own } = await db.from('line_oa_kit_runtime_keys').select('line_subject').in('line_subject', ids).is('revoked_at', null);
-  const away = new Set((own ?? []).map((k: any) => k.line_subject));
-  return new Set<string>(ids.filter((id: string) => !away.has(id)));
+  return { ids, own: new Set<string>((own ?? []).map((k: any) => k.line_subject)) };
+}
+
+/** Their own OA was just connected: Aprico's reminders go off once, and they are told so. */
+export async function muteForOwnOa(db: any, subject: string) {
+  const { data: u } = await db.from('line_oa_kit_sec_users').select('settings').eq('line_user_id', subject).limit(1).maybeSingle();
+  if (!u) return false; // never used the Aprico secretary: nothing to turn off
+  const s = secSettings(u.settings);
+  if (s.moved) return false;
+  const { error } = await db.from('line_oa_kit_sec_users').update({ settings: { ...s, remind: false, moved: true } }).eq('line_user_id', subject);
+  return !error;
 }
 
 async function settingsOf(db: any, ids: string[]) {
@@ -35,10 +45,38 @@ async function settingsOf(db: any, ids: string[]) {
 
 const taipei = (iso: string) => new Date(Date.parse(iso) + 8 * 3600 * 1000).toISOString().slice(5, 16).replace('T', ' ');
 
+/**
+ * Organise one friend's kept messages now: rows saved, messages marked. Returns the rows,
+ * or null when the AI could not do it (the messages wait for the next try).
+ */
+export async function organizeUser(db: any, aiKey: string, id: string, list: any[], now = Date.now(), fetcher: typeof fetch = fetch) {
+  const slot = secSlot(now);
+  const today = `${slot.day}（週${WEEK[new Date(slot.day + 'T00:00:00Z').getUTCDay()]}）`;
+  const input = JSON.stringify({ today, messages: list.slice(-60).map((m) => ({ sent: taipei(m.created_at), text: m.text })) });
+  const r: any = await claudeText(aiKey, { instructions: DIGEST_INSTRUCTIONS, input, schema: DIGEST_SCHEMA }, 1500, fetcher).catch(() => null);
+  let out: any = null;
+  try {
+    out = r?.text ? JSON.parse(r.text) : null;
+  } catch {
+    out = null;
+  }
+  if (!out) return null;
+  const rows = digestRows(out, id, new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10));
+  if (rows.length) {
+    const { error } = await db.from('line_oa_kit_sec_events').insert(rows);
+    if (error) return null;
+  }
+  await db
+    .from('line_oa_kit_sec_messages')
+    .update({ digested_at: new Date(now).toISOString() })
+    .in('id', list.map((m) => m.id));
+  return rows;
+}
+
 export async function secTick(req: Request, db: any, aiKey: string, push: Push, now = Date.now(), fetcher: typeof fetch = fetch) {
   if (!(await useTick(req, db))) return Response.json({ error: 'unauthorized' }, { status: 401 });
   const slot = secSlot(now);
-  const members = await paidMembers(db, slot.day);
+  const paid = await paidMembers(db, slot.day);
   let organised = 0,
     pushed = 0;
 
@@ -51,33 +89,17 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     .limit(3000);
   const byUser = new Map<string, any[]>();
   for (const m of waiting ?? []) byUser.set(m.line_user_id, [...(byUser.get(m.line_user_id) ?? []), m]);
-  const settings = await settingsOf(db, [...new Set([...byUser.keys(), ...members])]);
+  const settings = await settingsOf(db, [...new Set([...byUser.keys(), ...paid.ids])]);
+  // Who gets pushes: paid members with reminders on.
+  const pushTo = new Set(paid.ids.filter((id) => remindOn(settings.get(id)!, paid.own.has(id))));
   const due = [...byUser.keys()].filter((id) => settings.get(id)?.organize === slot.time).slice(0, MAX_USERS);
-  const today = `${slot.day}（週${WEEK[new Date(slot.day + 'T00:00:00Z').getUTCDay()]}）`;
   for (let i = 0; i < due.length; i += 4) {
     await Promise.all(
       due.slice(i, i + 4).map(async (id) => {
-        const list = byUser.get(id)!.slice(-60);
-        const input = JSON.stringify({ today, messages: list.map((m) => ({ sent: taipei(m.created_at), text: m.text })) });
-        const r: any = await claudeText(aiKey, { instructions: DIGEST_INSTRUCTIONS, input, schema: DIGEST_SCHEMA }, 1500, fetcher).catch(() => null);
-        let out: any = null;
-        try {
-          out = r?.text ? JSON.parse(r.text) : null;
-        } catch {
-          out = null;
-        }
-        if (!out) return; // kept for the next 整理時間; nothing is lost
-        const rows = digestRows(out, id, slot.day);
-        if (rows.length) {
-          const { error } = await db.from('line_oa_kit_sec_events').insert(rows);
-          if (error) return;
-        }
-        await db
-          .from('line_oa_kit_sec_messages')
-          .update({ digested_at: new Date(now).toISOString() })
-          .in('id', byUser.get(id)!.map((m) => m.id));
+        const rows = await organizeUser(db, aiKey, id, byUser.get(id)!, now, fetcher);
+        if (!rows) return;
         organised++;
-        if (members.has(id) && rows.length) {
+        if (pushTo.has(id) && rows.length) {
           await push(id, [{ type: 'text', text: `🗂️ 秘書幫你整理好了\n\n${digestText(rows)}`.slice(0, 4900) }]).catch(() => {});
           pushed++;
         }
@@ -86,8 +108,8 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
   }
 
   // 提醒: members only.
-  if (members.size) {
-    const ids = [...members];
+  if (pushTo.size) {
+    const ids = [...pushTo];
     const morning = ids.filter((id) => settings.get(id)?.morning === slot.time);
     const [{ data: events }, { data: todos }, { data: reminds }] = await Promise.all([
       morning.length

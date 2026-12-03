@@ -6,6 +6,8 @@
 //   3. The owner gets a notice here with a button to revoke the key.
 import { outwardProject } from './oaw-outward.ts';
 import { issueRuntimeKey, runtimeKeyDigest } from './runtime-ai.ts';
+import { muteForOwnOa } from './aprico-sec-tick.ts';
+import { CENTER_LIFF } from '../../../src/center-menu.ts';
 
 export const CONNECT_WORDS = ['連接我的OA', '連接我的 OA', '連接我的oa', '連接我的 oa'];
 // 領航者版: the same step for the owner's second account (事業官方帳號).
@@ -178,7 +180,18 @@ export async function oawConnect(
   } catch {
     return respond({ error: 'runtime_unavailable' }, 503);
   }
+  // The secretary has moved to their own OA: Aprico's reminders go off once (they can turn them back on).
+  const muted = await muteForOwnOa(db, row.line_subject).catch(() => false);
   await push(row.line_subject, [
+    ...(muted
+      ? [
+          card(
+            '🔕 Aprico 的提醒已關閉',
+            '你的秘書已經搬到你自己的官方帳號，之後的行程和提醒都在那裡。為了不重複通知，Aprico 這邊的提醒先幫你關掉了。想繼續收到，可以到「我的秘書」重新打開。',
+            { type: 'uri', label: '打開我的秘書', uri: CENTER_LIFF + '/member.html?tab=secretary' },
+          ),
+        ]
+      : []),
     card(
       '✅ 已連接',
       'AI 秘書已連接到你的官方帳號，之後的使用會扣你的月費額度。不是你本人操作嗎？',
