@@ -19,11 +19,12 @@ export function Guide({ id }) {
             <li key={t}>{t}</li>
           ))}
         </ol>
-        {g.link && (
-          <a className="btn" href={g.link[1]} target="_blank" rel="noreferrer">
-            {g.link[0]}
+        {g.note && <p className="why">{g.note}</p>}
+        {(g.links ?? (g.link ? [g.link] : [])).map(([label, href]) => (
+          <a key={href} className="btn" href={href} target="_blank" rel="noreferrer">
+            {label}
           </a>
-        )}
+        ))}
         <button type="button" className="btn brand" onClick={() => ref.current?.close()}>
           知道了
         </button>

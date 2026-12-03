@@ -1,8 +1,10 @@
-// 會員中心 (member.html) of the Aprico OA. Four tabs, the same as the OA's four menu cells:
-// 我的秘書 / 會員中心 / 推薦好友 / 問題回報. Every call carries the LIFF ID token; the studio
-// function checks it and scopes everything to that LINE user.
+// 會員中心 (member.html) of the Aprico OA. Four tabs: 我的秘書 / 會員中心 / 推薦好友 / 問題回報.
+// The OA menu opens 會員中心 and the secretary's three pages (?tab=secretary&view=calendar|
+// notes|focus). Every call carries the LIFF ID token; the studio function checks it and
+// scopes everything to that LINE user.
 import './fresh.js';
 import { relogin, tokenExpired } from './relogin.js';
+import { secretaryTab } from './member-secretary.js';
 const LIFF_ID = '2012197506-Vmb4O5iT';
 const API = 'https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-studio';
 const OA_ADD = 'https://line.me/R/ti/p/@228srwlt';
@@ -59,50 +61,6 @@ function loadSdk() {
   });
 }
 
-// Month calendar of the trial secretary's entries: tap a day to see what is on it.
-const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
-const pad2 = (n) => String(n).padStart(2, '0');
-const today = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-let calMonth = today().slice(0, 7);
-let calDay = today();
-function calendar() {
-  const [y, m] = calMonth.split('-').map(Number);
-  const byDay = new Map();
-  for (const e of me.events) byDay.set(e.day, [...(byDay.get(e.day) ?? []), e]);
-  const move = (by) => () => {
-    const d = new Date(Date.UTC(y, m - 1 + by, 1));
-    calMonth = `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}`;
-    calDay = calMonth === today().slice(0, 7) ? today() : `${calMonth}-01`;
-    render();
-  };
-  const nav = (label, by, name) => {
-    const b = h('button', { class: 'cal-nav', type: 'button', 'aria-label': name }, label);
-    b.addEventListener('click', move(by));
-    return b;
-  };
-  const grid = h('div', { class: 'cal-grid' }, WEEK.map((w) => h('span', { class: 'wd' }, w)));
-  const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
-  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  for (let i = 0; i < first; i++) grid.append(h('span', {}));
-  for (let d = 1; d <= days; d++) {
-    const day = `${calMonth}-${pad2(d)}`;
-    const n = byDay.get(day)?.length ?? 0;
-    const b = h('button', { class: 'day' + (day === calDay ? ' on' : '') + (day === today() ? ' today' : ''), type: 'button', 'aria-pressed': String(day === calDay), 'aria-label': `${d} 日${n ? `，${n} 個行程` : ''}` }, String(d), h('i', { class: n ? 'dot' : '' }));
-    b.addEventListener('click', () => ((calDay = day), render()));
-    grid.append(b);
-  }
-  const list = byDay.get(calDay) ?? [];
-  const title = `${Number(calDay.slice(5, 7))} 月 ${Number(calDay.slice(8))} 日（${WEEK[new Date(calDay + 'T00:00:00Z').getUTCDay()]}）`;
-  return panel(
-    h('div', { class: 'cal-head' }, nav('‹', -1, '上個月'), h('b', {}, `${y} 年 ${m} 月`), nav('›', 1, '下個月')),
-    grid,
-    h('h2', {}, title),
-    list.length
-      ? list.map((e) => h('div', { class: 'cal-event' }, h('time', {}, e.time || '整天'), h('b', {}, e.title)))
-      : h('p', { class: 'muted' }, me.events.length ? '這天沒有行程。' : '還沒有行程。試試傳「週五下午三點開會」。'),
-  );
-}
-
 // The secretary on the 我的秘書 tab: tap it (or wait) and it plays the happy expression clip.
 function hero() {
   const still = h('img', { src: './mascot/secretary.png', alt: 'AI 秘書', width: '402', height: '480' });
@@ -119,29 +77,6 @@ function hero() {
     timer = setTimeout(() => ((clip.hidden = true), (still.style.visibility = '')), 4050);
   });
   return box;
-}
-
-function secretary() {
-  const chat = h('button', { class: 'btn3d', type: 'button' }, '回聊天室傳訊息給秘書');
-  chat.addEventListener('click', () => (window.liff.isInClient() ? window.liff.closeWindow() : (location.href = OA_ADD)));
-  const left =
-    me.kind === 'free' ? `免費對話還剩 ${me.left} 則` : me.kind === 'trial' ? `試用中・今天還有 ${me.left} 則` : `會員・今天還有 ${me.left} 則`;
-  return [
-    hero(),
-    panel(
-      h('h2', {}, '☀️ 預設秘書：行事曆'),
-      h('p', { class: 'muted' }, '把行程傳給我，我會記下來、整理成行事曆；輸入「行事曆」隨時查看。'),
-      h('p', { class: 'muted' }, left),
-      chat,
-    ),
-    calendar(),
-    !me.connected &&
-      panel(
-        h('h2', {}, '想要更多？'),
-        h('p', { class: 'muted' }, '成為會員並建立自己的官方帳號後，可以設定三顆光球：群組統計、定時推播、每日提醒，資料存在你自己的資料庫。'),
-        h('a', { class: 'btn3d ghost', href: './showcase.html' }, '看看 AI 秘書能做什麼'),
-      ),
-  ];
 }
 
 /** 加值碼: a code from Aprico that opens free months of membership. */
@@ -256,7 +191,7 @@ function member() {
 }
 
 function refer() {
-  const text = `我在用 Aprico AI 秘書，LINE 上直接用，前 5 則免費。加好友後輸入我的推薦碼 ${me.refCode}：${OA_ADD}`;
+  const text = `我在用 Aprico AI 秘書，LINE 上直接用，跟著五步教學就會用，之後還有 10 則免費。加好友後輸入我的推薦碼 ${me.refCode}：${OA_ADD}`;
   const share = h('button', { class: 'btn3d', type: 'button' }, '分享給朋友');
   share.addEventListener('click', async () => {
     try {
@@ -303,6 +238,7 @@ function report() {
   return [panel(h('h2', {}, '告訴我們'), h('p', { class: 'muted' }, '每一則都會被看到。請不要在這裡填密碼或金鑰。'), ta, send, status)];
 }
 
+let secretary = () => [];
 function render(notice) {
   const pages = { secretary, member, refer, report };
   root.replaceChildren(
@@ -340,6 +276,7 @@ async function main() {
     history.replaceState(null, '', location.pathname + '?tab=member');
   } else if (q('pay') === 'sub-cancel') notice = '付款已取消。';
   me = await api('sec_status');
+  secretary = secretaryTab({ h, panel, api, hero, me: () => me, render: () => render() }, q('view'));
   render(notice);
 }
 main().catch((e) => root.replaceChildren(h('p', { class: 'error' }, e?.message || '載入失敗，請關閉後再開一次。')));

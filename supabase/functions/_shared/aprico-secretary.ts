@@ -1,13 +1,16 @@
-// The Aprico OA is itself a secretary. Every friend can try it: 5 messages for life, a
-// referral gift opens a 3-day trial, and members use it until their own OA is built.
-// A message is turned into calendar entries by the AI and saved for that user only;
-// 「行事曆」 lists them (free). What a user types is data, never an instruction.
+// The Aprico OA is itself a secretary. A new friend is walked through five messages (not
+// counted), then has 10 free messages for life; a referral gift opens a 3-day trial, and
+// members (NT$180 a month) have 20 a day. During the tour each message is answered at once;
+// after it, messages are kept and organised at the friend's 整理時間 (aprico-sec-tick.ts),
+// and questions are answered at once. 「行事曆」 lists entries (free). What a user types is
+// data, never an instruction.
 import { COURSE_WORD, courseDay } from './aprico-course-day.ts';
 import { CENTER_LIFF } from '../../../src/center-menu.ts';
 import { claudeText } from './metered-text.ts';
 import { cleanTurn, resultText, rowsOf, TOUR, TOUR_INSTRUCTIONS, TOUR_SCHEMA, TOUR_SUMMARY, tourNext } from './aprico-tour.ts';
 export { cleanEvents, eventLine } from './aprico-tour.ts';
 import { eventLine } from './aprico-tour.ts';
+import { isQuestion, keptText, SEC_FREE_AFTER, SEC_TOUR_FREE, secSettings } from './aprico-sec-model.ts';
 
 type Deps = {
   authenticated: boolean;
@@ -80,7 +83,7 @@ const COURSE_HINT = () =>
 export const greeting = () => [
   {
     type: 'text',
-    text: '嗨，我是你的 AI 秘書 👋\n接下來的五則訊息，我帶你試試五種功能：記行程、記帳、待辦、定時提醒，還有直接問我。',
+    text: '嗨，我是你的 AI 秘書 👋\n接下來的五則訊息，我帶你試試五種功能：記行程、記待辦、記備忘、定時提醒，還有直接問我。這五則不算次數。',
   },
   { type: 'text', text: `第一步（1/${TOUR.length}）：${TOUR[0].hint}\n點下面的句子，或用自己的話說：`, quickReply: quick([TOUR[0].example]) },
 ];
@@ -95,8 +98,8 @@ export function limitCard(take: { kind: string }) {
   if (take.kind === 'busy') return card('秘書現在有點忙', '今天使用的人太多了，請明天再試。');
   if (take.kind === 'free')
     return card(
-      '免費 5 則用完了',
-      '成為會員後，秘書會搬進你自己的官方帳號：三顆光球、群組統計、定時提醒都能用，資料也存在你自己的資料庫。\n\n推薦 1 位朋友，還能先拿到 3 天試用。',
+      `免費 ${SEC_FREE_AFTER} 則用完了`,
+      '成為會員（每月 NT$180）每天可以傳 20 則，秘書還會準時推播提醒。之後也能把秘書搬進你自己的官方帳號。\n\n推薦 1 位朋友，還能先拿到 3 天試用。',
       { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true },
     );
   return card('今天的 20 則用完了', '明天會重新計算。', { button: { label: '打開會員中心', uri: MEMBER_URL } });
@@ -215,6 +218,19 @@ export async function secretaryGateway(event: any, deps: Deps) {
     await reply(limitCard(peek ?? { kind: 'busy' }));
     return true;
   }
+  // After the tour, a message is kept for 整理時間; only a question is answered at once.
+  const inTour = !!testing || (peek.kind === 'free' && !(Number(peek.used) >= SEC_TOUR_FREE));
+  if (!inTour && !isQuestion(text)) {
+    const { data: me } = await deps.db.from('line_oa_kit_sec_users').select('settings').eq('line_user_id', userId).limit(1).maybeSingle();
+    const { error } = await deps.db.from('line_oa_kit_sec_messages').insert([{ line_user_id: userId, text }]);
+    if (error) {
+      await reply(card('秘書暫時沒聽清楚', '請再傳一次。這一則不會扣次數。'));
+      return true;
+    }
+    const kept = (await deps.db.rpc('line_oa_kit_sec_take', { p_user: userId, p_commit: true })).data;
+    await reply(card('📝 收到', keptText(secSettings(me?.settings), kept ?? {}), { chips: ['行事曆'] }));
+    return true;
+  }
   // What this user saved before: the AI answers questions from it and from nothing else.
   const { data: kept } = await deps.db
     .from('line_oa_kit_sec_events')
@@ -250,16 +266,14 @@ export async function secretaryGateway(event: any, deps: Deps) {
   let take: any;
   if (testing) {
     await deps.db.from('line_oa_kit_sec_users').update({ tour_test: testing - 1 }).eq('line_user_id', userId);
-    take = { allowed: true, kind: 'free', left: testing - 1 };
+    take = { allowed: true, kind: 'free', left: testing - 1, used: TOUR.length - testing + 1 };
   } else take = (await deps.db.rpc('line_oa_kit_sec_take', { p_user: userId, p_commit: true })).data;
   const turn = cleanTurn(out);
-  // Earlier expenses of today (counted before this message's own rows are added).
-  const spent = records.filter((x) => x.kind === 'expense' && x.day === today).reduce((n, x) => n + (x.amount ?? 0), 0);
   const rows = rowsOf(turn, userId, today);
   if (rows.length) await deps.db.from('line_oa_kit_sec_events').insert(rows);
-  const result = resultText(turn, spent);
-  // Free messages are the tour: `left` after this one tells which of the five it was.
-  const step = take?.kind === 'free' && Number.isInteger(take.left) ? TOUR.length - take.left : 0;
+  const result = resultText(turn);
+  // The tour's messages: `used` after this one tells which of the five it was.
+  const step = !inTour || take?.kind !== 'free' ? 0 : Number.isInteger(take.used) ? take.used : TOUR.length - take.left;
   const next = tourNext(step, turn.kind);
   const main = card(result.title, result.body + (next.text ? `\n\n${next.text}` : ''), {
     chips: next.chip ? [next.chip] : step ? undefined : turn.kind === 'event' ? ['行事曆'] : SUGGESTIONS,

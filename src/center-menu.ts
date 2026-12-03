@@ -68,25 +68,26 @@ export function centerMenu(learningUrl: string) {
   };
 }
 
-/** New Aprico OA: the OA itself is the secretary. One menu, four cells, for every friend. */
+/** New Aprico OA: the OA itself is the secretary. One menu, four cells, for every friend:
+ *  我的會員中心, then the secretary's three fixed features. */
 export const MEMBER_PAGE = CENTER_LIFF + '/member.html';
 export function secretaryMenu() {
   const cells = [
-    ['我的秘書', 'secretary'],
-    ['會員中心', 'member'],
-    ['推薦好友', 'refer'],
-    ['問題回報', 'report'],
+    ['我的會員中心', 'tab=member'],
+    ['行事曆', 'tab=secretary&view=calendar'],
+    ['備註待辦', 'tab=secretary&view=notes'],
+    ['專注訓練', 'tab=secretary&view=focus'],
   ];
   // The picture is a banner (not tappable) over four cards; the cards are not equally wide.
-  const x = [0, 317, 600, 885, 1200];
+  const x = [0, 318, 600, 885, 1200];
   return {
-    size: { width: 1200, height: 631 },
+    size: { width: 1200, height: 636 },
     selected: true,
-    name: 'Aprico secretary four cells',
+    name: 'Aprico secretary fixed features',
     chatBarText: '打開 AI 秘書選單',
-    areas: cells.map(([label, tab], i) => ({
-      bounds: { x: x[i], y: 299, width: x[i + 1] - x[i], height: 332 },
-      action: { type: 'uri', label, uri: `${MEMBER_PAGE}?tab=${tab}` },
+    areas: cells.map(([label, query], i) => ({
+      bounds: { x: x[i], y: 306, width: x[i + 1] - x[i], height: 330 },
+      action: { type: 'uri', label, uri: `${MEMBER_PAGE}?${query}` },
     })),
   };
 }
