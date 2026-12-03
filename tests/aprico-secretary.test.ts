@@ -35,6 +35,8 @@ function fixture(take: any[], refer: any = { ok: false, error: 'unknown' }, ownO
         select: () => q,
         eq: () => q,
         gte: () => q,
+        lte: () => q,
+        in: () => q,
         order: () => q,
         is: () => q,
         maybeSingle: async () => ({ data: ownOa ? { project_id: 'p', settings: { here } } : null }),
@@ -171,7 +173,12 @@ test('行事曆 is free; a referral code credits the friend and tells them', asy
   const f = fixture([], { ok: true, referrer: 'U' + 'b'.repeat(32), refs: 1 });
   await secretaryGateway(msg('行事曆'), f.deps());
   assert.equal(f.calls.length, 0);
-  assert.match(JSON.stringify(f.sent[0]), /還沒有行程/);
+  // Like 行事曆 in their own OA: the next 7 days and a button to the 行事曆 page.
+  assert.match(JSON.stringify(f.sent[0]), /接下來 7 天沒有行程/);
+  assert.match(JSON.stringify(f.sent[0]), /打開行事曆.*tab=secretary&view=calendar/);
+  await secretaryGateway(msg('待辦'), f.deps());
+  assert.equal(f.calls.length, 0);
+  assert.match(JSON.stringify(f.sent[1]), /待辦備忘.*打開待辦備忘.*view=notes/);
   await secretaryGateway(msg('APR-7K2M'), f.deps());
   assert.deepEqual(f.calls[0], ['line_oa_kit_sec_refer', { p_user: U, p_code: '7K2M' }]);
   assert.equal(f.pushed[0][0], 'U' + 'b'.repeat(32));
@@ -364,7 +371,8 @@ test('「皮可」 lists the commands as buttons; the operator also gets theirs'
   assert.equal(f.calls.length, 0); // free
   const items = f.sent[0].quickReply.items.map((i: any) => i.action);
   assert.deepEqual(items.slice(0, 3).map((a: any) => a.text), ['行事曆', '整理', '我這週有什麼事？']);
-  assert.match(items[3].uri, /member\.html\?tab=secretary&view=notes$/);
+  assert.equal(items[3].text, '待辦');
+  assert.match(items[4].uri, /member\.html\?tab=secretary$/);
   assert.ok(!items.some((a: any) => a.text === '測試導覽'));
   assert.ok(items.every((a: any) => a.label.length <= 20));
   const o = fixture([]);
@@ -372,4 +380,14 @@ test('「皮可」 lists the commands as buttons; the operator also gets theirs'
   const mine = o.sent[0].quickReply.items.map((i: any) => i.action.text);
   assert.ok(['測試導覽', '結束測試', '通知更新', '加值碼'].every((w) => mine.includes(w)));
   assert.ok(o.sent[0].quickReply.items.length <= 13);
+});
+
+test('the 行事曆 and 待辦 cards: long lists end with how many more', async () => {
+  const { calendarCard, todoCard } = await import('../supabase/functions/_shared/aprico-secretary.ts');
+  const many = Array.from({ length: 15 }, (_, i) => ({ day: '2026-12-05', time: '', title: `事${i}` }));
+  const c = JSON.stringify(calendarCard(many));
+  assert.match(c, /事11/);
+  assert.doesNotMatch(c, /事12/);
+  assert.match(c, /還有 3 筆/);
+  assert.match(JSON.stringify(todoCard([{ kind: 'memo', title: '鞋子 24 號' }, { kind: 'todo', title: '繳費' }])), /📝鞋子 24 號\\n・繳費/);
 });

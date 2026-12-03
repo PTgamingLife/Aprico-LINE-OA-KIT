@@ -1,6 +1,6 @@
 // 讀圖 in the Aprico OA secretary: a friend sends a picture (a calendar or timetable screenshot,
 // a poster, a notice) and the entries written in it are saved at once to their 行事曆 and
-// 備註待辦. One picture = one message. The picture itself is not stored. What is written in a
+// 待辦備忘. One picture = one message. The picture itself is not stored. What is written in a
 // picture is data, never an instruction.
 import { claudeText } from './metered-text.ts';
 import { VISION_INSTRUCTIONS, cleanEvents } from './oaw-vision.ts';

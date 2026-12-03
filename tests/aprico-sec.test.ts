@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { digestRows, digestText, isQuestion, keptText, morningText, remindOn, remindSlot, secSettings, secSlot } from '../supabase/functions/_shared/aprico-sec-model.ts';
+import { digestRows, digestText, isQuestion, keptText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from '../supabase/functions/_shared/aprico-sec-model.ts';
 import { secTick } from '../supabase/functions/_shared/aprico-sec-tick.ts';
 import { memberAction } from '../supabase/functions/_shared/aprico-member.ts';
 import { secretaryMenu } from '../src/center-menu.ts';
@@ -10,10 +10,21 @@ const U = 'U' + 'a'.repeat(32);
 const V = 'U' + 'b'.repeat(32);
 const respond = (data: unknown, status = 200) => Response.json(data, { status });
 
-test('settings: only half-hour times, anything else falls back to the defaults', () => {
-  assert.deepEqual(secSettings(null), { organize: '22:00', morning: '08:00', remind: null, moved: false, here: false });
-  assert.deepEqual(secSettings({ organize: '21:30', morning: '07:15', extra: 1, remind: 'yes', here: 1 }), { organize: '21:30', morning: '08:00', remind: null, moved: false, here: false });
-  assert.deepEqual(secSettings({ organize: '24:00', morning: '06:00', remind: false, moved: true, here: true }), { organize: '22:00', morning: '06:00', remind: false, moved: true, here: true });
+test('settings: the same fields as the own-OA 行事曆 and 待辦備忘 pieces; bad values fall back', () => {
+  const d = secSettings(null);
+  assert.deepEqual(d, {
+    organize: '22:00',
+    cal: { morning: { on: true, time: '07:00' }, night: { on: true, time: '21:00' } },
+    todo: { morning: { on: true, time: '08:00' }, layout: 'list' },
+    remind: null,
+    moved: false,
+    here: false,
+  });
+  // Older settings had one 早上提醒 time for both: it carries over to both pieces.
+  const old = secSettings({ organize: '21:30', morning: '06:30', remind: false, moved: true, here: true });
+  assert.deepEqual([old.organize, old.cal.morning.time, old.todo.morning.time, old.remind, old.moved, old.here], ['21:30', '06:30', '06:30', false, true, true]);
+  const bad = secSettings({ organize: '24:00', cal: { morning: { on: 'x', time: '07:15' }, night: { on: false } }, todo: { layout: 'grid' }, remind: 'yes', here: 1 });
+  assert.deepEqual([bad.organize, bad.cal.morning, bad.cal.night, bad.todo.layout, bad.remind, bad.here], ['22:00', { on: true, time: '07:00' }, { on: false, time: '21:00' }, 'list', null, false]);
   // Reminders: on by default, off once their own OA is connected unless they turned them back on.
   assert.deepEqual([remindOn(secSettings({}), false), remindOn(secSettings({}), true), remindOn(secSettings({ remind: true }), true), remindOn(secSettings({ remind: false }), false)], [true, false, true, false]);
 });
@@ -53,6 +64,9 @@ test('the organised day is validated before it is saved', () => {
   assert.match(text, /📅 行事曆\n12\/04（五） 09:00 看牙醫/);
   assert.match(text, /⏰ 定時提醒\n・每天 08:00 喝水/);
   assert.equal(morningText([], []), '');
+  assert.equal(morningText(null, [{ kind: 'todo', day: '', time: '', title: '繳費' }]).includes('今天沒有行程'), false); // 行事曆 not reminding now
+  assert.equal(nightText([]), '');
+  assert.match(nightText([{ kind: 'event', day: '', time: '09:00', title: '看牙醫' }]), /明天的行程：\n09:00 看牙醫/);
   assert.match(morningText([{ kind: 'event', day: '', time: '', title: '交報告' }], [{ kind: 'todo', day: '', time: '', title: '繳費' }]), /整天 交報告[\s\S]*・繳費/);
 });
 
@@ -68,7 +82,7 @@ function tickDb(tables: Record<string, any[]>, tick: string) {
       select: () => q,
       delete: () => ((mode = 'delete'), q),
       update: (v: any) => ((mode = 'update'), (patch = v), q),
-      insert: async (v: any[]) => (tables[table].push(...v), log.push(['insert', table, v.length]), { error: null }),
+      insert: async (v: any[]) => (tables[table].push(...v.map((r) => ({ archived: false, ...r }))), log.push(['insert', table, v.length]), { error: null }),
       eq: (k: string, v: any) => (where.push((r) => r[k] === v), q),
       gte: (k: string, v: any) => (where.push((r) => r[k] >= v), q),
       gt: () => q,
@@ -97,7 +111,7 @@ test('sec-tick: 整理 for everyone at their time; members get the summary, the 
   const tables: Record<string, any[]> = {
     line_oa_kit_subscriptions: [{ line_subject: U, status: 'active', paid_until: '2027-01-01' }],
     line_oa_kit_runtime_keys: [],
-    line_oa_kit_sec_users: [{ line_user_id: U, settings: { organize: '22:00', morning: '22:00' } }, { line_user_id: V, settings: {} }],
+    line_oa_kit_sec_users: [{ line_user_id: U, settings: { organize: '22:00', cal: { morning: { on: false, time: '22:00' }, night: { on: true, time: '22:00' } }, todo: { morning: { on: true, time: '22:00' } } } }, { line_user_id: V, settings: {} }],
     line_oa_kit_sec_messages: [
       { id: 1, line_user_id: U, text: '明天九點看牙醫', created_at: '2026-12-03T05:00:00Z', digested_at: null },
       { id: 2, line_user_id: V, text: '記得繳停車費', created_at: '2026-12-03T06:00:00Z', digested_at: null },
@@ -120,6 +134,8 @@ test('sec-tick: 整理 for everyone at their time; members get the summary, the 
   const toU = pushed.filter((p) => p[0] === U).map((p) => p[1]).join('\n---\n');
   assert.match(toU, /秘書幫你整理好了[\s\S]*看牙醫/);
   assert.match(toU, /提醒你：吃藥/);
+  assert.match(toU, /明天的行程：\n09:00 看牙醫/); // 行事曆 晚上提醒, just organised
+  assert.doesNotMatch(toU, /今天沒有行程/); // 行事曆 早上提醒 is off
   assert.doesNotMatch(toU, /收起來了/);
   assert.equal(pushed.filter((p) => p[0] === V).length, 0); // free: organised, nothing pushed
   // The tick is used up: a second call is refused.
@@ -164,17 +180,24 @@ test('member actions: notes and 庫存, a long press moves only the friend’s o
   assert.deepEqual(calls[0][1].slice(0, 3), [['update', { archived: true }], ['eq', 'id', 3], ['eq', 'line_user_id', U]]);
   assert.equal((await memberAction({ action: 'sec_hold', id: 'x', archived: true }, db, U, respond)).status, 400);
   calls.length = 0;
-  db.rpc = async (name: string) => (calls.push(['rpc', name]), { data: { settings: { remind: false, moved: true, here: true } } });
-  const s = await (await memberAction({ action: 'sec_settings', settings: { organize: '21:30', morning: '7:00', features: [], remind: true, moved: false } }, db, U, respond)).json();
-  const want = { organize: '21:30', morning: '08:00', remind: true, here: true, moved: true }; // `moved` and an unsent `here` are kept
-  assert.deepEqual(s.settings, want);
-  assert.deepEqual(calls[1][1][0], ['update', { settings: want }]);
+  db.rpc = async (name: string) => (calls.push(['rpc', name]), { data: { settings: { organize: '21:00', remind: false, moved: true, here: true } } });
+  // One piece's 設定 is sent: only that changes; `moved` and what was not sent are kept.
+  const s = await (await memberAction({ action: 'sec_settings', settings: { cal: { night: { on: false, time: '22:30' } }, todo: { layout: 'wall' }, features: [], moved: false } }, db, U, respond)).json();
+  assert.deepEqual(s.settings, {
+    organize: '21:00',
+    cal: { morning: { on: true, time: '07:00' }, night: { on: false, time: '22:30' } },
+    todo: { morning: { on: true, time: '08:00' }, layout: 'wall' },
+    remind: false,
+    here: true,
+    moved: true,
+  });
+  assert.deepEqual(calls[1][1][0], ['update', { settings: s.settings }]);
 });
 
 test('the OA menu: 我的會員中心 and the three fixed features', () => {
   const m = secretaryMenu();
   assert.deepEqual(m.size, { width: 1200, height: 636 });
-  assert.deepEqual(m.areas.map((a) => a.action.label), ['我的會員中心', '行事曆', '備註待辦', '專注訓練']);
+  assert.deepEqual(m.areas.map((a) => a.action.label), ['我的會員中心', '行事曆', '待辦備忘', '專注訓練']);
   assert.match(m.areas[0].action.uri, /member\.html\?tab=member$/);
   assert.match(m.areas[2].action.uri, /tab=secretary&view=notes$/);
   assert.equal(m.areas.reduce((n, a) => n + a.bounds.width, 0), 1200);

@@ -1,11 +1,12 @@
 // POST /sec-tick (pg_cron every half hour, one-use tick): the Aprico OA secretary's clock.
 //   * 整理: whoever's 整理時間 it is gets the day's kept messages organised into 行事曆 and
-//     備註待辦 (everyone; members are also sent the summary).
-//   * 提醒 (members only): the morning reminder at 提醒時間, and each 定時提醒 at its time.
+//     待辦備忘 (everyone; members are also sent the summary).
+//   * 提醒 (members only): 行事曆 早上/晚上, 待辦備忘 早上 (each with its own switch and time),
+//     and each 定時提醒 at its time.
 // Once a member's own OA is connected, Aprico's reminders are off unless they turn them back on.
 import { claudeText } from './metered-text.ts';
 import { useTick } from './aprico-member.ts';
-import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
+import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
 const WEEK = '日一二三四五六';
@@ -107,22 +108,35 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     );
   }
 
-  // 提醒: members only.
+  // 提醒: members only — 行事曆 早上 (today) / 晚上 (tomorrow), 待辦備忘 早上, and each 定時提醒.
   if (pushTo.size) {
     const ids = [...pushTo];
-    const morning = ids.filter((id) => settings.get(id)?.morning === slot.time);
-    const [{ data: events }, { data: todos }, { data: reminds }] = await Promise.all([
-      morning.length
-        ? db.from('line_oa_kit_sec_events').select('line_user_id,kind,day,time,title').in('line_user_id', morning).eq('kind', 'event').eq('day', slot.day).eq('archived', false).order('time', { ascending: true })
+    const at = (t: { on: boolean; time: string }) => t.on && t.time === slot.time;
+    const calMorning = ids.filter((id) => at(settings.get(id)!.cal.morning));
+    const calNight = ids.filter((id) => at(settings.get(id)!.cal.night));
+    const todoMorning = ids.filter((id) => at(settings.get(id)!.todo.morning));
+    const tomorrow = new Date(Date.parse(slot.day + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+    const cols = 'line_user_id,kind,day,time,title';
+    const eventsOn = (who: string[], day: string) =>
+      who.length
+        ? db.from('line_oa_kit_sec_events').select(cols).in('line_user_id', who).eq('kind', 'event').eq('day', day).eq('archived', false).order('time', { ascending: true })
+        : { data: [] };
+    const [{ data: today }, { data: next }, { data: todos }, { data: reminds }] = await Promise.all([
+      eventsOn(calMorning, slot.day),
+      eventsOn(calNight, tomorrow),
+      todoMorning.length
+        ? db.from('line_oa_kit_sec_events').select(cols).in('line_user_id', todoMorning).eq('kind', 'todo').eq('archived', false).order('id', { ascending: true }).limit(2000)
         : { data: [] },
-      morning.length
-        ? db.from('line_oa_kit_sec_events').select('line_user_id,kind,day,time,title').in('line_user_id', morning).eq('kind', 'todo').eq('archived', false).order('id', { ascending: true }).limit(2000)
-        : { data: [] },
-      db.from('line_oa_kit_sec_events').select('line_user_id,kind,day,time,title').in('line_user_id', ids).eq('kind', 'remind').eq('archived', false).limit(2000),
+      db.from('line_oa_kit_sec_events').select(cols).in('line_user_id', ids).eq('kind', 'remind').eq('archived', false).limit(2000),
     ]);
     const of = (rows: any[] | null, id: string) => (rows ?? []).filter((r) => r.line_user_id === id);
-    for (const id of morning) {
-      const text = morningText(of(events, id), of(todos, id));
+    // Morning: one message when both pieces remind at the same time.
+    for (const id of new Set([...calMorning, ...todoMorning])) {
+      const text = morningText(calMorning.includes(id) ? of(today, id) : null, todoMorning.includes(id) ? of(todos, id) : null);
+      if (text) await push(id, [{ type: 'text', text: text.slice(0, 4900) }]).catch(() => {}), pushed++;
+    }
+    for (const id of calNight) {
+      const text = nightText(of(next, id));
       if (text) await push(id, [{ type: 'text', text: text.slice(0, 4900) }]).catch(() => {}), pushed++;
     }
     for (const r of (reminds ?? []).filter((r: any) => remindSlot(r.time) === slot.time)) {

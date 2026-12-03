@@ -21,7 +21,7 @@ const sha256 = async (text: string) =>
     (b) => b.toString(16).padStart(2, '0'),
   ).join('');
 
-/** 備註待辦: to-dos, memos and 定時提醒; `stash` = the 庫存 (archived) ones. */
+/** 待辦備忘: to-dos, memos and 定時提醒; `stash` = the 庫存 (archived) ones. */
 async function notes(db: any, subject: string, stash: boolean, respond: Respond) {
   const { data, error } = await db
     .from('line_oa_kit_sec_events')
@@ -50,12 +50,23 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
     return notes(db, subject, !b.archived, respond);
   }
   if (b.action === 'sec_settings') {
-    // Only the two times, whether Aprico sends reminders and whether to use it with their own OA can change; the three features are fixed.
+    // A piece's 設定 (整理時間, 行事曆 / 待辦備忘 reminders and 版型), whether Aprico sends
+    // reminders and whether to use it with their own OA. Only what is sent changes; the three
+    // features themselves are fixed.
     const { data: user } = await db.rpc('line_oa_kit_sec_user', { p_user: subject });
     const old = secSettings(user?.settings);
-    const set = secSettings(b.settings);
-    const keep = (k: 'remind' | 'here') => (typeof b.settings?.[k] === 'boolean' ? b.settings[k] : old[k]);
-    const settings = { ...set, remind: keep('remind'), here: keep('here'), moved: old.moved };
+    const b2 = b.settings && typeof b.settings === 'object' ? b.settings : {};
+    const pick = (k: 'remind' | 'here') => (typeof b2[k] === 'boolean' ? b2[k] : old[k]);
+    const settings = {
+      ...secSettings({
+        organize: b2.organize ?? old.organize,
+        cal: { morning: { ...old.cal.morning, ...b2.cal?.morning }, night: { ...old.cal.night, ...b2.cal?.night } },
+        todo: { morning: { ...old.todo.morning, ...b2.todo?.morning }, layout: b2.todo?.layout ?? old.todo.layout },
+      }),
+      remind: pick('remind'),
+      here: pick('here'),
+      moved: old.moved,
+    };
     const { error } = await db.from('line_oa_kit_sec_users').update({ settings }).eq('line_user_id', subject);
     if (error) return respond({ error: '暫時無法儲存，請稍後再試' }, 503);
     return respond({ settings });
