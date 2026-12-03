@@ -120,7 +120,7 @@ test('a valid code is claimed once for a key and the owner is notified', async (
   // A friend of the Aprico secretary: its reminders go off once, and they are told how to turn them back on.
   assert.match(cards[0].altText, /Aprico 的提醒已關閉/);
   const mute = db.log.find((c) => c.table === 'line_oa_kit_sec_users' && c.update);
-  assert.deepEqual(mute.update.settings, { organize: '22:00', morning: '08:00', remind: false, moved: true });
+  assert.deepEqual(mute.update.settings, { organize: '22:00', morning: '08:00', remind: false, moved: true, here: false });
 });
 
 test('connecting again does not turn the reminders off a second time', async () => {

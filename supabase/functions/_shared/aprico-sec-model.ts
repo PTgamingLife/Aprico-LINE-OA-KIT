@@ -10,15 +10,16 @@ export const SEC_DEFAULTS = { organize: '22:00', morning: '08:00' };
 /**
  * Each friend's settings. `remind`: the friend's own choice about Aprico's pushes (null = not
  * chosen: on, unless their own OA is connected). `moved`: they were told once that their own
- * OA is connected and Aprico's reminders were turned off.
+ * OA is connected and Aprico's reminders were turned off. `here`: their own OA is connected but
+ * they still want to use the Aprico secretary (no more 「你的秘書在你自己的官方帳號」 card).
  */
-export type SecSettings = { organize: string; morning: string; remind: boolean | null; moved: boolean };
+export type SecSettings = { organize: string; morning: string; remind: boolean | null; moved: boolean; here: boolean };
 const HALF = /^([01]\d|2[0-3]):(00|30)$/;
 
 /** Stored settings, cleaned: two half-hour times; anything else falls back to the default. */
 export function secSettings(raw: any): SecSettings {
   const pick = (k: 'organize' | 'morning') => (typeof raw?.[k] === 'string' && HALF.test(raw[k]) ? raw[k] : SEC_DEFAULTS[k]);
-  return { organize: pick('organize'), morning: pick('morning'), remind: typeof raw?.remind === 'boolean' ? raw.remind : null, moved: raw?.moved === true };
+  return { organize: pick('organize'), morning: pick('morning'), remind: typeof raw?.remind === 'boolean' ? raw.remind : null, moved: raw?.moved === true, here: raw?.here === true };
 }
 /** Does Aprico push reminders to this friend? Once their own OA is connected, only if they turned it back on. */
 export const remindOn = (s: SecSettings, ownOa: boolean) => (s.remind === null ? !ownOa : s.remind);
