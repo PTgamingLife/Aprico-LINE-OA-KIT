@@ -11,9 +11,9 @@ const V = 'U' + 'b'.repeat(32);
 const respond = (data: unknown, status = 200) => Response.json(data, { status });
 
 test('settings: only half-hour times, anything else falls back to the defaults', () => {
-  assert.deepEqual(secSettings(null), { organize: '22:00', morning: '08:00', remind: null, moved: false });
-  assert.deepEqual(secSettings({ organize: '21:30', morning: '07:15', extra: 1, remind: 'yes' }), { organize: '21:30', morning: '08:00', remind: null, moved: false });
-  assert.deepEqual(secSettings({ organize: '24:00', morning: '06:00', remind: false, moved: true }), { organize: '22:00', morning: '06:00', remind: false, moved: true });
+  assert.deepEqual(secSettings(null), { organize: '22:00', morning: '08:00', remind: null, moved: false, here: false });
+  assert.deepEqual(secSettings({ organize: '21:30', morning: '07:15', extra: 1, remind: 'yes', here: 1 }), { organize: '21:30', morning: '08:00', remind: null, moved: false, here: false });
+  assert.deepEqual(secSettings({ organize: '24:00', morning: '06:00', remind: false, moved: true, here: true }), { organize: '22:00', morning: '06:00', remind: false, moved: true, here: true });
   // Reminders: on by default, off once their own OA is connected unless they turned them back on.
   assert.deepEqual([remindOn(secSettings({}), false), remindOn(secSettings({}), true), remindOn(secSettings({ remind: true }), true), remindOn(secSettings({ remind: false }), false)], [true, false, true, false]);
 });
@@ -164,9 +164,9 @@ test('member actions: notes and 庫存, a long press moves only the friend’s o
   assert.deepEqual(calls[0][1].slice(0, 3), [['update', { archived: true }], ['eq', 'id', 3], ['eq', 'line_user_id', U]]);
   assert.equal((await memberAction({ action: 'sec_hold', id: 'x', archived: true }, db, U, respond)).status, 400);
   calls.length = 0;
-  db.rpc = async (name: string) => (calls.push(['rpc', name]), { data: { settings: { remind: false, moved: true } } });
+  db.rpc = async (name: string) => (calls.push(['rpc', name]), { data: { settings: { remind: false, moved: true, here: true } } });
   const s = await (await memberAction({ action: 'sec_settings', settings: { organize: '21:30', morning: '7:00', features: [], remind: true, moved: false } }, db, U, respond)).json();
-  const want = { organize: '21:30', morning: '08:00', remind: true, moved: true }; // `moved` is kept from before
+  const want = { organize: '21:30', morning: '08:00', remind: true, here: true, moved: true }; // `moved` and an unsent `here` are kept
   assert.deepEqual(s.settings, want);
   assert.deepEqual(calls[1][1][0], ['update', { settings: want }]);
 });

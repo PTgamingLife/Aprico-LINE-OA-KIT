@@ -50,11 +50,12 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
     return notes(db, subject, !b.archived, respond);
   }
   if (b.action === 'sec_settings') {
-    // Only the two times and whether Aprico sends reminders can change; the three features are fixed.
+    // Only the two times, whether Aprico sends reminders and whether to use it with their own OA can change; the three features are fixed.
     const { data: user } = await db.rpc('line_oa_kit_sec_user', { p_user: subject });
     const old = secSettings(user?.settings);
     const set = secSettings(b.settings);
-    const settings = { ...set, remind: typeof b.settings?.remind === 'boolean' ? b.settings.remind : old.remind, moved: old.moved };
+    const keep = (k: 'remind' | 'here') => (typeof b.settings?.[k] === 'boolean' ? b.settings[k] : old[k]);
+    const settings = { ...set, remind: keep('remind'), here: keep('here'), moved: old.moved };
     const { error } = await db.from('line_oa_kit_sec_users').update({ settings }).eq('line_user_id', subject);
     if (error) return respond({ error: '暫時無法儲存，請稍後再試' }, 503);
     return respond({ settings });

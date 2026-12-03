@@ -5,7 +5,8 @@ const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const pad2 = (n) => String(n).padStart(2, '0');
 const today = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 const tw = (iso) => new Date(Date.parse(iso) + 8 * 3600 * 1000).toISOString();
-const svg = (w, d) => `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='${w}' height='12' viewBox='0 0 ${w} 12'%3E%3Cpath d='${d}'/%3E%3C/svg%3E")`;
+// The piece's bottom edge, drawn in its own color (a background, not a mask: iOS LINE sometimes painted masked pieces only half).
+const svg = (w, d, color) => `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='${w}' height='12' viewBox='0 0 ${w} 12'%3E%3Cpath fill='${color.replace('#', '%23')}' d='${d}'/%3E%3C/svg%3E")`;
 export const SEC_VIEWS = ['board', 'calendar', 'notes', 'focus'];
 const PIECES = [
   { view: 'calendar', name: '行事曆', color: '#7c8cf0', edge: [40, 'M0 0H40V5Q30 12 20 5T0 5Z'] },
@@ -45,20 +46,21 @@ export function secretaryTab(ctx, start) {
     const me = ctx.me();
     const pieces = PIECES.map((p) =>
       h('div', { class: 'b-slot' },
-        h('button', { class: 'b-piece', type: 'button', style: `background:${p.color};--edge:${svg(...p.edge)};--tile:${p.edge[0]}px`, onclick: go(p.view) },
+        h('button', { class: 'b-piece', type: 'button', style: `background-color:${p.color};--edge:${svg(...p.edge, p.color)};--tile:${p.edge[0]}px`, onclick: go(p.view) },
           h('b', {}, p.name), h('small', {}, summary(p.view, me)), h('span', { class: 'b-dots', 'aria-hidden': 'true' }, '›'))),
     );
     const pick = (id, value) => h('select', { id }, TIMES.map((t) => h('option', t === value ? { value: t, selected: '' } : { value: t }, t)));
     const organize = pick('sec-organize', me.settings.organize);
     const morning = pick('sec-morning', me.settings.morning);
     const remind = h('input', { id: 'sec-remind', type: 'checkbox', class: 'sec-switch', ...(me.remind ? { checked: '' } : {}) });
+    const here = h('input', { id: 'sec-here', type: 'checkbox', class: 'sec-switch', ...(me.settings.here ? { checked: '' } : {}) });
     const note = h('p', { class: 'muted', role: 'status' });
     const save = h('button', { class: 'btn3d', type: 'button' }, '儲存');
     save.addEventListener('click', async () => {
       save.disabled = true;
       note.className = 'muted';
       try {
-        const r = await api('sec_settings', { settings: { organize: organize.value, morning: morning.value, remind: remind.checked } });
+        const r = await api('sec_settings', { settings: { organize: organize.value, morning: morning.value, remind: remind.checked, ...(me.connected ? { here: here.checked } : {}) } });
         me.settings = r.settings;
         me.remind = remind.checked;
         note.textContent = '✅ 已儲存。';
@@ -89,6 +91,9 @@ export function secretaryTab(ctx, start) {
           me.connected
             ? '你的秘書已經搬到你自己的官方帳號，Aprico 的提醒預設關閉。打開後，兩邊都可能傳提醒。'
             : me.paid ? '會員：提醒會準時傳到聊天室。' : '提醒推播只有會員才會收到；整理每個人都有。'),
+        me.connected && h('label', { class: 'sec-toggle', for: 'sec-here' }, here, h('span', {}, '在 Aprico 使用秘書')),
+        me.connected &&
+          h('p', { class: 'muted' }, '打開後，在 Aprico 這裡傳訊息、傳圖、說「整理」都會直接由秘書處理，不再提醒你去自己的官方帳號。會用到 Aprico 的每日則數，資料和你自己官方帳號的分開存。'),
         save,
         note,
       ),

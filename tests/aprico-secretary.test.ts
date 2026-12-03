@@ -18,7 +18,7 @@ const ai = (payload: unknown) => async () =>
       content: [{ type: 'text', text: JSON.stringify(payload) }],
     }),
   );
-function fixture(take: any[], refer: any = { ok: false, error: 'unknown' }, ownOa = false) {
+function fixture(take: any[], refer: any = { ok: false, error: 'unknown' }, ownOa = false, here = false) {
   const sent: any[] = [],
     pushed: any[] = [],
     saved: any[] = [],
@@ -37,7 +37,7 @@ function fixture(take: any[], refer: any = { ok: false, error: 'unknown' }, ownO
         gte: () => q,
         order: () => q,
         is: () => q,
-        maybeSingle: async () => ({ data: ownOa ? { project_id: 'p' } : null }),
+        maybeSingle: async () => ({ data: ownOa ? { project_id: 'p', settings: { here } } : null }),
         limit: (n: number) => (n === 1 ? q : Promise.resolve({ data: saved })),
         insert: async (rows: any[]) => (saved.push(...rows), { error: null }),
       };
@@ -192,6 +192,13 @@ test('a member whose own OA is connected is sent there instead of using the shar
   assert.equal(called, false);
   assert.equal(f.calls.length, 0);
   assert.match(JSON.stringify(f.sent[0]), /你自己的官方帳號/);
+});
+
+test('with 「在 Aprico 使用秘書」 on, a member with their own OA uses the shared secretary here', async () => {
+  const f = fixture([{ allowed: true, kind: 'member', left: 19, used: 20 }], undefined, true, true);
+  await secretaryGateway(msg('明天開會'), f.deps());
+  assert.doesNotMatch(JSON.stringify(f.sent), /你的秘書在你自己的官方帳號/);
+  assert.ok(f.calls.some((c) => c[0] === 'line_oa_kit_sec_take'));
 });
 
 test('the operator tries everything as a new friend with 「測試導覽」: 15 simulated messages, own OA not in the way', async () => {

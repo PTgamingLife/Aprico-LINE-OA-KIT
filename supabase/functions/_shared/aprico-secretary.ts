@@ -249,11 +249,15 @@ export async function secretaryGateway(event: any, deps: Deps) {
     .is('revoked_at', null)
     .limit(1)
     .maybeSingle();
-  if (own) {
+  // ...unless they switched on 「在 Aprico 使用秘書」 in 我的秘書.
+  const { data: mine } = own
+    ? await deps.db.from('line_oa_kit_sec_users').select('settings').eq('line_user_id', userId).limit(1).maybeSingle()
+    : { data: null };
+  if (own && !secSettings(mine?.settings).here) {
     await reply(
       card(
         '你的秘書在你自己的官方帳號',
-        '請到你自己的官方帳號傳訊息，行程和設定都在那裡。這裡可以查看會員狀態、推薦好友和回報問題。',
+        '請到你自己的官方帳號傳訊息，行程和設定都在那裡。想在這裡繼續用秘書，到「我的秘書」打開「在 Aprico 使用秘書」。',
         { button: { label: '打開會員中心', uri: MEMBER_URL } },
       ),
     );
