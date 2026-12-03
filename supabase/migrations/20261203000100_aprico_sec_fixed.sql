@@ -1,10 +1,10 @@
--- The Aprico OA secretary gets three fixed features (行事曆, 備註待辦, 專注訓練), like an orb of
+-- The Aprico OA secretary gets three fixed features (行事曆, 待辦備忘, 專注訓練), like an orb of
 -- the secretary edition that cannot be changed: only its times can.
 --   * The five-message tour is not counted; after it a free friend has 10 more messages.
 --   * After the tour, messages are kept and organised once a day at the friend's 整理時間
 --     (the tour itself still answers each message at once, as before).
 --   * Members (paid) get the reminders pushed: today's and tomorrow's events, the to-do list.
---   * 備註待辦 keeps to-dos and memos; a long press moves one to 庫存 (archived) and back.
+--   * 待辦備忘 keeps to-dos and memos; a long press moves one to 庫存 (archived) and back.
 
 -- 備忘 rows, 庫存, and a note per row.
 alter table public.line_oa_kit_sec_events drop constraint if exists line_oa_kit_sec_events_kind_check;

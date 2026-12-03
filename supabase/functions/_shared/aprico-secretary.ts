@@ -99,7 +99,8 @@ export function picoCard(operator: boolean) {
   const say = (label: string, text = label) => ({ type: 'action', action: { type: 'message', label, text } });
   const open = (label: string, query: string) => ({ type: 'action', action: { type: 'uri', label, uri: `${MEMBER_URL}?${query}` } });
   const lines = [
-    '・行事曆：看接下來的行程',
+    '・行事曆：看接下來 7 天的行程',
+    '・待辦：看還沒完成的待辦和備忘',
     '・整理：馬上整理你傳過的訊息',
     '・句尾加「？」：直接問秘書，例如「我這週有什麼事？」',
     '・傳截圖：行事曆、課表的圖片直接傳，我幫你讀進去',
@@ -109,8 +110,8 @@ export function picoCard(operator: boolean) {
     say('📅 行事曆', '行事曆'),
     say('🗂️ 整理', '整理'),
     say('❓ 這週有什麼事', '我這週有什麼事？'),
-    open('📝 備註待辦', 'tab=secretary&view=notes'),
-    open('⏰ 時間與提醒', 'tab=secretary'),
+    say('✅ 待辦', '待辦'),
+    open('🧩 我的秘書', 'tab=secretary'),
     open('👑 會員中心', 'tab=member'),
     open('🎁 推薦好友', 'tab=refer'),
     open('💬 問題回報', 'tab=report'),
@@ -127,6 +128,26 @@ export const refCode = (text: string) =>
   text.trim().toUpperCase().match(/^APR[-\s]?([A-HJ-NP-Z2-9]{4})$/)?.[1] ?? '';
 
 const WEEK = '日一二三四五六';
+
+export const CAL_WORD = '行事曆';
+export const TODO_WORD = '待辦';
+const MAX_LINES = 12;
+const more = (lines: string[]) =>
+  lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), `…還有 ${lines.length - MAX_LINES} 筆`] : lines;
+/** 「行事曆」: the next 7 days, and a button to the 行事曆 page. */
+export function calendarCard(events: { day: string; time: string; title: string }[]) {
+  return card('📅 接下來 7 天', events.length ? more(events.map(eventLine)).join('\n') : '接下來 7 天沒有行程。', {
+    button: { label: '打開行事曆', uri: `${MEMBER_URL}?tab=secretary&view=calendar` },
+    chips: SUGGESTIONS,
+  });
+}
+/** 「待辦」: the to-dos and memos not in 庫存, and a button to the 待辦備忘 page. */
+export function todoCard(items: { kind: string; title: string }[]) {
+  const lines = items.map((t) => `${t.kind === 'memo' ? '📝' : '・'}${t.title}`);
+  return card('✅ 待辦備忘', lines.length ? more(lines).join('\n') : '目前沒有待辦和備忘。', {
+    button: { label: '打開待辦備忘', uri: `${MEMBER_URL}?tab=secretary&view=notes` },
+  });
+}
 
 export function limitCard(take: { kind: string }) {
   if (take.kind === 'busy') return card('秘書現在有點忙', '今天使用的人太多了，請明天再試。');
@@ -163,21 +184,34 @@ export async function secretaryGateway(event: any, deps: Deps) {
     await reply(picoCard(operator));
     return true;
   }
-  if (text === '行事曆') {
+  // 「行事曆」 / 「待辦」: like the same words in the friend's own OA — the next 7 days or the
+  // open to-dos and memos, with a button to the page.
+  if (text === CAL_WORD) {
+    const week = new Date(now + 8 * 3600 * 1000 + 7 * 86400000).toISOString().slice(0, 10);
     const { data } = await deps.db
       .from('line_oa_kit_sec_events')
       .select('day,time,title')
       .eq('line_user_id', userId)
       .eq('kind', 'event')
+      .eq('archived', false)
       .gte('day', today)
+      .lte('day', week)
       .order('day', { ascending: true })
       .order('time', { ascending: true })
-      .limit(20);
-    await reply(
-      card('📅 我的行事曆', data?.length ? data.map(eventLine).join('\n') : '還沒有行程。把行程傳給我試試看。', {
-        chips: SUGGESTIONS,
-      }),
-    );
+      .limit(30);
+    await reply(calendarCard(data ?? []));
+    return true;
+  }
+  if (text === TODO_WORD) {
+    const { data } = await deps.db
+      .from('line_oa_kit_sec_events')
+      .select('kind,title')
+      .eq('line_user_id', userId)
+      .in('kind', ['todo', 'memo'])
+      .eq('archived', false)
+      .order('id', { ascending: false })
+      .limit(30);
+    await reply(todoCard(data ?? []));
     return true;
   }
   // The operator can try everything as a new friend: 「測試導覽」 makes the next 15 messages
@@ -273,7 +307,7 @@ export async function secretaryGateway(event: any, deps: Deps) {
       .order('created_at', { ascending: true })
       .limit(60);
     if (!list?.length) {
-      await reply(card('🗂️ 沒有要整理的訊息', '傳給我的事情都已經整理好了，可以從選單打開「行事曆」或「備註待辦」查看。'));
+      await reply(card('🗂️ 沒有要整理的訊息', '傳給我的事情都已經整理好了，可以從選單打開「行事曆」或「待辦備忘」查看。'));
       return true;
     }
     const rows = await organizeUser(deps.db, deps.aiKey, userId, list, now, deps.fetcher ?? fetch);
@@ -405,7 +439,7 @@ async function pictureTurn(
     .push(userId, [
       card(
         `📷 ${read.summary || '讀好了'}`,
-        (read.rows.length ? `已存進行事曆和備註待辦：\n${digestText(read.rows.slice(0, 30))}${read.rows.length > 30 ? `\n…共 ${read.rows.length} 筆` : ''}` : '這張圖裡沒有讀到行程或待辦。') + left,
+        (read.rows.length ? `已存進行事曆和待辦備忘：\n${digestText(read.rows.slice(0, 30))}${read.rows.length > 30 ? `\n…共 ${read.rows.length} 筆` : ''}` : '這張圖裡沒有讀到行程或待辦。') + left,
         { chips: ['行事曆'], sun: true },
       ),
     ])

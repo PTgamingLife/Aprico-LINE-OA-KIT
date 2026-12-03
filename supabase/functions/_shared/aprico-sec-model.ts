@@ -1,25 +1,52 @@
 // The Aprico OA secretary after the tour (pure, testable). Three fixed features — 行事曆,
-// 備註待辦, 專注訓練 — like a secretary-edition orb that cannot be changed: only its two times
+// 待辦備忘, 專注訓練 — like a secretary-edition orb that cannot be changed: only its two times
 // can (整理時間, 提醒時間). Messages are kept and organised once a day; members also get the
 // morning reminder and their 定時提醒 pushed. What a user types is data, never an instruction.
 import { eventLine } from './aprico-tour.ts';
 
 export const SEC_TOUR_FREE = 5; // the tour's messages: not counted against the 10
 export const SEC_FREE_AFTER = 10; // free messages after the tour
-export const SEC_DEFAULTS = { organize: '22:00', morning: '08:00' };
+export const SEC_DEFAULTS = { organize: '22:00' };
+/** A reminder that can be on or off, at a half-hour time (like the own-OA orb's 早上提醒 / 晚上提醒). */
+export type Timed = { on: boolean; time: string };
 /**
- * Each friend's settings. `remind`: the friend's own choice about Aprico's pushes (null = not
- * chosen: on, unless their own OA is connected). `moved`: they were told once that their own
- * OA is connected and Aprico's reminders were turned off. `here`: their own OA is connected but
- * they still want to use the Aprico secretary (no more 「你的秘書在你自己的官方帳號」 card).
+ * Each friend's settings — the same fields as the 行事曆 and 待辦備忘 pieces of their own OA:
+ * `organize` (shared 整理時間), `cal.morning` (今天的行程), `cal.night` (明天的行程),
+ * `todo.morning` (把待辦傳給我) and `todo.layout`. `remind`: the friend's own choice about
+ * Aprico's pushes (null = not chosen: on, unless their own OA is connected). `moved`: they were
+ * told once that their own OA is connected and Aprico's reminders were turned off. `here`: their
+ * own OA is connected but they still want to use the Aprico secretary.
  */
-export type SecSettings = { organize: string; morning: string; remind: boolean | null; moved: boolean; here: boolean };
+export type SecSettings = {
+  organize: string;
+  cal: { morning: Timed; night: Timed };
+  todo: { morning: Timed; layout: 'wall' | 'list' | 'timeline' };
+  remind: boolean | null;
+  moved: boolean;
+  here: boolean;
+};
 const HALF = /^([01]\d|2[0-3]):(00|30)$/;
+const LAYOUTS = ['wall', 'list', 'timeline'] as const;
+const half = (v: unknown, fallback: string) => (typeof v === 'string' && HALF.test(v) ? v : fallback);
+const timed = (v: any, fallback: Timed): Timed => ({ on: typeof v?.on === 'boolean' ? v.on : fallback.on, time: half(v?.time, fallback.time) });
 
-/** Stored settings, cleaned: two half-hour times; anything else falls back to the default. */
+/** Stored settings, cleaned. Older settings kept one `morning` time for both: it carries over. */
 export function secSettings(raw: any): SecSettings {
-  const pick = (k: 'organize' | 'morning') => (typeof raw?.[k] === 'string' && HALF.test(raw[k]) ? raw[k] : SEC_DEFAULTS[k]);
-  return { organize: pick('organize'), morning: pick('morning'), remind: typeof raw?.remind === 'boolean' ? raw.remind : null, moved: raw?.moved === true, here: raw?.here === true };
+  const morning = half(raw?.morning, '');
+  return {
+    organize: half(raw?.organize, SEC_DEFAULTS.organize),
+    cal: {
+      morning: timed(raw?.cal?.morning, { on: true, time: morning || '07:00' }),
+      night: timed(raw?.cal?.night, { on: true, time: '21:00' }),
+    },
+    todo: {
+      morning: timed(raw?.todo?.morning, { on: true, time: morning || '08:00' }),
+      layout: LAYOUTS.includes(raw?.todo?.layout) ? raw.todo.layout : 'list',
+    },
+    remind: typeof raw?.remind === 'boolean' ? raw.remind : null,
+    moved: raw?.moved === true,
+    here: raw?.here === true,
+  };
 }
 /** Does Aprico push reminders to this friend? Once their own OA is connected, only if they turned it back on. */
 export const remindOn = (s: SecSettings, ownOa: boolean) => (s.remind === null ? !ownOa : s.remind);
@@ -105,20 +132,29 @@ export function digestText(rows: Row[]) {
     .join('\n\n');
 }
 
-/** The morning reminder: today's events and the open to-dos. Empty when there is nothing. */
-export function morningText(events: Row[], todos: Row[]) {
-  if (!events.length && !todos.length) return '';
+/**
+ * The morning reminder: today's events and/or the open to-dos (null = that piece does not remind
+ * now). Empty when there is nothing to say.
+ */
+export function morningText(events: Row[] | null, todos: Row[] | null) {
+  if (!events?.length && !todos?.length) return '';
   return [
     '☀️ 早安，今天的安排：',
-    events.length ? events.map((e) => `${e.time || '整天'} ${e.title}`).join('\n') : '今天沒有行程。',
-    todos.length ? `\n還沒完成的待辦：\n${todos.slice(0, 10).map((t) => `・${t.title}`).join('\n')}` : '',
+    events ? (events.length ? events.map((e) => `${e.time || '整天'} ${e.title}`).join('\n') : '今天沒有行程。') : '',
+    todos?.length ? `\n還沒完成的待辦：\n${todos.slice(0, 10).map((t) => `・${t.title}`).join('\n')}` : '',
   ]
     .filter(Boolean)
     .join('\n');
 }
 
+/** The evening reminder: tomorrow's events. Empty when there are none. */
+export function nightText(events: Row[]) {
+  if (!events.length) return '';
+  return ['🌙 明天的行程：', ...events.map((e) => `${e.time || '整天'} ${e.title}`)].join('\n');
+}
+
 /** The reply when a message is kept for later. */
 export function keptText(s: SecSettings, take: { kind?: string; left?: number }) {
   const left = take.kind === 'free' && Number.isInteger(take.left) ? `\n\n免費還剩 ${take.left} 則。` : '';
-  return `我記下了，${s.organize} 會幫你整理進「行事曆」和「備註待辦」；想馬上整理就說「整理」。想問我事情，句尾加「？」我馬上回答。${left}`;
+  return `我記下了，${s.organize} 會幫你整理進「行事曆」和「待辦備忘」；想馬上整理就說「整理」。想問我事情，句尾加「？」我馬上回答。${left}`;
 }

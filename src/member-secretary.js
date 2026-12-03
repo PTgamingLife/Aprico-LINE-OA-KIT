@@ -1,6 +1,7 @@
 // 我的秘書 tab of member.html: the Aprico OA secretary as a fixed secretary-edition board —
-// three puzzle pieces (行事曆, 備註待辦, 專注訓練) that cannot be added or removed. Only the two
-// times can change. Tapping a piece opens its page; the OA menu opens them directly (?view=).
+// three puzzle pieces (行事曆, 待辦備忘, 專注訓練) that cannot be added or removed. Each piece's
+// 設定 has the same fields as the same piece in the friend's own OA. Tapping a piece offers
+// 打開 (its page) or 設定; the OA menu opens the pages directly (?view=).
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const pad2 = (n) => String(n).padStart(2, '0');
 const today = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
@@ -10,48 +11,122 @@ const svg = (w, d, color) => `url("data:image/svg+xml,%3Csvg xmlns='http://www.w
 export const SEC_VIEWS = ['board', 'calendar', 'notes', 'focus'];
 const PIECES = [
   { view: 'calendar', name: '行事曆', color: '#7c8cf0', edge: [40, 'M0 0H40V5Q30 12 20 5T0 5Z'] },
-  { view: 'notes', name: '備註待辦', color: '#f0b060', edge: [20, 'M0 0H20V2L10 12L0 2Z'] },
+  { view: 'notes', name: '待辦備忘', color: '#f0b060', edge: [20, 'M0 0H20V2L10 12L0 2Z'] },
   { view: 'focus', name: '專注訓練', color: '#5fbfa8', edge: [20, 'M0 0H20V12H15A5 5 0 0 0 5 12H0Z'] },
 ];
 const TIMES = Array.from({ length: 48 }, (_, i) => `${pad2(Math.floor(i / 2))}:${i % 2 ? '30' : '00'}`);
 const LAYOUTS = [['wall', '筆記牆'], ['list', '列表'], ['timeline', '時間軸']];
 const KIND = { todo: '待辦', memo: '備忘', remind: '提醒' };
-const store = (k, v) => {
-  try {
-    if (v === undefined) return localStorage.getItem(k);
-    localStorage.setItem(k, v);
-  } catch {}
-  return null;
-};
 
 export function secretaryTab(ctx, start) {
   const { h, panel, api } = ctx;
   let view = SEC_VIEWS.includes(start) ? start : 'board';
   let calMonth = today().slice(0, 7);
   let calDay = today();
-  let layout = LAYOUTS.some(([k]) => k === store('sb_sec_layout')) ? store('sb_sec_layout') : 'list';
+  let layout = null; // 待辦備忘 版型: the friend's setting until they pick another tab
   let notes = null; // { stash, notes } once loaded
   let busy = '';
   const go = (v) => () => ((view = v), ctx.render(), scrollTo(0, 0));
   const back = () => h('button', { class: 'sec-back', type: 'button', onclick: go('board') }, '← 我的秘書');
 
+  const onOff = (t) => (t?.on ? t.time : '關');
   function summary(view, me) {
     const s = me.settings;
-    if (view === 'calendar') return `${s.organize} 整理・${me.remind ? `${s.morning} 早上提醒` : '提醒已關閉'}`;
-    if (view === 'notes') return `${s.organize} 整理・長按收進庫存`;
+    if (view === 'calendar') return me.remind ? `${s.organize} 整理・早 ${onOff(s.cal.morning)}・晚 ${onOff(s.cal.night)}` : `${s.organize} 整理・提醒已關閉`;
+    if (view === 'notes') return me.remind ? `${s.organize} 整理・早上 ${onOff(s.todo.morning)}・長按收進庫存` : `${s.organize} 整理・長按收進庫存`;
     return '準備中';
+  }
+
+  // Save part of the settings (the server keeps the rest).
+  async function saveSettings(part) {
+    const me = ctx.me();
+    const r = await api('sec_settings', { settings: part });
+    me.settings = r.settings;
+    if ('remind' in part) me.remind = part.remind;
+    return r;
+  }
+  function pickLayout(k) {
+    layout = k;
+    ctx.render();
+    saveSettings({ todo: { layout: k } }).catch(() => {});
+  }
+
+  // A piece's 設定, like the pieces of the friend's own OA: a sheet with times and switches.
+  function sheet(title, tip, fields, onSave) {
+    const note = h('p', { class: 'error', role: 'status' });
+    const save = h('button', { class: 'btn3d', type: 'button' }, '儲存');
+    const cancel = h('button', { class: 'btn3d ghost', type: 'button' }, '取消');
+    const dlg = h('dialog', { class: 'sec-sheet', 'aria-label': title },
+      h('h2', {}, title), tip ? h('p', { class: 'muted' }, tip) : null, ...fields, note, h('div', { class: 'sec-acts' }, cancel, save));
+    const close = () => (dlg.close(), dlg.remove());
+    cancel.addEventListener('click', close);
+    dlg.addEventListener('cancel', () => dlg.remove());
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      note.textContent = '';
+      try {
+        await onSave();
+        close();
+        ctx.render();
+      } catch (e) {
+        note.textContent = e.message;
+        save.disabled = false;
+      }
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+  const pick = (id, value) => h('select', { id }, TIMES.map((t) => h('option', t === value ? { value: t, selected: '' } : { value: t }, t)));
+  const field = (id, label, input) => h('label', { class: 'sec-field', for: id }, label, input);
+  function timedRow(id, label, t) {
+    const box = h('input', { id, type: 'checkbox', class: 'sec-switch', ...(t.on ? { checked: '' } : {}) });
+    const time = pick(`${id}-time`, t.time);
+    time.setAttribute('aria-label', `${label}的時間`);
+    return { row: h('div', { class: 'sec-two' }, box, h('label', { for: id }, label), time), get: () => ({ on: box.checked, time: time.value }) };
+  }
+  function settingsOf(view) {
+    const me = ctx.me();
+    const s = me.settings;
+    const organize = pick('sec-organize', s.organize);
+    const pushNote = me.remind ? null : h('p', { class: 'muted' }, me.paid ? '提醒目前關閉（在「我的秘書」下方可以打開）。' : '提醒推播只有會員才會收到；整理每個人都有。');
+    if (view === 'calendar') {
+      const m = timedRow('sec-cal-morning', '早上提醒今天的行程', s.cal.morning);
+      const n = timedRow('sec-cal-night', '晚上提醒明天的行程', s.cal.night);
+      return sheet('行事曆設定', '在聊天室說「行事曆」，秘書會傳接下來 7 天的行程，並附上打開行事曆頁面的按鈕。要馬上整理請說「整理」。',
+        [field('sec-organize', '每天幾點整理', organize), m.row, n.row, pushNote],
+        () => saveSettings({ organize: organize.value, cal: { morning: m.get(), night: n.get() } }));
+    }
+    const m = timedRow('sec-todo-morning', '早上把待辦傳給我', s.todo.morning);
+    const lay = h('select', { id: 'sec-layout' }, LAYOUTS.map(([k, name]) => h('option', k === s.todo.layout ? { value: k, selected: '' } : { value: k }, name)));
+    return sheet('待辦備忘設定', '要做的事和想記下的事放在同一頁。在頁面上長按一則就收進庫存。說「待辦」，秘書會傳還沒收進庫存的待辦和備忘。',
+      [field('sec-organize', '每天幾點整理', organize), field('sec-layout', '版型', lay), m.row, pushNote],
+      async () => {
+        await saveSettings({ organize: organize.value, todo: { morning: m.get(), layout: lay.value } });
+        layout = lay.value;
+      });
+  }
+  // Tap a piece: 打開 its page or 設定 (the three pieces cannot be removed).
+  function pieceMenu(p) {
+    if (p.view === 'focus') return go('focus')();
+    const open = h('button', { class: 'btn3d', type: 'button' }, `打開${p.name}`);
+    const set = h('button', { class: 'btn3d ghost', type: 'button' }, '設定');
+    const dlg = h('dialog', { class: 'sec-sheet', 'aria-label': p.name }, h('h2', {}, p.name), h('div', { class: 'sec-acts' }, set, open));
+    const close = () => (dlg.close(), dlg.remove());
+    dlg.addEventListener('cancel', () => dlg.remove());
+    dlg.addEventListener('click', (e) => e.target === dlg && close()); // tap outside
+    open.addEventListener('click', () => (close(), go(p.view)()));
+    set.addEventListener('click', () => (close(), settingsOf(p.view)));
+    document.body.append(dlg);
+    dlg.showModal();
   }
 
   function board() {
     const me = ctx.me();
     const pieces = PIECES.map((p) =>
       h('div', { class: 'b-slot' },
-        h('button', { class: 'b-piece', type: 'button', style: `background-color:${p.color};--edge:${svg(...p.edge, p.color)};--tile:${p.edge[0]}px`, onclick: go(p.view) },
+        h('button', { class: 'b-piece', type: 'button', style: `background-color:${p.color};--edge:${svg(...p.edge, p.color)};--tile:${p.edge[0]}px`, onclick: () => pieceMenu(p) },
           h('b', {}, p.name), h('small', {}, summary(p.view, me)), h('span', { class: 'b-dots', 'aria-hidden': 'true' }, '›'))),
     );
-    const pick = (id, value) => h('select', { id }, TIMES.map((t) => h('option', t === value ? { value: t, selected: '' } : { value: t }, t)));
-    const organize = pick('sec-organize', me.settings.organize);
-    const morning = pick('sec-morning', me.settings.morning);
     const remind = h('input', { id: 'sec-remind', type: 'checkbox', class: 'sec-switch', ...(me.remind ? { checked: '' } : {}) });
     const here = h('input', { id: 'sec-here', type: 'checkbox', class: 'sec-switch', ...(me.settings.here ? { checked: '' } : {}) });
     const note = h('p', { class: 'muted', role: 'status' });
@@ -60,10 +135,9 @@ export function secretaryTab(ctx, start) {
       save.disabled = true;
       note.className = 'muted';
       try {
-        const r = await api('sec_settings', { settings: { organize: organize.value, morning: morning.value, remind: remind.checked, ...(me.connected ? { here: here.checked } : {}) } });
-        me.settings = r.settings;
-        me.remind = remind.checked;
+        await saveSettings({ remind: remind.checked, ...(me.connected ? { here: here.checked } : {}) });
         note.textContent = '✅ 已儲存。';
+        ctx.render();
       } catch (e) {
         note.className = 'error';
         note.textContent = e.message;
@@ -80,17 +154,15 @@ export function secretaryTab(ctx, start) {
         h('p', { class: 'muted' }, '把行程、待辦、想記的事傳到聊天室，秘書會在整理時間幫你放進對應的拼圖；想馬上整理就說「整理」。行事曆、課表的截圖也可以直接傳。句尾加「？」可以直接問秘書。'),
         h('p', { class: 'muted' }, left),
         h('div', { class: 'b-plane' }, pieces),
-        h('p', { class: 'b-count' }, '🔒 固定的三個功能，不能新增或移除'),
+        h('p', { class: 'b-count' }, '🔒 固定的三個功能，不能新增或移除・點拼圖可以打開或設定'),
       ),
       panel(
-        h('h2', {}, '時間與提醒'),
-        h('label', { class: 'sec-field', for: 'sec-organize' }, '每天幾點整理', organize),
-        h('label', { class: 'sec-field', for: 'sec-morning' }, '早上幾點提醒今天的行程和待辦', morning),
+        h('h2', {}, '提醒'),
         h('label', { class: 'sec-toggle', for: 'sec-remind' }, remind, h('span', {}, '讓 Aprico 秘書傳提醒給我')),
         h('p', { class: 'muted' },
           me.connected
             ? '你的秘書已經搬到你自己的官方帳號，Aprico 的提醒預設關閉。打開後，兩邊都可能傳提醒。'
-            : me.paid ? '會員：提醒會準時傳到聊天室。' : '提醒推播只有會員才會收到；整理每個人都有。'),
+            : me.paid ? '會員：提醒會照每塊拼圖的設定準時傳到聊天室。' : '提醒推播只有會員才會收到；整理每個人都有。'),
         me.connected && h('label', { class: 'sec-toggle', for: 'sec-here' }, here, h('span', {}, '在 Aprico 使用秘書')),
         me.connected &&
           h('p', { class: 'muted' }, '打開後，在 Aprico 這裡傳訊息、傳圖、說「整理」都會直接由秘書處理，不再提醒你去自己的官方帳號。會用到 Aprico 的每日則數，資料和你自己官方帳號的分開存。'),
@@ -166,15 +238,16 @@ export function secretaryTab(ctx, start) {
     if (!notes && !busy) loadNotes({ stash: false });
     if (!notes) return [back(), panel(h('p', { class: busy === '讀取中…' ? 'muted' : 'error' }, busy || '讀取中…'))];
     const all = notes.notes;
+    layout ??= ctx.me().settings.todo?.layout ?? 'list';
     const text = (n) => [h('span', {}, n.title), n.kind === 'remind' ? h('small', {}, `每天 ${n.time}`) : null];
     const label = (n) => h('b', { class: `s-kind ${n.kind}` }, KIND[n.kind]);
-    const swap = h('button', { class: 'btn3d ghost sec-swap', type: 'button', onclick: () => loadNotes({ stash: !notes.stash }) }, notes.stash ? '← 回到備註待辦' : '庫存');
+    const swap = h('button', { class: 'btn3d ghost sec-swap', type: 'button', onclick: () => loadNotes({ stash: !notes.stash }) }, notes.stash ? '← 回到待辦備忘' : '庫存');
     const bar = h('div', { class: 's-bar' }, h('p', { class: 's-hint' }, notes.stash ? '長按就可以把紀錄拿回來' : '長按就可以庫存記錄'), swap);
     const tabs = h('div', { class: 'sec-layouts', role: 'group', 'aria-label': '版型' },
-      LAYOUTS.map(([k, name]) => h('button', { type: 'button', class: k === layout ? 'on' : '', 'aria-pressed': String(k === layout), onclick: () => (store('sb_sec_layout', (layout = k)), ctx.render()) }, name)));
+      LAYOUTS.map(([k, name]) => h('button', { type: 'button', class: k === layout ? 'on' : '', 'aria-pressed': String(k === layout), onclick: () => pickLayout(k) }, name)));
     const listOf = (rows) => h('ul', { class: 's-list' }, rows.map((n) => hold(h('li', {}, label(n), ...text(n)), n)));
     let body;
-    if (notes.stash) body = all.length ? listOf(all) : h('p', { class: 'muted' }, '庫存是空的。在備註待辦長按一則，就會收進這裡。');
+    if (notes.stash) body = all.length ? listOf(all) : h('p', { class: 'muted' }, '庫存是空的。在待辦備忘長按一則，就會收進這裡。');
     else if (!all.length) body = h('p', { class: 'muted' }, `還沒有紀錄。要做的事、想記下的事傳到聊天室，${ctx.me().settings.organize} 整理後會出現在這裡。`);
     else if (layout === 'wall') body = h('div', { class: 's-wall' }, all.slice(0, 60).map((n) => hold(h('div', { class: n.kind }, label(n), ...text(n)), n)));
     else if (layout === 'timeline') {
@@ -191,7 +264,7 @@ export function secretaryTab(ctx, start) {
     return [
       back(),
       panel(
-        h('h2', {}, notes.stash ? `庫存（${all.length} 則）` : '備註待辦'),
+        h('h2', {}, notes.stash ? `庫存（${all.length} 則）` : '待辦備忘'),
         bar,
         !notes.stash && tabs,
         busy && h('p', { class: 'muted' }, busy),

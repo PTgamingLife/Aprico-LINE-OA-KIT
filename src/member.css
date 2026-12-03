@@ -159,3 +159,12 @@ textarea {
 .s-hold.held { opacity: .4; transform: scale(.97); }
 .sec-toggle { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; cursor: pointer; }
 .sec-switch { width: 22px; height: 22px; margin: 0; accent-color: var(--accent-deep); flex: none; }
+.sec-sheet { border: 0; border-radius: 22px; padding: 18px 16px; width: min(92vw, 420px); max-height: 86vh; overflow: auto; color: var(--ink); background: #fff; box-shadow: 0 18px 40px rgba(27, 29, 58, .3); }
+.sec-sheet::backdrop { background: rgba(27, 29, 58, .45); }
+.sec-sheet h2 { margin: 0 0 8px; font-size: 18px; }
+.sec-sheet > * + * { margin-top: 12px; }
+.sec-acts { display: flex; gap: 10px; }
+.sec-acts .btn3d { flex: 1; }
+.sec-two { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; }
+.sec-two label { flex: 1; }
+.sec-two select { flex: none; width: 110px; font: inherit; font-size: 16px; font-weight: 400; color: var(--ink); background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 7px 8px; }

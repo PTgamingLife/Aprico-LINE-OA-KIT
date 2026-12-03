@@ -75,7 +75,7 @@ export function secretaryMenu() {
   const cells = [
     ['我的會員中心', 'tab=member'],
     ['行事曆', 'tab=secretary&view=calendar'],
-    ['備註待辦', 'tab=secretary&view=notes'],
+    ['待辦備忘', 'tab=secretary&view=notes'],
     ['專注訓練', 'tab=secretary&view=focus'],
   ];
   // The picture is a banner (not tappable) over four cards; the cards are not equally wide.
