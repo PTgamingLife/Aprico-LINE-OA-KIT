@@ -120,3 +120,41 @@ textarea {
 .cal-event time { font-weight: 700; color: var(--accent-deep); font-variant-numeric: tabular-nums; font-size: 14px; }
 .btn3d.navigator { color: #fff; background: linear-gradient(180deg, #3a3f8c, #23265a); box-shadow: 0 6px 0 #14163a, 0 14px 22px rgba(27, 29, 58, 0.4), inset 0 2px 0 rgba(255, 255, 255, 0.25); }
 .btn3d.navigator:active { box-shadow: 0 1px 0 #14163a; }
+/* 我的秘書 (member-secretary.js): the fixed three-piece board and its pages. */
+.b-plane { background: #f5f6ff radial-gradient(#b9c0ee 1.2px, transparent 1.3px) 0 0 / 22px 22px; border-radius: 22px; padding: 16px; display: grid; gap: 12px; }
+.b-slot { filter: drop-shadow(0 5px 0 rgba(43, 42, 74, .22)); display: grid; }
+.b-piece { border: 0; text-align: left; font: inherit; color: #fff; border-radius: 18px 18px 0 0; padding: 12px 14px 22px; display: grid; gap: 2px; cursor: pointer; position: relative;
+  -webkit-mask: linear-gradient(#000 0 0) top / 100% calc(100% - 11px) no-repeat, var(--edge) bottom left / var(--tile, 40px) 12px repeat-x;
+          mask: linear-gradient(#000 0 0) top / 100% calc(100% - 11px) no-repeat, var(--edge) bottom left / var(--tile, 40px) 12px repeat-x; }
+.b-piece b { font-size: 16px; font-weight: 900; }
+.b-piece small { font-size: 12px; opacity: .95; padding-right: 26px; }
+.b-dots { position: absolute; right: 14px; top: 50%; transform: translateY(-60%); font-size: 22px; font-weight: 900; }
+.b-count { font-size: 12px; color: var(--ink-soft); text-align: right; }
+.sec-field { display: grid; gap: 5px; font-size: 13px; font-weight: 700; }
+.sec-field select { font: inherit; font-size: 16px; font-weight: 400; color: var(--ink); background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 9px 10px; }
+.sec-back { justify-self: start; border: 0; background: rgba(255, 255, 255, .82); border-radius: 999px; padding: 8px 14px; font-weight: 700; font-size: 14px; color: var(--accent-deep); cursor: pointer; }
+.s-bar { display: flex; align-items: center; gap: 10px; }
+.s-hint { flex: 1; font-size: 13px; color: var(--ink-soft); }
+.btn3d.sec-swap { width: auto; padding: 7px 16px; font-size: 14px; }
+.sec-layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: #eef0ff; border-radius: 999px; padding: 4px; }
+.sec-layouts button { border: 0; background: none; border-radius: 999px; padding: 7px 0; font-weight: 700; font-size: 13px; color: var(--ink-soft); cursor: pointer; }
+.sec-layouts button.on { background: #fff; color: var(--accent-deep); box-shadow: 0 2px 6px rgba(88, 102, 214, .18); }
+.s-kind { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 1px; }
+.s-kind.todo { background: #e3f6ef; color: #1f7f62; }
+.s-kind.memo { background: #ffe9ee; color: #a8405c; }
+.s-kind.remind { background: #fff1d6; color: #8a5a00; }
+.s-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; }
+.s-list li { padding: 9px 11px; background: #f3f4ff; border-radius: 12px; line-height: 1.6; overflow-wrap: anywhere; font-size: 14px; }
+.s-list small, .s-wall small, .s-line small { display: block; color: var(--ink-soft); font-size: 11.5px; }
+.s-wall { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.s-wall div { border-radius: 14px; padding: 10px; line-height: 1.5; min-height: 64px; overflow-wrap: anywhere; font-size: 14px; background: #eef0ff; }
+.s-wall div.todo { background: #e6f6f1; } .s-wall div.memo { background: #fde8ee; } .s-wall div.remind { background: #fff4dc; }
+.s-wall .s-kind { display: table; margin: 0 0 4px; }
+.s-line { display: grid; gap: 6px; }
+.s-line h3 { margin: 6px 0 0; font-size: 13px; color: var(--ink-soft); }
+.s-line > div { display: grid; grid-template-columns: 44px 12px 1fr; gap: 8px; align-items: start; font-size: 14px; }
+.s-line time { font-size: 12px; color: var(--ink-soft); padding-top: 2px; font-variant-numeric: tabular-nums; }
+.s-line i { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); margin-top: 6px; box-shadow: 0 0 0 3px #e3e6fa; }
+.s-line p { overflow-wrap: anywhere; line-height: 1.6; }
+.s-hold { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; transition: opacity .2s, transform .2s; }
+.s-hold.held { opacity: .4; transform: scale(.97); }

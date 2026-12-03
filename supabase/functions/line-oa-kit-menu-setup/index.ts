@@ -66,8 +66,8 @@ Deno.serve(async (req) => {
     if (Deno.env.get('APRICO_SECRETARY_ENABLED') === 'true') {
       const png = new Uint8Array(await (await fetch(PAGES + 'secretary.png')).arrayBuffer());
       const view = new DataView(png.buffer);
-      if (png[0] !== 0x89 || view.getUint32(16) !== 1200 || view.getUint32(20) !== 631)
-        throw Error('secretary.png is not a 1200x631 PNG');
+      if (png[0] !== 0x89 || view.getUint32(16) !== 1200 || view.getUint32(20) !== 636)
+        throw Error('secretary.png is not a 1200x636 PNG');
       const { richMenuId } = await call('/richmenu', 'POST', secretaryMenu());
       const up = await fetch(`https://api-data.line.me/v2/bot/richmenu/${richMenuId}/content`, {
         method: 'POST',

@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.116.0';
 import { runtimeAI } from '../_shared/runtime-ai.ts';
 import { oawApi } from '../_shared/oaw-api.ts';
 import { reportDigest } from '../_shared/aprico-member.ts';
+import { secTick } from '../_shared/aprico-sec-tick.ts';
 import { oawConnect } from '../_shared/oaw-connect.ts';
 import { healthScan } from '../_shared/oaw-health.ts';
 import { visionScan } from '../_shared/oaw-vision.ts';
@@ -34,6 +35,18 @@ Deno.serve((req) => {
     );
   if (route === 'report-digest')
     return reportDigest(req, db, key, Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '', (to, messages) =>
+      fetch('https://api.line.me/v2/bot/message/push', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${Deno.env.get('LINE_OA_KIT_MESSAGING_ACCESS_TOKEN') || ''}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ to, messages }),
+      }),
+    );
+  if (route === 'sec-tick')
+    // The Aprico OA secretary's half-hour clock: 整理 for everyone, reminders for members.
+    return secTick(req, db, key, (to, messages) =>
       fetch('https://api.line.me/v2/bot/message/push', {
         method: 'POST',
         headers: {
