@@ -1,7 +1,7 @@
 // POST /suggest — 用說的: the owner says what they want an orb to do, and the AI suggests which
 // ready-made features (功能拼圖) to place and how to set them. It only suggests: the app shows
 // the suggestion and places nothing until the owner agrees. Billed to the owner's quota.
-const KEYS = ['calendar', 'money', 'todo', 'memo', 'tally', 'notice', 'divine', 'remind', 'study', 'free'] as const;
+const KEYS = ['calendar', 'money', 'todo', 'tally', 'notice', 'divine', 'remind', 'study', 'free'] as const;
 const GROUP_ONLY = ['tally', 'notice'];
 const ME_ONLY = ['divine', 'study'];
 
@@ -43,8 +43,7 @@ export const SUGGEST_INSTRUCTIONS =
   'Read the owner request and choose the features that fit, with their settings. The features: ' +
   'calendar 行事曆 (keeps what is said about plans, organises it every day at `organize`, reminds of today\'s events in the morning at `morning` and of tomorrow\'s in the evening at `night`); ' +
   'money 記帳本 (keeps spending, shows this month\'s total); ' +
-  'todo 待辦清單 (keeps things to do, can send the list in the morning at `morning`; in a group it notes who asked); ' +
-  'memo 備忘錄 (keeps everyday notes); ' +
+  'todo 待辦備忘 (keeps things to do and everyday notes on one page, can send the to-dos in the morning at `morning`; in a group it notes who asked); ' +
   'tally 群組統計 (group only: counts who wants what, e.g. lunch orders; `subject` is what is counted, `close` when counting stops); ' +
   'notice 群組公告 (group only: the owner sends an announcement to the group after confirming it); ' +
   'divine 每日一卦 (own chat only); ' +
