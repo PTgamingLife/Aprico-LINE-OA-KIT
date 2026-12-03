@@ -2,11 +2,12 @@
 // free messages left, referral code and progress, the gift orb, membership, whether their
 // own OA is connected — plus sending a problem report. Every query is scoped to the
 // LINE user the studio function verified.
+import { icsAction } from './aprico-sec-ics.ts';
 import { claudeText } from './metered-text.ts';
 import release from './oaw-release.json' with { type: 'json' };
 import { remindOn, secSettings } from './aprico-sec-model.ts';
 
-export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings'];
+export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings', 'sec_ics_link', 'sec_ics_reset'];
 const NOTE_KINDS = ['todo', 'memo', 'remind'];
 export const BASE_PRICE = { month: 180, year: 1800 };
 /** 3 referrals → 10% off, 5 → 20% off. */
@@ -49,6 +50,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
     if (error) return respond({ error: '暫時無法更新，請稍後再試' }, 503);
     return notes(db, subject, !b.archived, respond);
   }
+  if (b.action === 'sec_ics_link' || b.action === 'sec_ics_reset') return icsAction(b.action, db, subject, respond);
   if (b.action === 'sec_settings') {
     // A piece's 設定 (整理時間, 行事曆 / 待辦備忘 reminders and 版型), whether Aprico sends
     // reminders and whether to use it with their own OA. Only what is sent changes; the three
@@ -110,9 +112,10 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
         .maybeSingle(),
       db
         .from('line_oa_kit_sec_events')
-        .select('day,time,title')
+        .select('id,day,time,title')
         .eq('line_user_id', subject)
         .eq('kind', 'event')
+        .eq('archived', false)
         .gte('day', new Date(Date.now() - 52 * 86400000).toISOString().slice(0, 10)) // from last month
         .order('day', { ascending: true })
         .order('time', { ascending: true })

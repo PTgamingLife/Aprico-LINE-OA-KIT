@@ -205,10 +205,85 @@ export function secretaryTab(ctx, start) {
         grid,
         h('h2', {}, title),
         list.length
-          ? list.map((e) => h('div', { class: 'cal-event' }, h('time', {}, e.time || '整天'), h('b', {}, e.title)))
+          ? list.map((e) => h('div', { class: 'cal-event' }, h('time', {}, e.time || '整天'), h('b', {}, e.title), me.paid && e.id ? h('button', { class: 'cal-add', type: 'button', 'aria-label': `把「${e.title}」加入手機行事曆`, onclick: () => addOne(e) }, '加入') : null))
           : h('p', { class: 'muted' }, me.events.length ? '這天沒有行程。' : `還沒有行程。把行程傳到聊天室，${me.settings.organize} 整理後會出現在這裡。`),
       ),
+      syncPanel(me),
     ];
+  }
+
+  // 同步到手機行事曆 (members): subscribe once (one-way, like the friend's own OA), or add one event.
+  const openOut = (url) => (window.liff?.openWindow ? window.liff.openWindow({ url, external: true }) : window.open(url, '_blank', 'noopener'));
+  let links = null; // { feed, apple, google } once asked for
+  async function getLinks(reset = false) {
+    if (!links || reset) links = await api(reset ? 'sec_ics_reset' : 'sec_ics_link');
+    return links;
+  }
+  function syncPanel(me) {
+    const head = h('h2', {}, '📲 同步到手機行事曆');
+    if (!me.paid) return panel(head, h('p', { class: 'muted' }, '會員可以把行事曆同步到 iPhone 或 Google 日曆。'));
+    const out = h('div', { class: 'sec-sync' });
+    const note = h('p', { class: 'error', role: 'status' });
+    const show = async (reset) => {
+      note.textContent = '';
+      out.replaceChildren(h('p', { class: 'muted' }, '準備連結…'));
+      try {
+        const r = await getLinks(reset);
+        const btn = (label, cls, fn) => h('button', { class: `btn3d ${cls}`, type: 'button', onclick: fn }, label);
+        out.replaceChildren(
+          btn('加到 iPhone 行事曆', '', () => openOut(r.apple)),
+          btn('加到 Google 日曆', '', () => openOut(r.google)),
+          btn('重新產生連結（舊連結失效）', 'ghost', () => confirm('重新產生後，已經訂閱的行事曆會停止更新，要重新加入一次。確定嗎？') && show(true)),
+        );
+      } catch (e) {
+        out.replaceChildren(start);
+        note.textContent = e.message;
+      }
+    };
+    const start = h('button', { class: 'btn3d', type: 'button', onclick: () => show(false) }, '取得訂閱連結');
+    out.append(start);
+    return panel(
+      head,
+      h('p', { class: 'muted' }, '訂閱一次，秘書記下的行程就會自動出現在你的行事曆（單向同步：在手機上改不會回到這裡）。iPhone 大約 15 分鐘到 1 小時更新一次，Google 日曆可能要幾個小時。這個連結等於鑰匙，請不要分享給別人。'),
+      out,
+      note,
+    );
+  }
+  /** Google Calendar's "add event" page for one event (Taipei time; all-day when no time). */
+  function googleOne(e) {
+    const d = e.day.replace(/-/g, '');
+    let dates;
+    if (/^\d{2}:\d{2}$/.test(e.time)) {
+      const start = new Date(`${e.day}T${e.time}:00+08:00`);
+      const z = (t) => t.toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+      dates = `${z(start)}/${z(new Date(start.getTime() + 3600000))}`;
+    } else dates = `${d}/${new Date(Date.parse(e.day + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10).replace(/-/g, '')}`;
+    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(e.title)}&dates=${dates}&ctz=Asia%2FTaipei`;
+  }
+  function addOne(e) {
+    const note = h('p', { class: 'error', role: 'status' });
+    const apple = h('button', { class: 'btn3d', type: 'button' }, 'iPhone 行事曆');
+    const google = h('button', { class: 'btn3d', type: 'button' }, 'Google 日曆');
+    const cancel = h('button', { class: 'btn3d ghost', type: 'button' }, '取消');
+    const dlg = h('dialog', { class: 'sec-sheet', 'aria-label': '加入行事曆' },
+      h('h2', {}, '加入行事曆'), h('p', { class: 'muted' }, `${e.day.slice(5).replace('-', '/')} ${e.time || '整天'} ${e.title}`), h('div', { class: 'sec-acts' }, apple, google), cancel, note);
+    const close = () => (dlg.close(), dlg.remove());
+    dlg.addEventListener('cancel', () => dlg.remove());
+    cancel.addEventListener('click', close);
+    google.addEventListener('click', () => (openOut(googleOne(e)), close()));
+    apple.addEventListener('click', async () => {
+      apple.disabled = true;
+      try {
+        const r = await getLinks();
+        openOut(`${r.feed}&event=${e.id}`);
+        close();
+      } catch (err) {
+        note.textContent = err.message;
+        apple.disabled = false;
+      }
+    });
+    document.body.append(dlg);
+    dlg.showModal();
   }
 
   async function loadNotes(extra) {
