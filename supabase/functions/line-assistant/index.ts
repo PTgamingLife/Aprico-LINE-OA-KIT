@@ -7,6 +7,7 @@ import { connectGateway } from '../_shared/oaw-connect.ts';
 import { lockGateway } from '../_shared/oaw-security.ts';
 import { menuGateway } from '../_shared/menu-switch.ts';
 import { secretaryGateway } from '../_shared/aprico-secretary.ts';
+import { pictureOf } from '../_shared/aprico-sec-image.ts';
 import { courseGateway } from '../_shared/aprico-course.ts';
 import { operatorGateway } from '../_shared/aprico-operator.ts';
 import { chatDesignGateway } from '../_shared/chat-design.ts';
@@ -392,7 +393,7 @@ Deno.serve(async (req) => {
             })
           )
             return;
-          // New Aprico OA: every 1:1 text goes to the secretary (5 free, then members).
+          // New Aprico OA: every 1:1 text or picture goes to the secretary (tour, 10 free, then members).
           // Off until APRICO_SECRETARY_ENABLED is set, so the older flows below keep working.
           if (
             Deno.env.get('APRICO_SECRETARY_ENABLED') === 'true' &&
@@ -404,6 +405,14 @@ Deno.serve(async (req) => {
               reply,
               push: (to, messages) =>
                 trialLine(trialToken)('/v2/bot/message/push', 'POST', { to, messages }),
+              // 讀圖: the picture a friend sent, fetched from LINE (not stored).
+              content: async (id) => {
+                const r = await fetch(`https://api-data.line.me/v2/bot/message/${id}/content`, {
+                  headers: { Authorization: `Bearer ${trialToken}` },
+                  signal: AbortSignal.timeout(20000),
+                });
+                return r.ok ? pictureOf(new Uint8Array(await r.arrayBuffer()), r.headers.get('content-type') ?? '') : null;
+              },
             }))
           )
             return;

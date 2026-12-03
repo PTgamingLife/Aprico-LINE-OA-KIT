@@ -36,7 +36,7 @@ export function secretaryTab(ctx, start) {
 
   function summary(view, me) {
     const s = me.settings;
-    if (view === 'calendar') return `${s.organize} 整理・${s.morning} 早上提醒`;
+    if (view === 'calendar') return `${s.organize} 整理・${me.remind ? `${s.morning} 早上提醒` : '提醒已關閉'}`;
     if (view === 'notes') return `${s.organize} 整理・長按收進庫存`;
     return '準備中';
   }
@@ -51,14 +51,16 @@ export function secretaryTab(ctx, start) {
     const pick = (id, value) => h('select', { id }, TIMES.map((t) => h('option', t === value ? { value: t, selected: '' } : { value: t }, t)));
     const organize = pick('sec-organize', me.settings.organize);
     const morning = pick('sec-morning', me.settings.morning);
+    const remind = h('input', { id: 'sec-remind', type: 'checkbox', class: 'sec-switch', ...(me.remind ? { checked: '' } : {}) });
     const note = h('p', { class: 'muted', role: 'status' });
-    const save = h('button', { class: 'btn3d', type: 'button' }, '儲存時間');
+    const save = h('button', { class: 'btn3d', type: 'button' }, '儲存');
     save.addEventListener('click', async () => {
       save.disabled = true;
       note.className = 'muted';
       try {
-        const r = await api('sec_settings', { settings: { organize: organize.value, morning: morning.value } });
+        const r = await api('sec_settings', { settings: { organize: organize.value, morning: morning.value, remind: remind.checked } });
         me.settings = r.settings;
+        me.remind = remind.checked;
         note.textContent = '✅ 已儲存。';
       } catch (e) {
         note.className = 'error';
@@ -73,16 +75,20 @@ export function secretaryTab(ctx, start) {
       ctx.hero(),
       panel(
         h('h2', {}, '我的秘書'),
-        h('p', { class: 'muted' }, '把行程、待辦、想記的事傳到聊天室，秘書會在整理時間幫你放進對應的拼圖。句尾加「？」可以直接問秘書。'),
+        h('p', { class: 'muted' }, '把行程、待辦、想記的事傳到聊天室，秘書會在整理時間幫你放進對應的拼圖；想馬上整理就說「整理」。行事曆、課表的截圖也可以直接傳。句尾加「？」可以直接問秘書。'),
         h('p', { class: 'muted' }, left),
         h('div', { class: 'b-plane' }, pieces),
         h('p', { class: 'b-count' }, '🔒 固定的三個功能，不能新增或移除'),
       ),
       panel(
-        h('h2', {}, '時間設定'),
+        h('h2', {}, '時間與提醒'),
         h('label', { class: 'sec-field', for: 'sec-organize' }, '每天幾點整理', organize),
         h('label', { class: 'sec-field', for: 'sec-morning' }, '早上幾點提醒今天的行程和待辦', morning),
-        h('p', { class: 'muted' }, me.paid ? '會員：提醒會準時傳到聊天室。' : '提醒推播只有會員才會收到；整理每個人都有。'),
+        h('label', { class: 'sec-toggle', for: 'sec-remind' }, remind, h('span', {}, '讓 Aprico 秘書傳提醒給我')),
+        h('p', { class: 'muted' },
+          me.connected
+            ? '你的秘書已經搬到你自己的官方帳號，Aprico 的提醒預設關閉。打開後，兩邊都可能傳提醒。'
+            : me.paid ? '會員：提醒會準時傳到聊天室。' : '提醒推播只有會員才會收到；整理每個人都有。'),
         save,
         note,
       ),

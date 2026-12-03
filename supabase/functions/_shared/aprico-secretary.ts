@@ -10,14 +10,18 @@ import { claudeText } from './metered-text.ts';
 import { cleanTurn, resultText, rowsOf, TOUR, TOUR_INSTRUCTIONS, TOUR_SCHEMA, TOUR_SUMMARY, tourNext } from './aprico-tour.ts';
 export { cleanEvents, eventLine } from './aprico-tour.ts';
 import { eventLine } from './aprico-tour.ts';
-import { isQuestion, keptText, SEC_FREE_AFTER, SEC_TOUR_FREE, secSettings } from './aprico-sec-model.ts';
+import { digestText, isQuestion, keptText, SEC_FREE_AFTER, SEC_TOUR_FREE, secSettings } from './aprico-sec-model.ts';
+import { organizeUser } from './aprico-sec-tick.ts';
+import { readPicture } from './aprico-sec-image.ts';
 
 type Deps = {
   authenticated: boolean;
   db: any;
   aiKey: string;
-  /** The operator's own LINE user id: may replay the tour with 「測試導覽」. */
+  /** The operator's own LINE user id: may try everything as a new friend with 「測試導覽」. */
   operator?: string;
+  /** A picture a friend sent (LINE message content), as base64; null when it cannot be fetched. */
+  content?: (messageId: string) => Promise<{ type: string; data: string } | null>;
   reply: (token: string, messages: any[]) => Promise<unknown>;
   push?: (to: string, messages: any[]) => Promise<unknown>;
   fetcher?: typeof fetch;
@@ -25,6 +29,7 @@ type Deps = {
 };
 
 export const MEMBER_URL = CENTER_LIFF + '/member.html';
+const TEST_TOTAL = SEC_TOUR_FREE + SEC_FREE_AFTER;
 export const SUGGESTIONS = [TOUR[0].example, '明天早上九點看牙醫'];
 const SKY = '#E4E8FF',
   SUN = '#FFD98A',
@@ -116,9 +121,10 @@ export async function secretaryGateway(event: any, deps: Deps) {
     await reply(courseDay(deps.now?.() ?? Date.now()) ? COURSE_HINT() : greeting());
     return true;
   }
-  if (event.type !== 'message' || event.message?.type !== 'text') return false;
-  const text: string = String(event.message.text ?? '').trim().slice(0, 500);
-  if (!text) return false;
+  if (event.type !== 'message' || !['text', 'image'].includes(event.message?.type)) return false;
+  const image = event.message.type === 'image';
+  const text: string = image ? '' : String(event.message.text ?? '').trim().slice(0, 500);
+  if (!image && !text) return false;
   const now = deps.now?.() ?? Date.now();
   const today = new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10);
 
@@ -139,21 +145,34 @@ export async function secretaryGateway(event: any, deps: Deps) {
     );
     return true;
   }
-  // The operator can replay the tour on their own account: 「測試導覽」 makes the next five
-  // messages behave like a new friend's, without touching the subscription or the allowance.
+  // The operator can try everything as a new friend: 「測試導覽」 makes the next 15 messages
+  // (the tour, then the 10 free ones) behave like a new free friend's, without touching the
+  // subscription or the allowance, and without being sent to their own OA. 「結束測試」 stops it.
   const operator = !!deps.operator && userId === deps.operator;
-  if (operator && text === '測試導覽') {
+  if (operator && (text === '測試導覽' || text === '結束測試')) {
     await deps.db.rpc('line_oa_kit_sec_user', { p_user: userId });
-    await deps.db.from('line_oa_kit_sec_users').update({ tour_test: TOUR.length }).eq('line_user_id', userId);
-    await reply(greeting());
+    const start = text === '測試導覽';
+    await deps.db.from('line_oa_kit_sec_users').update({ tour_test: start ? TEST_TOTAL : 0 }).eq('line_user_id', userId);
+    await reply(
+      start
+        ? [{ type: 'text', text: `🧪 測試模式：接下來 ${TEST_TOTAL} 則（教學 ${SEC_TOUR_FREE} 則＋免費 ${SEC_FREE_AFTER} 則）你會被當成新朋友。說「結束測試」可以提前結束。` }, ...greeting()]
+        : [{ type: 'text', text: '測試模式已結束，帳號恢復原本的狀態。' }],
+    );
     return true;
   }
   let testing = 0;
   if (operator) {
     const { data: me } = await deps.db.from('line_oa_kit_sec_users').select('tour_test').eq('line_user_id', userId).limit(1).maybeSingle();
-    testing = Math.max(0, Math.min(TOUR.length, Number(me?.tour_test) || 0));
+    testing = Math.max(0, Math.min(TEST_TOTAL, Number(me?.tour_test) || 0));
   }
-  const code = refCode(text);
+  // The allowance: real, or simulated in test mode (`used` counts the tour too).
+  const simulated = (n: number) => ({ allowed: n > 0, kind: 'free', left: n, used: TEST_TOTAL - n });
+  const commit = async () => {
+    if (!testing) return (await deps.db.rpc('line_oa_kit_sec_take', { p_user: userId, p_commit: true })).data;
+    await deps.db.from('line_oa_kit_sec_users').update({ tour_test: testing - 1 }).eq('line_user_id', userId);
+    return simulated(testing - 1);
+  };
+  const code = image ? '' : refCode(text);
   if (code) {
     const { data } = await deps.db.rpc('line_oa_kit_sec_refer', { p_user: userId, p_code: code });
     if (data?.ok) {
@@ -205,10 +224,29 @@ export async function secretaryGateway(event: any, deps: Deps) {
     );
     return true;
   }
+  // 「整理」: organise the kept messages now instead of at 整理時間 (not counted).
+  if (text === '整理') {
+    const { data: list } = await deps.db
+      .from('line_oa_kit_sec_messages')
+      .select('id,line_user_id,text,created_at')
+      .eq('line_user_id', userId)
+      .is('digested_at', null)
+      .order('created_at', { ascending: true })
+      .limit(60);
+    if (!list?.length) {
+      await reply(card('🗂️ 沒有要整理的訊息', '傳給我的事情都已經整理好了，可以從選單打開「行事曆」或「備註待辦」查看。'));
+      return true;
+    }
+    const rows = await organizeUser(deps.db, deps.aiKey, userId, list, now, deps.fetcher ?? fetch);
+    await reply(
+      !rows
+        ? card('秘書暫時整理不了', '請稍後再說一次「整理」，訊息都還留著。')
+        : card('🗂️ 整理好了', rows.length ? digestText(rows) : '這些訊息裡沒有要記下的行程或待辦。', { chips: ['行事曆'] }),
+    );
+    return true;
+  }
   // Check the allowance first, call the AI, and only count the message once it was answered.
-  const peek = testing
-    ? { allowed: true, kind: 'free', left: testing }
-    : (await deps.db.rpc('line_oa_kit_sec_take', { p_user: userId, p_commit: false })).data;
+  const peek = testing ? simulated(testing) : (await deps.db.rpc('line_oa_kit_sec_take', { p_user: userId, p_commit: false })).data;
   // Course day: the free five messages are paused (nothing is counted, no AI is called).
   if (!testing && peek?.kind === 'free' && courseDay(now)) {
     await reply(COURSE_HINT());
@@ -219,7 +257,8 @@ export async function secretaryGateway(event: any, deps: Deps) {
     return true;
   }
   // After the tour, a message is kept for 整理時間; only a question is answered at once.
-  const inTour = !!testing || (peek.kind === 'free' && !(Number(peek.used) >= SEC_TOUR_FREE));
+  const inTour = peek.kind === 'free' && !(Number(peek.used) >= SEC_TOUR_FREE);
+  if (image) return pictureTurn(deps, userId, event.message.id, inTour, today, reply, commit);
   if (!inTour && !isQuestion(text)) {
     const { data: me } = await deps.db.from('line_oa_kit_sec_users').select('settings').eq('line_user_id', userId).limit(1).maybeSingle();
     const { error } = await deps.db.from('line_oa_kit_sec_messages').insert([{ line_user_id: userId, text }]);
@@ -227,7 +266,7 @@ export async function secretaryGateway(event: any, deps: Deps) {
       await reply(card('秘書暫時沒聽清楚', '請再傳一次。這一則不會扣次數。'));
       return true;
     }
-    const kept = (await deps.db.rpc('line_oa_kit_sec_take', { p_user: userId, p_commit: true })).data;
+    const kept = await commit();
     await reply(card('📝 收到', keptText(secSettings(me?.settings), kept ?? {}), { chips: ['行事曆'] }));
     return true;
   }
@@ -263,11 +302,7 @@ export async function secretaryGateway(event: any, deps: Deps) {
     await reply(card('秘書暫時沒聽清楚', '請再傳一次。這一則不會扣免費次數。'));
     return true;
   }
-  let take: any;
-  if (testing) {
-    await deps.db.from('line_oa_kit_sec_users').update({ tour_test: testing - 1 }).eq('line_user_id', userId);
-    take = { allowed: true, kind: 'free', left: testing - 1, used: TOUR.length - testing + 1 };
-  } else take = (await deps.db.rpc('line_oa_kit_sec_take', { p_user: userId, p_commit: true })).data;
+  const take: any = await commit();
   const turn = cleanTurn(out);
   const rows = rowsOf(turn, userId, today);
   if (rows.length) await deps.db.from('line_oa_kit_sec_events').insert(rows);
@@ -284,5 +319,52 @@ export async function secretaryGateway(event: any, deps: Deps) {
       ? [main, card('🎉 五項功能都試過了', TOUR_SUMMARY + '\n\n推薦 1 位朋友，還能先拿到 3 天試用。', { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true })]
       : [main],
   );
+  return true;
+}
+
+/** A picture: read at once after the tour (one message); during the tour, text first. */
+async function pictureTurn(
+  deps: Deps,
+  userId: string,
+  messageId: string,
+  inTour: boolean,
+  today: string,
+  reply: (...m: any[]) => Promise<unknown>,
+  commit: () => Promise<any>,
+) {
+  if (inTour) {
+    await reply(card('📷 圖片等一下再傳', '教學中先用文字試試。五步教學完成後，傳行事曆或課表的截圖，我會幫你讀進行事曆。這張不扣次數。'));
+    return true;
+  }
+  if (!deps.content || !deps.push || !/^\d{1,30}$/.test(String(messageId ?? ''))) {
+    await reply(card('秘書看不到這張圖', '請再傳一次，或改用文字。這張不扣次數。'));
+    return true;
+  }
+  // Reading a whole month can take a while: answer now, send the result when it is ready.
+  await reply({ type: 'text', text: '📷 收到圖片，正在讀，大約 30 秒～1 分鐘…' });
+  const picture = await deps.content(messageId).catch(() => null);
+  const read = picture ? await readPicture(deps.aiKey, picture, userId, today, deps.fetcher ?? fetch) : null;
+  if (!read) {
+    await deps.push(userId, [card('這張圖沒讀出來', '請確認是 JPG 或 PNG、字夠清楚，再傳一次。這張不扣次數。')]).catch(() => {});
+    return true;
+  }
+  if (read.rows.length) {
+    const { error } = await deps.db.from('line_oa_kit_sec_events').insert(read.rows);
+    if (error) {
+      await deps.push(userId, [card('秘書暫時存不了', '請稍後再傳一次。這張不扣次數。')]).catch(() => {});
+      return true;
+    }
+  }
+  const take = await commit();
+  const left = take?.kind === 'free' && Number.isInteger(take.left) ? `\n\n免費還剩 ${take.left} 則。` : '';
+  await deps
+    .push(userId, [
+      card(
+        `📷 ${read.summary || '讀好了'}`,
+        (read.rows.length ? `已存進行事曆和備註待辦：\n${digestText(read.rows.slice(0, 30))}${read.rows.length > 30 ? `\n…共 ${read.rows.length} 筆` : ''}` : '這張圖裡沒有讀到行程或待辦。') + left,
+        { chips: ['行事曆'], sun: true },
+      ),
+    ])
+    .catch(() => {});
   return true;
 }

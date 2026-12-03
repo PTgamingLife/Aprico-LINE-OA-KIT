@@ -158,3 +158,5 @@ textarea {
 .s-line p { overflow-wrap: anywhere; line-height: 1.6; }
 .s-hold { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; transition: opacity .2s, transform .2s; }
 .s-hold.held { opacity: .4; transform: scale(.97); }
+.sec-toggle { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.sec-switch { width: 22px; height: 22px; margin: 0; accent-color: var(--accent-deep); flex: none; }
