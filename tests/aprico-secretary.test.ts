@@ -348,3 +348,19 @@ test('「整理」 organises the kept messages now, without counting a message',
   assert.equal(called, false);
   assert.match(JSON.stringify(g.sent), /沒有要整理的訊息/);
 });
+
+test('「皮可」 lists the commands as buttons; the operator also gets theirs', async () => {
+  const f = fixture([]);
+  await secretaryGateway(msg('皮可'), f.deps());
+  assert.equal(f.calls.length, 0); // free
+  const items = f.sent[0].quickReply.items.map((i: any) => i.action);
+  assert.deepEqual(items.slice(0, 3).map((a: any) => a.text), ['行事曆', '整理', '我這週有什麼事？']);
+  assert.match(items[3].uri, /member\.html\?tab=secretary&view=notes$/);
+  assert.ok(!items.some((a: any) => a.text === '測試導覽'));
+  assert.ok(items.every((a: any) => a.label.length <= 20));
+  const o = fixture([]);
+  await secretaryGateway(msg('皮可'), { ...o.deps(), operator: U });
+  const mine = o.sent[0].quickReply.items.map((i: any) => i.action.text);
+  assert.ok(['測試導覽', '結束測試', '通知更新', '加值碼'].every((w) => mine.includes(w)));
+  assert.ok(o.sent[0].quickReply.items.length <= 13);
+});

@@ -93,6 +93,35 @@ export const greeting = () => [
   { type: 'text', text: `第一步（1/${TOUR.length}）：${TOUR[0].hint}\n點下面的句子，或用自己的話說：`, quickReply: quick([TOUR[0].example]) },
 ];
 
+export const PICO_WORD = '皮可';
+/** The commands, each a quick-reply button: words are sent as messages, pages are opened. */
+export function picoCard(operator: boolean) {
+  const say = (label: string, text = label) => ({ type: 'action', action: { type: 'message', label, text } });
+  const open = (label: string, query: string) => ({ type: 'action', action: { type: 'uri', label, uri: `${MEMBER_URL}?${query}` } });
+  const lines = [
+    '・行事曆：看接下來的行程',
+    '・整理：馬上整理你傳過的訊息',
+    '・句尾加「？」：直接問秘書，例如「我這週有什麼事？」',
+    '・傳截圖：行事曆、課表的圖片直接傳，我幫你讀進去',
+    '・推薦碼：輸入朋友的 APR-XXXX',
+  ];
+  const items = [
+    say('📅 行事曆', '行事曆'),
+    say('🗂️ 整理', '整理'),
+    say('❓ 這週有什麼事', '我這週有什麼事？'),
+    open('📝 備註待辦', 'tab=secretary&view=notes'),
+    open('⏰ 時間與提醒', 'tab=secretary'),
+    open('👑 會員中心', 'tab=member'),
+    open('🎁 推薦好友', 'tab=refer'),
+    open('💬 問題回報', 'tab=report'),
+  ];
+  if (operator) {
+    lines.push('', '管理者：測試導覽、結束測試、通知更新、加值碼');
+    items.push(say('🧪 測試導覽', '測試導覽'), say('結束測試'), say('📣 通知更新', '通知更新'), say('🎟️ 加值碼', '加值碼'));
+  }
+  return { ...card('🐣 皮可在這裡', `點下面的按鈕，或直接輸入：\n${lines.join('\n')}`), quickReply: { items: items.slice(0, 13) } };
+}
+
 /** 4 characters, optional APR- prefix; I, O, 0, 1 are never used. */
 export const refCode = (text: string) =>
   text.trim().toUpperCase().match(/^APR[-\s]?([A-HJ-NP-Z2-9]{4})$/)?.[1] ?? '';
@@ -128,6 +157,12 @@ export async function secretaryGateway(event: any, deps: Deps) {
   const now = deps.now?.() ?? Date.now();
   const today = new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10);
 
+  // 「皮可」: what can be said here, as buttons (free, works for everyone).
+  if (text === PICO_WORD) {
+    const operator = !!deps.operator && userId === deps.operator;
+    await reply(picoCard(operator));
+    return true;
+  }
   if (text === '行事曆') {
     const { data } = await deps.db
       .from('line_oa_kit_sec_events')
