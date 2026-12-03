@@ -1,5 +1,6 @@
 import { BILLING_ACTIONS, billingAction } from '../_shared/oaw-billing.ts';
 import { MEMBER_ACTIONS, memberAction } from '../_shared/aprico-member.ts';
+import { icsFeed } from '../_shared/aprico-sec-ics.ts';
 import { OAW_ACTIONS, oawBuildAction } from '../_shared/oaw-build.ts';
 import { outwardOpen, outwardProject } from '../_shared/oaw-outward.ts';
 import { UPDATE_ACTIONS, oawUpdateAction } from '../_shared/oaw-update.ts';
@@ -53,6 +54,11 @@ Deno.serve(async (req: Request) => {
   if (requestOrigin && !allowedOrigins.has(requestOrigin))
     return response({ error: '來源不允許' }, 403);
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+  // 同步到手機行事曆: calendar apps GET the member's private feed (the token is the key).
+  if (req.method === 'GET' && new URL(req.url).searchParams.has('sec_ics')) {
+    const service = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+    return await icsFeed(new URL(req.url), service).catch(() => new Response('unavailable', { status: 503 }));
+  }
   if (req.method !== 'POST') return response({ error: 'Method not allowed' }, 405);
   try {
     // Bound the stream before parsing; never log bodies or LINE credentials.

@@ -202,3 +202,75 @@ test('the OA menu: 我的會員中心 and the three fixed features', () => {
   assert.match(m.areas[2].action.uri, /tab=secretary&view=notes$/);
   assert.equal(m.areas.reduce((n, a) => n + a.bounds.width, 0), 1200);
 });
+
+// 同步到手機行事曆: a fake database whose filters are applied for real.
+function icsDb(tables: Record<string, any[]>) {
+  const from = (table: string) => {
+    const where: ((r: any) => boolean)[] = [];
+    let patch: any = null;
+    const rows = () => (tables[table] ?? []).filter((r) => where.every((w) => w(r)));
+    const q: any = {
+      select: () => q,
+      update: (v: any) => ((patch = v), q),
+      eq: (k: string, v: any) => (where.push((r) => r[k] === v), q),
+      gte: (k: string, v: any) => (where.push((r) => r[k] >= v), q),
+      order: () => q,
+      limit: () => q,
+      maybeSingle: async () => ({ data: rows()[0] ?? null }),
+      then: (ok: any) => {
+        const hit = rows();
+        if (patch) hit.forEach((r) => Object.assign(r, patch));
+        return ok({ data: hit, error: null });
+      },
+    };
+    return q;
+  };
+  return { from, rpc: async () => ({ data: {} }) };
+}
+
+test('同步到手機行事曆: members only; the link is kept until reset; the feed and one event', async () => {
+  (globalThis as any).Deno ??= { env: { get: () => 'https://x.supabase.co' } };
+  const { buildIcs, icsAction, icsFeed } = await import('../supabase/functions/_shared/aprico-sec-ics.ts');
+  const now = Date.parse('2026-12-03T04:00:00Z');
+  const tables: Record<string, any[]> = {
+    line_oa_kit_subscriptions: [{ line_subject: U, status: 'active', paid_until: '2027-01-01' }],
+    line_oa_kit_sec_users: [{ line_user_id: U, ics_token: null }, { line_user_id: V, ics_token: 'c'.repeat(48) }],
+    line_oa_kit_sec_events: [
+      { id: 1, line_user_id: U, kind: 'event', day: '2026-12-05', time: '09:00', title: '看牙醫', archived: false },
+      { id: 2, line_user_id: U, kind: 'event', day: '2026-12-06', time: '', title: '爬山, 帶水', archived: false },
+      { id: 3, line_user_id: U, kind: 'todo', day: '2026-12-05', time: '', title: '不是行程', archived: false },
+      { id: 4, line_user_id: V, kind: 'event', day: '2026-12-05', time: '', title: '別人的', archived: false },
+    ],
+  };
+  const db = icsDb(tables);
+  // Not a member: no link.
+  assert.equal((await icsAction('sec_ics_link', db, V, respond)).status, 403);
+  const a = await (await icsAction('sec_ics_link', db, U, respond)).json();
+  const token = tables.line_oa_kit_sec_users[0].ics_token;
+  assert.match(token, /^[0-9a-f]{48}$/);
+  assert.equal(a.feed, `https://x.supabase.co/functions/v1/line-oa-kit-studio?sec_ics=${token}`);
+  assert.match(a.apple, /^webcal:/);
+  assert.match(a.google, /^https:\/\/calendar\.google\.com\/calendar\/r\?cid=webcal/);
+  assert.equal((await (await icsAction('sec_ics_link', db, U, respond)).json()).feed, a.feed); // kept
+  await icsAction('sec_ics_reset', db, U, respond);
+  const fresh = tables.line_oa_kit_sec_users[0].ics_token;
+  assert.notEqual(fresh, token);
+  // The feed: only this member's events; the old token no longer works.
+  const get = (qs: string) => icsFeed(new URL(`https://x/f?${qs}`), db, now);
+  assert.equal((await get(`sec_ics=${token}`)).status, 404);
+  assert.equal((await get('sec_ics=xyz')).status, 404);
+  const feed = await (await get(`sec_ics=${fresh}`)).text();
+  assert.match(feed, /SUMMARY:看牙醫\r\n/);
+  assert.match(feed, /DTSTART:20261205T010000Z/); // 09:00 Taipei
+  assert.match(feed, /DTSTART;VALUE=DATE:20261206\r\nDTEND;VALUE=DATE:20261207/);
+  assert.match(feed, /SUMMARY:爬山\\, 帶水/);
+  assert.doesNotMatch(feed, /不是行程|別人的/);
+  // One event (加入行事曆 for iPhone); someone else's event is not found.
+  const one = await (await get(`sec_ics=${fresh}&event=1`)).text();
+  assert.equal((one.match(/BEGIN:VEVENT/g) ?? []).length, 1);
+  assert.equal((await get(`sec_ics=${fresh}&event=4`)).status, 404);
+  // V's token is valid but V is not a member: an empty calendar.
+  const empty = await (await get(`sec_ics=${'c'.repeat(48)}`)).text();
+  assert.doesNotMatch(empty, /VEVENT/);
+  assert.match(buildIcs([]), /^BEGIN:VCALENDAR[\s\S]*END:VCALENDAR\r\n$/);
+});
