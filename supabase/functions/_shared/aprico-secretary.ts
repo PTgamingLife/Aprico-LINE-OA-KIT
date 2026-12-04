@@ -13,6 +13,7 @@ import { eventLine } from './aprico-tour.ts';
 import { digestText, isQuestion, keptText, SEC_FREE_AFTER, SEC_TOUR_FREE, secSettings } from './aprico-sec-model.ts';
 import { organizeUser } from './aprico-sec-tick.ts';
 import { readPicture } from './aprico-sec-image.ts';
+import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } from './aprico-sec-pico.ts';
 
 type Deps = {
   authenticated: boolean;
@@ -181,6 +182,9 @@ export async function secretaryGateway(event: any, deps: Deps) {
   // 「皮可」: what can be said here, as buttons (free, works for everyone).
   if (text === PICO_WORD) {
     const operator = !!deps.operator && userId === deps.operator;
+    // 皮可聊天模式 opens for 5 minutes (see aprico-sec-pico.ts).
+    await deps.db.rpc('line_oa_kit_sec_user', { p_user: userId });
+    await picoOpen(deps.db, userId, now);
     await reply(picoCard(operator));
     return true;
   }
@@ -236,7 +240,7 @@ export async function secretaryGateway(event: any, deps: Deps) {
   }
   // The allowance: real, or simulated in test mode (`used` counts the tour too).
   const simulated = (n: number) => ({ allowed: n > 0, kind: 'free', left: n, used: TEST_TOTAL - n });
-  const commit = async () => {
+  let commit = async () => {
     if (!testing) return (await deps.db.rpc('line_oa_kit_sec_take', { p_user: userId, p_commit: true })).data;
     await deps.db.from('line_oa_kit_sec_users').update({ tour_test: testing - 1 }).eq('line_user_id', userId);
     return simulated(testing - 1);
@@ -325,14 +329,32 @@ export async function secretaryGateway(event: any, deps: Deps) {
     await reply(COURSE_HINT());
     return true;
   }
-  if (!peek?.allowed) {
+  // After the tour, a message is kept for 整理時間; only a question is answered at once.
+  const inTour = peek?.kind === 'free' && !(Number(peek.used) >= SEC_TOUR_FREE);
+  // 皮可聊天模式 (not during the tour): each message counts 0.2, so 4 in 5 need no allowance.
+  const pico = inTour ? { open: false, units: 0 } : await picoState(deps.db, userId, now);
+  if (!(pico.open && !picoCounts(pico.units)) && !peek?.allowed) {
     await reply(limitCard(peek ?? { kind: 'busy' }));
     return true;
   }
-  // After the tour, a message is kept for 整理時間; only a question is answered at once.
-  const inTour = peek.kind === 'free' && !(Number(peek.used) >= SEC_TOUR_FREE);
+  if (pico.open) commit = picoCharge(deps.db, userId, pico.units, now, commit);
   if (image) return pictureTurn(deps, userId, event.message.id, inTour, today, reply, commit);
-  if (!inTour && !isQuestion(text)) {
+  let kind: 'record' | 'question' = isQuestion(text) ? 'question' : 'record';
+  if (pico.open) {
+    const turn = await picoTurn(deps, userId, text, `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, now);
+    if (!turn) {
+      await reply(card('皮可暫時沒聽清楚', '請再傳一次。這一則不會扣次數。'));
+      return true;
+    }
+    if (turn.type === 'chat') {
+      await keepMemories(deps.db, userId, turn.memories, turn.known, now).catch(() => {});
+      await commit();
+      await reply({ type: 'text', text: turn.reply });
+      return true;
+    }
+    kind = turn.type;
+  }
+  if (!inTour && kind === 'record') {
     const { data: me } = await deps.db.from('line_oa_kit_sec_users').select('settings').eq('line_user_id', userId).limit(1).maybeSingle();
     const { error } = await deps.db.from('line_oa_kit_sec_messages').insert([{ line_user_id: userId, text }]);
     if (error) {

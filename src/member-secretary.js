@@ -2,13 +2,14 @@
 // three puzzle pieces (行事曆, 待辦備忘, 專注訓練) that cannot be added or removed. Each piece's
 // 設定 has the same fields as the same piece in the friend's own OA. Tapping a piece offers
 // 打開 (its page) or 設定; the OA menu opens the pages directly (?view=).
+import { memoryView } from './member-memory.js';
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const pad2 = (n) => String(n).padStart(2, '0');
 const today = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 const tw = (iso) => new Date(Date.parse(iso) + 8 * 3600 * 1000).toISOString();
 // The piece's bottom edge, drawn in its own color (a background, not a mask: iOS LINE sometimes painted masked pieces only half).
 const svg = (w, d, color) => `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='${w}' height='12' viewBox='0 0 ${w} 12'%3E%3Cpath fill='${color.replace('#', '%23')}' d='${d}'/%3E%3C/svg%3E")`;
-export const SEC_VIEWS = ['board', 'calendar', 'notes', 'focus'];
+export const SEC_VIEWS = ['board', 'calendar', 'notes', 'focus', 'memory'];
 const PIECES = [
   { view: 'calendar', name: '行事曆', color: '#7c8cf0', edge: [40, 'M0 0H40V5Q30 12 20 5T0 5Z'] },
   { view: 'notes', name: '待辦備忘', color: '#f0b060', edge: [20, 'M0 0H20V2L10 12L0 2Z'] },
@@ -88,20 +89,27 @@ export function secretaryTab(ctx, start) {
     const me = ctx.me();
     const s = me.settings;
     const organize = pick('sec-organize', s.organize);
-    const pushNote = me.remind ? null : h('p', { class: 'muted' }, me.paid ? '提醒目前關閉（在「我的秘書」下方可以打開）。' : '提醒推播只有會員才會收到；整理每個人都有。');
+    // Reminders are off for this friend: members can turn them on right here.
+    const remindBox = !me.remind && me.paid ? h('input', { id: 'sec-sheet-remind', type: 'checkbox', class: 'sec-switch' }) : null;
+    const pushNote = me.remind
+      ? null
+      : remindBox
+        ? [h('label', { class: 'sec-toggle', for: 'sec-sheet-remind' }, remindBox, h('span', {}, '讓 Aprico 秘書傳提醒給我')), h('p', { class: 'muted' }, '提醒目前關閉，打開才會照上面的時間傳到聊天室。')]
+        : h('p', { class: 'muted' }, '提醒推播只有會員才會收到；整理每個人都有。');
+    const remindPart = () => (remindBox?.checked ? { remind: true } : {});
     if (view === 'calendar') {
       const m = timedRow('sec-cal-morning', '早上提醒今天的行程', s.cal.morning);
       const n = timedRow('sec-cal-night', '晚上提醒明天的行程', s.cal.night);
       return sheet('行事曆設定', '在聊天室說「行事曆」，秘書會傳接下來 7 天的行程，並附上打開行事曆頁面的按鈕。要馬上整理請說「整理」。',
         [field('sec-organize', '每天幾點整理', organize), m.row, n.row, pushNote],
-        () => saveSettings({ organize: organize.value, cal: { morning: m.get(), night: n.get() } }));
+        () => saveSettings({ organize: organize.value, cal: { morning: m.get(), night: n.get() }, ...remindPart() }));
     }
     const m = timedRow('sec-todo-morning', '早上把待辦傳給我', s.todo.morning);
     const lay = h('select', { id: 'sec-layout' }, LAYOUTS.map(([k, name]) => h('option', k === s.todo.layout ? { value: k, selected: '' } : { value: k }, name)));
     return sheet('待辦備忘設定', '要做的事和想記下的事放在同一頁。在頁面上長按一則就收進庫存。說「待辦」，秘書會傳還沒收進庫存的待辦和備忘。',
       [field('sec-organize', '每天幾點整理', organize), field('sec-layout', '版型', lay), m.row, pushNote],
       async () => {
-        await saveSettings({ organize: organize.value, todo: { morning: m.get(), layout: lay.value } });
+        await saveSettings({ organize: organize.value, todo: { morning: m.get(), layout: lay.value }, ...remindPart() });
         layout = lay.value;
       });
   }
@@ -129,6 +137,8 @@ export function secretaryTab(ctx, start) {
     );
     const remind = h('input', { id: 'sec-remind', type: 'checkbox', class: 'sec-switch', ...(me.remind ? { checked: '' } : {}) });
     const here = h('input', { id: 'sec-here', type: 'checkbox', class: 'sec-switch', ...(me.settings.here ? { checked: '' } : {}) });
+    // Using the secretary here means its reminders come from here too.
+    here.addEventListener('change', () => here.checked && (remind.checked = true));
     const note = h('p', { class: 'muted', role: 'status' });
     const save = h('button', { class: 'btn3d', type: 'button' }, '儲存');
     save.addEventListener('click', async () => {
@@ -155,6 +165,7 @@ export function secretaryTab(ctx, start) {
         h('p', { class: 'muted' }, left),
         h('div', { class: 'b-plane' }, pieces),
         h('p', { class: 'b-count' }, '🔒 固定的三個功能，不能新增或移除・點拼圖可以打開或設定'),
+        h('button', { class: 'mem-link', type: 'button', onclick: () => (memory.reset(), go('memory')()) }, h('b', {}, '💫 皮可記得的事'), h('small', {}, '聊天時記下的重點・知識星圖')),
       ),
       panel(
         h('h2', {}, '提醒'),
@@ -358,5 +369,6 @@ export function secretaryTab(ctx, start) {
     ];
   }
 
-  return () => ({ board, calendar, notes: notesView, focus })[view]().filter(Boolean);
+  const memory = memoryView(ctx, back);
+  return () => ({ board, calendar, notes: notesView, focus, memory })[view]().filter(Boolean);
 }

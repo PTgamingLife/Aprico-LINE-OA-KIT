@@ -37,6 +37,7 @@ function fixture(take: any[], refer: any = { ok: false, error: 'unknown' }, ownO
         gte: () => q,
         lte: () => q,
         in: () => q,
+        update: () => q,
         order: () => q,
         is: () => q,
         maybeSingle: async () => ({ data: ownOa ? { project_id: 'p', settings: { here } } : null }),
@@ -368,7 +369,7 @@ test('「整理」 organises the kept messages now, without counting a message',
 test('「皮可」 lists the commands as buttons; the operator also gets theirs', async () => {
   const f = fixture([]);
   await secretaryGateway(msg('皮可'), f.deps());
-  assert.equal(f.calls.length, 0); // free
+  assert.ok(!f.calls.some((c) => c[0] === 'line_oa_kit_sec_take')); // free
   const items = f.sent[0].quickReply.items.map((i: any) => i.action);
   assert.deepEqual(items.slice(0, 3).map((a: any) => a.text), ['行事曆', '整理', '我這週有什麼事？']);
   assert.equal(items[3].text, '待辦');
