@@ -6,8 +6,9 @@ import { icsAction } from './aprico-sec-ics.ts';
 import { claudeText } from './metered-text.ts';
 import release from './oaw-release.json' with { type: 'json' };
 import { remindOn, secSettings } from './aprico-sec-model.ts';
+import { MEMORY_CATEGORIES, memoriesOf } from './aprico-sec-pico.ts';
 
-export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings', 'sec_ics_link', 'sec_ics_reset'];
+export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings', 'sec_ics_link', 'sec_ics_reset', 'sec_memories', 'sec_forget'];
 const NOTE_KINDS = ['todo', 'memo', 'remind'];
 export const BASE_PRICE = { month: 180, year: 1800 };
 /** 3 referrals → 10% off, 5 → 20% off. */
@@ -36,7 +37,23 @@ async function notes(db: any, subject: string, stash: boolean, respond: Respond)
   return respond({ stash, notes: data ?? [] });
 }
 
+/** 皮可記得的事: what 皮可 learned while chatting, for the 知識星圖 (類別 → 主題 → 重點). */
+const memories = async (db: any, subject: string, respond: Respond) =>
+  respond({ memories: await memoriesOf(db, subject, 300) });
+
 export async function memberAction(b: any, db: any, subject: string, respond: Respond) {
+  if (b.action === 'sec_memories') return memories(db, subject, respond);
+  if (b.action === 'sec_forget') {
+    // Forget one fact, or a whole 主題 of a 類別; only the friend's own.
+    let q = db.from('line_oa_kit_sec_memories').delete().eq('line_user_id', subject);
+    if (Number.isSafeInteger(b.id) && b.id > 0) q = q.eq('id', b.id);
+    else if ((MEMORY_CATEGORIES as readonly string[]).includes(b.category) && typeof b.topic === 'string' && b.topic.length > 0 && b.topic.length <= 12)
+      q = q.eq('category', b.category).eq('topic', b.topic);
+    else return respond({ error: '資料格式不正確' }, 400);
+    const { error } = await q;
+    if (error) return respond({ error: '暫時無法刪除，請稍後再試' }, 503);
+    return memories(db, subject, respond);
+  }
   if (b.action === 'sec_notes') return notes(db, subject, b.stash === true, respond);
   if (b.action === 'sec_hold') {
     // A long press moves one item to 庫存 or back; only the friend's own notes.

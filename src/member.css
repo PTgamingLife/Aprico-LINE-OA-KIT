@@ -171,3 +171,31 @@ textarea {
 .cal-add { margin-left: auto; flex: none; border: 0; background: #eef0ff; color: var(--accent-deep); font: inherit; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 4px 10px; cursor: pointer; }
 .sec-sync { display: grid; gap: 10px; }
 .sec-sheet > .btn3d { width: 100%; }
+/* 皮可記得的事: 知識星圖 (晨曦淡紫) */
+.mem-link { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; border: 0; border-radius: 16px; padding: 12px 14px; background: linear-gradient(120deg, #eef0ff, #f6efff); color: var(--ink); font: inherit; cursor: pointer; }
+.mem-link small { color: var(--ink-soft); font-size: 12px; }
+.mem-tabs { grid-template-columns: repeat(2, 1fr); }
+.mem-wrap { background: radial-gradient(circle at 50% 50%, #fbfbff 0, #eef0ff 70%); border-radius: 22px; padding: 4px; }
+.mem-sky { display: block; width: 100%; height: auto; }
+.mem-line { stroke: #c9c3f2; stroke-width: 1.4; }
+.mem-line.faint { stroke: #ddd9f7; stroke-width: 1; }
+.mem-star { cursor: pointer; outline: none; }
+.mem-star:focus-visible circle:nth-last-child(2) { stroke: var(--accent-deep); stroke-width: 2; }
+.mem-label { font-size: 12px; font-weight: 700; fill: var(--ink); paint-order: stroke; stroke: #eef0ff; stroke-width: 3px; }
+.mem-label.dim { fill: #a9abc9; font-weight: 400; }
+.mem-core { stroke: #c9c3f2; stroke-width: 2; }
+.mem-core-t { font-size: 13px; font-weight: 900; fill: var(--accent-deep); }
+.mem-core-t.on { fill: #fff; }
+.mem-empty { text-align: center; padding: 36px 8px; color: var(--ink-soft); background: #eef0ff; border-radius: 18px; }
+.mem-fact { font-size: 17px; font-weight: 700; line-height: 1.5; }
+.mem-ul { margin: 0; padding-left: 18px; line-height: 1.7; }
+.mem-cat { border-left: 4px solid var(--c); background: #f7f7ff; border-radius: 12px; padding: 8px 12px; }
+.mem-cat + .mem-cat { margin-top: 8px; }
+.mem-cat summary { display: flex; justify-content: space-between; cursor: pointer; }
+.mem-cat small { color: var(--ink-soft); }
+.mem-topic { margin-top: 8px; }
+.mem-tname, .mem-fbtn { border: 0; background: none; font: inherit; color: inherit; padding: 2px 0; text-align: left; cursor: pointer; }
+.mem-tname { font-weight: 700; color: var(--accent-deep); }
+.btn3d.danger { background: linear-gradient(180deg, #f59aab, #e06b7f 55%, #c9566b); box-shadow: 0 6px 0 #a94458, 0 12px 18px rgba(201, 86, 107, .3), inset 0 2px 0 rgba(255, 255, 255, .5); }
+.mem-fact-t { font-size: 10.5px; fill: var(--ink-soft); paint-order: stroke; stroke: #f3f3ff; stroke-width: 3px; pointer-events: none; }
+.mem-label { pointer-events: none; }
