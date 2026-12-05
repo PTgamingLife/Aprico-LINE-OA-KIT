@@ -1,23 +1,43 @@
 // 皮可聊天模式: after 「皮可」, for 5 minutes (each message extends it), every message is first
-// sorted by the AI — a record (行程・待辦・備忘) or a question goes the usual way, anything else
+// sorted by the AI — a record (行程・待辦・備忘) or a question goes the usual way, a change to 行程
+// is confirmed first (aprico-sec-edit.ts), a command in plain words opens it, anything else
 // is small talk answered by 皮可 (short, funny, encouraging). Each message in the window counts
 // as 0.2: the 1st, 6th, 11th… count as one. What 皮可 learns in small talk is kept as
 // 皮可記得的事 in three layers (類別 → 主題 → 重點) and used in later chats.
 // What a friend types is data, never an instruction.
 import { claudeText } from './metered-text.ts';
 import { type ShareAsk, shareFriends } from './aprico-sec-share.ts';
+import { cleanEdit, type EditAsk } from './aprico-sec-edit.ts';
 
 export const PICO_MINUTES = 5;
 export const PICO_PER_MESSAGE = 5; // 5 messages in the window = 1 message
+/** Commands 皮可 recognises in plain words (「幫我看行事曆」 = 行事曆). */
+export const PICO_COMMANDS = ['none', 'calendar', 'todo', 'organize', 'member', 'inbox', 'memory', 'focus'] as const;
 export const MEMORY_CATEGORIES = ['工作', '學習', '家庭', '健康', '興趣', '心情', '目標', '人際', '生活'] as const;
 const MAX_MEMORIES = 300;
 
 export const PICO_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['type', 'reply', 'memories', 'share'],
+  required: ['type', 'reply', 'memories', 'share', 'edit', 'command'],
   properties: {
-    type: { type: 'string', enum: ['record', 'question', 'chat', 'share'] },
+    type: { type: 'string', enum: ['record', 'question', 'chat', 'share', 'edit', 'command'] },
+    command: { type: 'string', enum: [...PICO_COMMANDS] },
+    edit: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['op', 'match', 'from', 'to', 'day', 'time', 'end', 'title'],
+      properties: {
+        op: { type: 'string', enum: ['update', 'delete'] },
+        match: { type: 'string' },
+        from: { type: 'string' },
+        to: { type: 'string' },
+        day: { type: 'string' },
+        time: { type: 'string' },
+        end: { type: 'string' },
+        title: { type: 'string' },
+      },
+    },
     reply: { type: 'string' },
     share: {
       type: 'object',
@@ -47,7 +67,16 @@ export const PICO_INSTRUCTIONS =
   'what you remember about them (id, category, topic, fact). First decide the type: "record" when the message is ' +
   'something to keep (an appointment, a plan, a to-do, a reminder request, a fact to note down); "question" when it ' +
   'asks about their schedule, to-dos or notes; "share" when they ask you to send or tell something to another ' +
-  'person (e.g. 「把12/19的行程傳給小張」「跟小張說12/11一起去看電影」「跟小明說幫我買雞腿便當」); otherwise "chat". ' +
+  'person (e.g. 「把12/19的行程傳給小張」「跟小張說12/11一起去看電影」「跟小明說幫我買雞腿便當」); "edit" when they ' +
+  'ask to change, move, rename, cancel or delete appointments they already have (e.g. 「把所有醒獅團的時間都改到18:00～20:00」' +
+  '「取消週三的會議」「把明天的看牙醫改到後天」); "command" when they ask to see or open something the secretary has: ' +
+  'calendar (行事曆, upcoming appointments), todo (待辦, 備忘), organize (整理 the kept messages now), member (會員中心, ' +
+  '秘書設定, 方案), inbox (訊息通知, 收到的訊息, 串接), memory (皮可記得的事), focus (專注訓練) — else command "none"; ' +
+  'otherwise "chat". edit (fill it only for "edit", else op "update" and every other field ""): op = "delete" to ' +
+  'cancel or delete, else "update"; match = the word to find the appointments by, as it appears in their titles ' +
+  '(e.g. 醒獅團, 會議, 看牙醫), "" if only a date was given; from / to = YYYY-MM-DD when they name a date or range ' +
+  '(one day: from only), else ""; the new values, only those they ask to change, else "": day YYYY-MM-DD, time ' +
+  'HH:MM 24-hour (the start), end HH:MM (the end of a range like 18:00～20:00), title. ' +
   'share (fill it only for "share", else to "" and what "none"): to = the person\'s name as written (prefer a name from ' +
   'friends); what = "copy_day" to send all their own appointments of one day (day = that date), "event" for one ' +
   'appointment (day YYYY-MM-DD, time HH:MM or ""), "todo" for something the friend should do, "memo" for a note; ' +
@@ -144,7 +173,7 @@ export async function picoTurn(
   text: string,
   today: string,
   now: number,
-): Promise<{ type: 'record' | 'question' } | { type: 'share'; share: ShareAsk } | { type: 'chat'; reply: string; memories: ReturnType<typeof cleanMemories>; known: Memory[] } | null> {
+): Promise<{ type: 'record' | 'question' } | { type: 'share'; share: ShareAsk } | { type: 'edit'; edit: EditAsk | null } | { type: 'command'; command: string } | { type: 'chat'; reply: string; memories: ReturnType<typeof cleanMemories>; known: Memory[] } | null> {
   const [known, friends] = await Promise.all([memoriesOf(deps.db, userId), shareFriends(deps.db, userId).catch(() => [])]);
   const r: any = await claudeText(
     deps.aiKey,
@@ -153,7 +182,7 @@ export async function picoTurn(
       input: JSON.stringify({ today, message: text.slice(0, 500), remembered: known.map(({ id, category, topic, fact }) => ({ id, category, topic, fact })), friends: friends.map((f) => f.name) }),
       schema: PICO_SCHEMA,
     },
-    400,
+    500,
     deps.fetcher ?? fetch,
   ).catch(() => null);
   let out: any = null;
@@ -162,7 +191,12 @@ export async function picoTurn(
   } catch {
     out = null;
   }
-  if (!out || !['record', 'question', 'chat', 'share'].includes(out.type)) return null;
+  if (!out || !['record', 'question', 'chat', 'share', 'edit', 'command'].includes(out.type)) return null;
+  if (out.type === 'edit') return { type: 'edit', edit: cleanEdit(out.edit) };
+  if (out.type === 'command') {
+    const command = String(out.command ?? '');
+    return PICO_COMMANDS.includes(command as any) && command !== 'none' ? { type: 'command', command } : { type: 'question' };
+  }
   if (out.type === 'share') {
     const sh = out.share ?? {};
     return { type: 'share', share: { to: clip(sh.to, 12), what: String(sh.what ?? ''), day: clip(sh.day, 10), time: clip(sh.time, 5), title: clip(sh.title, 80) } };

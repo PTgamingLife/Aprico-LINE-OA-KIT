@@ -131,7 +131,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
         .maybeSingle(),
       db
         .from('line_oa_kit_sec_events')
-        .select('id,day,time,title')
+        .select('id,day,time,end_time,title')
         .eq('line_user_id', subject)
         .eq('kind', 'event')
         .eq('archived', false)

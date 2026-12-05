@@ -1,0 +1,166 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyEdit, cleanEdit, EDIT_PREFIX, editCard, editData, patchOf } from '../supabase/functions/_shared/aprico-sec-edit.ts';
+import { secretaryGateway } from '../supabase/functions/_shared/aprico-secretary.ts';
+import { buildIcs } from '../supabase/functions/_shared/aprico-sec-ics.ts';
+import { eventLine } from '../supabase/functions/_shared/aprico-tour.ts';
+import { digestRows } from '../supabase/functions/_shared/aprico-sec-model.ts';
+
+const U = 'U' + 'a'.repeat(32);
+const V = 'U' + 'b'.repeat(32);
+// A fake database: tables are arrays and filters are applied for real.
+function fakeDb(tables: Record<string, any[]>, take: () => any) {
+  const calls: any[] = [];
+  let nextId = 100;
+  const from = (table: string) => {
+    tables[table] ??= [];
+    const where: ((r: any) => boolean)[] = [];
+    let mode = 'select',
+      patch: any = null,
+      head = false;
+    const rows = () => tables[table].filter((r) => where.every((w) => w(r)));
+    const q: any = {
+      select: (_c?: string, o?: any) => ((head = !!o?.head), q),
+      update: (v: any) => ((mode = 'update'), (patch = v), q),
+      delete: () => ((mode = 'delete'), q),
+      insert: async (v: any[]) => (tables[table].push(...v.map((r) => ({ id: nextId++, weight: 1, ...r }))), { error: null }),
+      eq: (k: string, v: any) => (where.push((r) => r[k] === v), q),
+      in: (k: string, v: any[]) => (where.push((r) => v.includes(r[k])), q),
+      is: (k: string, v: any) => (where.push((r) => (r[k] ?? null) === v), q),
+      gte: (k: string, v: any) => (where.push((r) => r[k] >= v), q),
+      lte: (k: string, v: any) => (where.push((r) => r[k] <= v), q),
+      order: () => q,
+      limit: () => q,
+      maybeSingle: async () => ({ data: rows()[0] ?? null }),
+      then: (ok: any) => {
+        const hit = rows();
+        if (mode === 'update') hit.forEach((r) => Object.assign(r, patch));
+        if (mode === 'delete') tables[table] = tables[table].filter((r) => !hit.includes(r));
+        return ok({ data: head ? null : hit, count: hit.length, error: null });
+      },
+    };
+    return q;
+  };
+  const rpc = async (name: string, args: any) => {
+    calls.push([name, args]);
+    if (name === 'line_oa_kit_sec_take') return { data: take() };
+    if (name === 'line_oa_kit_sec_user') {
+      if (!tables.line_oa_kit_sec_users.some((u) => u.line_user_id === args.p_user)) tables.line_oa_kit_sec_users.push({ line_user_id: args.p_user, settings: {} });
+      return { data: tables.line_oa_kit_sec_users.find((u) => u.line_user_id === args.p_user) };
+    }
+    return { data: null };
+  };
+  return { db: { from, rpc }, calls };
+}
+const ai = (payloads: any[]) => async () =>
+  new Response(JSON.stringify({ model: 'm', id: 'm', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(payloads.shift()) }] }));
+const msg = (text: string) => ({ type: 'message', replyToken: 'r', source: { type: 'user', userId: U }, message: { type: 'text', text } });
+const NOW = Date.parse('2026-12-05T11:45:00Z'); // 19:45 in Taipei
+const none = { op: 'update', match: '', from: '', to: '', day: '', time: '', end: '', title: '' };
+const pico = (edit: any, type = 'edit', command = 'none') => ({ type, reply: '', memories: [], share: { to: '', what: 'none', day: '', time: '', title: '' }, edit: { ...none, ...edit }, command });
+const postback = (data: string) => ({ type: 'postback', replyToken: 'r', source: { type: 'user', userId: U }, postback: { data } });
+function setup() {
+  const tables: Record<string, any[]> = {
+    line_oa_kit_sec_users: [{ line_user_id: U, settings: {}, pico_until: '2026-12-05T11:49:00Z', pico_units: 1 }],
+    line_oa_kit_sec_memories: [],
+    line_oa_kit_runtime_keys: [],
+    line_oa_kit_sec_link: [],
+    line_oa_kit_sec_events: [
+      { id: 1, line_user_id: U, kind: 'event', archived: false, day: '2026-12-01', time: '19:00', end_time: '', title: '醒獅團練習' },
+      { id: 2, line_user_id: U, kind: 'event', archived: false, day: '2026-12-07', time: '19:00', end_time: '21:00', title: '醒獅團練習' },
+      { id: 3, line_user_id: U, kind: 'event', archived: false, day: '2026-12-14', time: '', end_time: '', title: '醒獅團表演' },
+      { id: 4, line_user_id: U, kind: 'event', archived: false, day: '2026-12-09', time: '10:00', end_time: '', title: '週會' },
+      { id: 5, line_user_id: V, kind: 'event', archived: false, day: '2026-12-08', time: '19:00', end_time: '', title: '醒獅團' },
+    ],
+  };
+  const { db } = fakeDb(tables, () => ({ allowed: true, kind: 'member', left: 18, used: 2 }));
+  const sent: any[] = [];
+  const payloads: any[] = [];
+  const deps = { authenticated: true, db, aiKey: 'k', fetcher: ai(payloads), now: () => NOW, reply: async (_t: string, m: any[]) => void sent.push(...m) };
+  return { tables, db, sent, payloads, deps };
+}
+const ev = (t: Record<string, any[]>, id: number) => t.line_oa_kit_sec_events.find((r) => r.id === id);
+const buttons = (card: any) => card.contents.footer.contents.map((b: any) => b.action);
+
+test('皮可改行程: what to change is read, nothing to find it by or nothing to change is refused', () => {
+  assert.equal(cleanEdit({ ...none, match: '醒獅團' }), null);
+  assert.equal(cleanEdit({ ...none, time: '18:00' }), null);
+  assert.deepEqual(cleanEdit({ ...none, match: '醒獅團', time: '18:00', end: '17:00', day: '12/7' }), { ...none, match: '醒獅團', time: '18:00' });
+  assert.equal(cleanEdit({ ...none, op: 'delete', from: '2026-12-09' })?.op, 'delete');
+  const r = { id: 1, day: '2026-12-07', time: '19:00', end_time: '21:00', title: 'x' };
+  assert.deepEqual(patchOf(r, { ...none, op: 'update', time: '18:00', end: '20:00' } as any), { day: '2026-12-07', time: '18:00', end_time: '20:00', title: 'x' });
+  assert.deepEqual(patchOf(r, { ...none, op: 'update', time: '18:00' } as any), { day: '2026-12-07', time: '18:00', end_time: '', title: 'x' });
+  assert.deepEqual(patchOf(r, { ...none, op: 'update', end: '22:00' } as any), { day: '2026-12-07', time: '19:00', end_time: '22:00', title: 'x' });
+  assert.ok(editData({ ...none, op: 'update', title: '很長'.repeat(20) } as any, Array.from({ length: 15 }, (_, i) => 1000000 + i), NOW).length <= 300);
+});
+
+test('皮可改行程: a confirmation card lists only the friend\'s own upcoming matches; 確認 changes them', async () => {
+  const { tables, sent, payloads, deps } = setup();
+  payloads.push(pico({ match: '醒獅團', time: '18:00', end: '20:00' }));
+  await secretaryGateway(msg('把所有醒獅團的時間都改到18:00～20:00'), deps);
+  assert.equal(sent.length, 1);
+  const card = sent[0];
+  assert.equal(card.type, 'flex');
+  assert.match(card.altText, /確認修改 2 筆/);
+  const body = JSON.stringify(card.contents.body);
+  assert.match(body, /18:00–20:00/);
+  assert.match(body, /19:00–21:00/);
+  assert.doesNotMatch(body, /12\/1（/); // the past one is left alone
+  const [cancel, ok] = buttons(card);
+  assert.equal(cancel.data, EDIT_PREFIX + 'cancel');
+  assert.deepEqual(JSON.parse(ok.data.slice(EDIT_PREFIX.length)).i, [2, 3]);
+  // Nothing changed yet.
+  assert.equal(ev(tables, 2).time, '19:00');
+  sent.length = 0;
+  await secretaryGateway(postback(ok.data), deps);
+  assert.deepEqual(sent, [{ type: 'text', text: '✅ 已修改 2 筆行程，打開行事曆就能看到。' }]);
+  assert.deepEqual([ev(tables, 2).time, ev(tables, 2).end_time, ev(tables, 3).time, ev(tables, 3).end_time], ['18:00', '20:00', '18:00', '20:00']);
+  assert.equal(ev(tables, 1).time, '19:00');
+  assert.equal(ev(tables, 5).time, '19:00');
+});
+
+test('皮可刪行程: 確認刪除 deletes, 取消 keeps, an old card or someone else\'s ids do nothing', async () => {
+  const { tables, sent, payloads, deps } = setup();
+  payloads.push(pico({ op: 'delete', match: '週會', from: '2026-12-09' }));
+  await secretaryGateway(msg('取消週三的週會'), deps);
+  const [, ok] = buttons(sent[0]);
+  assert.match(sent[0].altText, /確認刪除 1 筆/);
+  sent.length = 0;
+  await secretaryGateway(postback(EDIT_PREFIX + 'cancel'), deps);
+  assert.equal(sent[0].text, '好，不改了 👌');
+  assert.ok(ev(tables, 4));
+  await secretaryGateway(postback(ok.data), deps);
+  assert.equal(ev(tables, 4), undefined);
+  sent.length = 0;
+  await secretaryGateway(postback(ok.data), deps); // pressed twice
+  assert.equal(sent[0].text, '這些行程已經改過或不在了。');
+  // Someone else's id, or a card past its 30 minutes.
+  assert.equal(await applyEdit(deps.db, U, EDIT_PREFIX + JSON.stringify({ o: 'd', i: [5], x: NOW / 60000 + 5 }), NOW), '這些行程已經改過或不在了。');
+  assert.ok(ev(tables, 5));
+  assert.match(await applyEdit(deps.db, U, EDIT_PREFIX + JSON.stringify({ o: 'd', i: [2], x: NOW / 60000 - 1 }), NOW), /過期/);
+  assert.ok(ev(tables, 2));
+});
+
+test('皮可改行程: nothing found or unclear asks again; a plain-word command opens it', async () => {
+  const { sent, payloads, deps } = setup();
+  payloads.push(pico({ match: '游泳', time: '18:00' }));
+  await secretaryGateway(msg('把游泳改到六點'), deps);
+  assert.match(JSON.stringify(sent[0]), /找不到這些行程/);
+  payloads.push(pico({ match: '游泳' }));
+  await secretaryGateway(msg('游泳要改'), deps);
+  assert.match(sent[1].text, /要改哪些行程/);
+  payloads.push(pico({}, 'command', 'calendar'));
+  await secretaryGateway(msg('幫我看一下行事曆'), deps);
+  assert.match(JSON.stringify(sent[2]), /接下來 7 天/);
+  payloads.push(pico({}, 'command', 'inbox'));
+  await secretaryGateway(msg('有人傳訊息給我嗎'), deps);
+  assert.match(JSON.stringify(sent[3]), /tab=inbox/);
+  assert.equal(payloads.length, 0);
+});
+
+test('行程的結束時間: shown in lists, the phone calendar and kept by 整理', () => {
+  assert.equal(eventLine({ day: '2026-12-07', time: '18:00', end_time: '20:00', title: '醒獅團' }), '12/07（一） 18:00–20:00 醒獅團');
+  assert.match(buildIcs([{ id: 1, day: '2026-12-07', time: '18:00', end_time: '20:00', title: '醒獅團' }]), /DTSTART:20261207T100000Z\r\nDTEND:20261207T120000Z/);
+  const rows = digestRows({ events: [{ date: '2026-12-07', time: '18:00', end: '20:00', title: '醒獅團' }, { date: '2026-12-08', time: '18:00', end: '17:00', title: 'x' }] }, U, '2026-12-05');
+  assert.deepEqual(rows.map((r: any) => r.end_time), ['20:00', '']);
+});

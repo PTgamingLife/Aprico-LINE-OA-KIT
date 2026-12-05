@@ -10,14 +10,16 @@ const pad2 = (n) => String(n).padStart(2, '0');
 const today = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 const tw = (iso) => new Date(Date.parse(iso) + 8 * 3600 * 1000).toISOString();
 const TIMES = Array.from({ length: 48 }, (_, i) => `${pad2(Math.floor(i / 2))}:${i % 2 ? '30' : '00'}`);
+/** 「18:00–20:00」 or 「18:00」 (a 行程 may have an end time). */
+const span = (e) => (e.time ? (e.end_time ? `${e.time}–${e.end_time}` : e.time) : '');
 const LAYOUTS = [['wall', '筆記牆'], ['list', '列表'], ['timeline', '時間軸']];
 const KIND = { todo: '待辦', memo: '備忘', remind: '提醒' };
 export const RECORD_VIEWS = ['calendar', 'notes'];
 
 export function secretaryTab(ctx, start) {
   const { h, panel, api } = ctx;
-  let view = RECORD_VIEWS.includes(start) ? start : 'calendar'; // 行事曆・待辦's half
-  let sub = null; // 'memory' while 皮可記得的事 is open on 會員中心
+  let view = RECORD_VIEWS.includes(start) ? start : 'calendar'; // 行事曆・待辦's half (start 'memory' opens 皮可記得的事)
+  let sub = start === 'memory' ? 'memory' : null; // 'memory' while 皮可記得的事 is open on 會員中心
   let calMonth = today().slice(0, 7);
   let calDay = today();
   let layout = null; // 待辦備忘 版型: the friend's setting until they pick another tab
@@ -145,7 +147,7 @@ export function secretaryTab(ctx, start) {
         grid,
         h('h2', {}, title),
         list.length
-          ? list.map((e) => h('div', { class: 'cal-event' }, h('time', {}, e.time || '整天'), h('b', {}, e.title), me.paid && e.id ? h('button', { class: 'cal-add', type: 'button', 'aria-label': `把「${e.title}」加入手機行事曆`, onclick: () => addOne(e) }, '加入') : null))
+          ? list.map((e) => h('div', { class: 'cal-event' }, h('time', {}, e.time || '整天', e.time && e.end_time ? h('small', {}, `–${e.end_time}`) : null), h('b', {}, e.title), me.paid && e.id ? h('button', { class: 'cal-add', type: 'button', 'aria-label': `把「${e.title}」加入手機行事曆`, onclick: () => addOne(e) }, '加入') : null))
           : h('p', { class: 'muted' }, me.events.length ? '這天沒有行程。' : `還沒有行程。把行程傳到聊天室，${me.settings.organize} 整理後會出現在這裡。`),
       ),
       syncPanel(me),
@@ -196,7 +198,8 @@ export function secretaryTab(ctx, start) {
     if (/^\d{2}:\d{2}$/.test(e.time)) {
       const start = new Date(`${e.day}T${e.time}:00+08:00`);
       const z = (t) => t.toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
-      dates = `${z(start)}/${z(new Date(start.getTime() + 3600000))}`;
+      const end = /^\d{2}:\d{2}$/.test(e.end_time || '') && e.end_time > e.time ? new Date(`${e.day}T${e.end_time}:00+08:00`) : new Date(start.getTime() + 3600000);
+      dates = `${z(start)}/${z(end)}`;
     } else dates = `${d}/${new Date(Date.parse(e.day + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10).replace(/-/g, '')}`;
     return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(e.title)}&dates=${dates}&ctz=Asia%2FTaipei`;
   }
@@ -206,7 +209,7 @@ export function secretaryTab(ctx, start) {
     const google = h('button', { class: 'btn3d', type: 'button' }, 'Google 日曆');
     const cancel = h('button', { class: 'btn3d ghost', type: 'button' }, '取消');
     const dlg = h('dialog', { class: 'sec-sheet', 'aria-label': '加入行事曆' },
-      h('h2', {}, '加入行事曆'), h('p', { class: 'muted' }, `${e.day.slice(5).replace('-', '/')} ${e.time || '整天'} ${e.title}`), h('div', { class: 'sec-acts' }, apple, google), cancel, note);
+      h('h2', {}, '加入行事曆'), h('p', { class: 'muted' }, `${e.day.slice(5).replace('-', '/')} ${span(e) || '整天'} ${e.title}`), h('div', { class: 'sec-acts' }, apple, google), cancel, note);
     const close = () => (dlg.close(), dlg.remove());
     dlg.addEventListener('cancel', () => dlg.remove());
     cancel.addEventListener('click', close);

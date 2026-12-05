@@ -2,7 +2,7 @@
 // 待辦備忘, 專注訓練 — like a secretary-edition orb that cannot be changed: only its two times
 // can (整理時間, 提醒時間). Messages are kept and organised once a day; members also get the
 // morning reminder and their 定時提醒 pushed. What a user types is data, never an instruction.
-import { eventLine } from './aprico-tour.ts';
+import { eventLine, timeSpan } from './aprico-tour.ts';
 
 export const SEC_TOUR_FREE = 5; // the tour's messages: not counted against the 10
 export const SEC_FREE_AFTER = 10; // free messages after the tour
@@ -72,7 +72,7 @@ export const DIGEST_SCHEMA = {
   properties: {
     events: {
       type: 'array',
-      items: { type: 'object', additionalProperties: false, required: ['date', 'time', 'title'], properties: { date: S, time: S, title: S } },
+      items: { type: 'object', additionalProperties: false, required: ['date', 'time', 'end', 'title'], properties: { date: S, time: S, end: S, title: S } },
     },
     todos: LIST,
     memos: LIST,
@@ -85,7 +85,7 @@ export const DIGEST_SCHEMA = {
 export const DIGEST_INSTRUCTIONS =
   'You organise one day of LINE messages a user sent to their secretary. Input: today (Asia/Taipei, with ' +
   'weekday) and the messages, each with the time it was sent. Sort what they hold into: events (calendar ' +
-  'entries with date YYYY-MM-DD resolved from the time the message was sent, time HH:MM 24-hour or "" and a ' +
+  'entries with date YYYY-MM-DD resolved from the time the message was sent, time HH:MM 24-hour or "", end HH:MM when an end time is given (e.g. 18:00～20:00) else "", and a ' +
   'short title), todos (things to do with no date, short phrases), memos (facts or notes worth keeping, short ' +
   'phrases) and reminds (repeating reminders the user asked for: time HH:MM and text). Merge duplicates, keep ' +
   'each item under 40 characters, skip greetings and small talk. Never record passwords, ID numbers or ' +
@@ -102,7 +102,7 @@ export function digestRows(out: any, userId: string, today: string) {
   const events = (Array.isArray(out?.events) ? out.events : [])
     .filter((e: any) => /^\d{4}-\d{2}-\d{2}$/.test(e?.date ?? '') && clip(e?.title, 80))
     .slice(0, 20)
-    .map((e: any) => ({ ...base, kind: 'event', day: e.date as string, time: HHMM.test(e.time) ? (e.time as string) : '', title: clip(e.title, 80) }));
+    .map((e: any) => ({ ...base, kind: 'event', day: e.date as string, time: HHMM.test(e.time) ? (e.time as string) : '', end_time: HHMM.test(e.time) && HHMM.test(e.end) && e.end > e.time ? (e.end as string) : '', title: clip(e.title, 80) }));
   const reminds = (Array.isArray(out?.reminds) ? out.reminds : [])
     .filter((r: any) => HHMM.test(r?.time ?? '') && clip(r?.text, 60))
     .slice(0, 5)
@@ -115,7 +115,7 @@ export function digestRows(out: any, userId: string, today: string) {
   ];
 }
 
-type Row = { kind: string; day: string; time: string; title: string };
+type Row = { kind: string; day: string; time: string; end_time?: string; title: string };
 /** The pushed summary of one organised day (members only). */
 export function digestText(rows: Row[]) {
   const part = (kind: string, head: string, line: (r: Row) => string) => {
@@ -140,7 +140,7 @@ export function morningText(events: Row[] | null, todos: Row[] | null) {
   if (!events?.length && !todos?.length) return '';
   return [
     '☀️ 早安，今天的安排：',
-    events ? (events.length ? events.map((e) => `${e.time || '整天'} ${e.title}`).join('\n') : '今天沒有行程。') : '',
+    events ? (events.length ? events.map((e) => `${timeSpan(e) || '整天'} ${e.title}`).join('\n') : '今天沒有行程。') : '',
     todos?.length ? `\n還沒完成的待辦：\n${todos.slice(0, 10).map((t) => `・${t.title}`).join('\n')}` : '',
   ]
     .filter(Boolean)
@@ -150,7 +150,7 @@ export function morningText(events: Row[] | null, todos: Row[] | null) {
 /** The evening reminder: tomorrow's events. Empty when there are none. */
 export function nightText(events: Row[]) {
   if (!events.length) return '';
-  return ['🌙 明天的行程：', ...events.map((e) => `${e.time || '整天'} ${e.title}`)].join('\n');
+  return ['🌙 明天的行程：', ...events.map((e) => `${timeSpan(e) || '整天'} ${e.title}`)].join('\n');
 }
 
 /** The reply when a message is kept for later. */
