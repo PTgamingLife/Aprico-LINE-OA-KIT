@@ -229,3 +229,5 @@ textarea {
 .rec-tabs { grid-template-columns: repeat(2, 1fr); margin-bottom: 12px; }
 .sec-sub { margin: 14px 0 4px; font-size: 14px; color: var(--accent-deep); }
 .fo-build { font-size: 22px; font-weight: 900; text-align: center; padding: 18px 0; background: #eef0ff; border-radius: 18px; color: var(--accent-deep); }
+.mc-tabs { margin-bottom: 12px; } .mc-tabs button { font-size: 12.5px; }
+.tabs .ib-badge { margin-left: 3px; min-width: 16px; padding: 0 4px; font-size: 10px; vertical-align: 2px; }
