@@ -23,6 +23,9 @@ const q = (k) => params.get(k) ?? state.get(k);
 const OLD = { calendar: 'records', notes: 'records', focus: 'focus', inbox: 'inbox' };
 let tab = TABS.some(([id]) => id === q('tab')) ? q('tab') : q('tab') === 'secretary' ? (OLD[q('view')] ?? 'member') : 'member';
 const startView = RECORD_VIEWS.includes(q('view')) ? q('view') : 'calendar';
+// 會員中心's own three pages.
+const MEMBER_PAGES = [['info', '👤 會員資訊'], ['secretary', '⚙️ 秘書設定'], ['refer', '🎁 推薦・回報']];
+let memberPage = ['refer', 'report'].includes(q('tab')) ? 'refer' : q('tab') === 'secretary' && !OLD[q('view')] ? 'secretary' : 'info';
 let plan = 'month';
 let me = null;
 
@@ -107,7 +110,15 @@ function promo() {
 }
 
 function member() {
-  if (secretary.inSub()) return secretary.settings();
+  const tabs = h('div', { class: 'sec-layouts mc-tabs', role: 'group', 'aria-label': '會員中心' },
+    MEMBER_PAGES.map(([k, name]) =>
+      h('button', { type: 'button', class: k === memberPage ? 'on' : '', 'aria-pressed': String(k === memberPage), onclick: () => (secretary.home(), (memberPage = k), render()) }, name)));
+  if (memberPage === 'secretary') return [tabs, ...secretary.settings()];
+  if (memberPage === 'refer') return [tabs, gift(), ...refer(), ...report()];
+  return [tabs, ...memberInfo()];
+}
+
+function memberInfo() {
   const status = h('p', { class: 'error' });
   const left = me.tour
     ? '先完成五步教學（不算次數），之後有 10 則免費訊息。'
@@ -182,6 +193,10 @@ function member() {
       h('a', { class: 'btn3d navigator', href: './navigator.html' }, '前往領航者建置中心'),
     ),
   );
+  return out;
+}
+
+function gift() {
   const orb = h('button', { class: me.gift === 'locked' ? 'locked' : '', type: 'button', 'aria-label': '禮物光球' });
   const note = h('p', { class: 'muted' },
     me.gift === 'locked' ? '推薦 1 位朋友，就會得到一顆禮物光球。' : me.gift === 'ready' ? '你有一顆禮物光球，點一下打開：3 天試用，每天 20 則。' : me.trialUntil ? '禮物光球已打開，試用進行中。' : '禮物光球已經打開過了。');
@@ -195,9 +210,7 @@ function member() {
       note.textContent = e.message;
     }
   });
-  out.splice(2, 0, ...secretary.settings());
-  out.push(panel(h('h2', {}, '🎁 禮物光球'), h('div', { class: 'gift' }, orb, note)), ...refer(), ...report());
-  return out;
+  return panel(h('h2', {}, '🎁 禮物光球'), h('div', { class: 'gift' }, orb, note));
 }
 
 function refer() {

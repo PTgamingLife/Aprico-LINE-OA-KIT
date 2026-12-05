@@ -1,7 +1,7 @@
 // The Aprico OA secretary inside member.html, split by the OA menu's four cards:
-//   會員中心 → secretaryTab().settings(): 秘書設定 (整理時間, reminders, 版型, switches),
-//              手機行事曆同步 and 💫 皮可記得的事 (a page of its own, back to 會員中心);
-//   行事曆・待辦 → records(): 行事曆 | 待辦備忘 (contents only);
+//   會員中心 → secretaryTab().settings(): 秘書設定 (整理時間, reminders, 版型, switches)
+//              and 💫 皮可記得的事 (a page of its own, back to 會員中心);
+//   行事曆・待辦 → records(): 行事曆 (with 手機行事曆同步) | 待辦備忘;
 //   訊息通知 → inbox(); 專注訓練 → focus() (準備中).
 import { memoryView } from './member-memory.js';
 import { inboxView } from './member-inbox.js';
@@ -109,7 +109,6 @@ export function secretaryTab(ctx, start) {
     const me = ctx.me();
     return [
       settingsPanel(me),
-      syncPanel(me),
       panel(h('button', { class: 'mem-link', type: 'button', onclick: () => (memory.reset(), (sub = 'memory'), ctx.render(), scrollTo(0, 0)) }, h('b', {}, '💫 皮可記得的事'), h('small', {}, '聊天時記下的重點・知識星圖'))),
     ];
   }
@@ -149,6 +148,7 @@ export function secretaryTab(ctx, start) {
           ? list.map((e) => h('div', { class: 'cal-event' }, h('time', {}, e.time || '整天'), h('b', {}, e.title), me.paid && e.id ? h('button', { class: 'cal-add', type: 'button', 'aria-label': `把「${e.title}」加入手機行事曆`, onclick: () => addOne(e) }, '加入') : null))
           : h('p', { class: 'muted' }, me.events.length ? '這天沒有行程。' : `還沒有行程。把行程傳到聊天室，${me.settings.organize} 整理後會出現在這裡。`),
       ),
+      syncPanel(me),
     ];
   }
 
