@@ -6,7 +6,8 @@ import { broadcastGateway } from '../_shared/broadcast-gateway.ts';
 import { connectGateway } from '../_shared/oaw-connect.ts';
 import { lockGateway } from '../_shared/oaw-security.ts';
 import { menuGateway } from '../_shared/menu-switch.ts';
-import { secretaryGateway } from '../_shared/aprico-secretary.ts';
+import { MEMBER_URL, secretaryGateway } from '../_shared/aprico-secretary.ts';
+import { groupGateway } from '../_shared/aprico-sec-group.ts';
 import { pictureOf } from '../_shared/aprico-sec-image.ts';
 import { courseGateway } from '../_shared/aprico-course.ts';
 import { operatorGateway } from '../_shared/aprico-operator.ts';
@@ -364,6 +365,21 @@ Deno.serve(async (req) => {
               replyToken: token,
               messages,
             });
+          // 群組 (Aprico secretary): the OA in a LINE group only answers, never pushes.
+          if (
+            Deno.env.get('APRICO_SECRETARY_ENABLED') === 'true' &&
+            (await groupGateway(e, {
+              authenticated: trialAuthenticated,
+              db: trialDb,
+              aiKey: Deno.env.get('ANTHROPIC_API_KEY') || '',
+              reply,
+              pageUrl: `${MEMBER_URL}?tab=member&view=groups`,
+              groupName: async (id) => (id.startsWith('C') ? ((await trialLine(trialToken)(`/v2/bot/group/${id}/summary`))?.groupName ?? '') : ''),
+              memberName: async (id, user) =>
+                (await trialLine(trialToken)(`/v2/bot/${id.startsWith('C') ? 'group' : 'room'}/${id}/member/${user}`, 'GET', undefined, false, true))?.displayName ?? '',
+            }))
+          )
+            return;
           if (await lockGateway(e, { authenticated: trialAuthenticated, db: trialDb, reply }))
             return;
           // 秘書版 has one fixed menu: the old 展示中心／建置中心 switch is not offered.

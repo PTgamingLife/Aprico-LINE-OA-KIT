@@ -1,0 +1,61 @@
+// 會員中心 → 👥 群組: the groups the friend bound with 「皮可 加入」, what each collects
+// (行事曆, 待辦備忘, 自訂整理, AI 回覆), whether its messages are kept 7 days, and the latest
+// 整理結果. Only the friend's own bindings.
+type Respond = (data: unknown, status?: number) => Response;
+
+export const GROUP_ACTIONS = ['sec_groups', 'sec_group_save', 'sec_group_leave'];
+
+async function list(db: any, subject: string, respond: Respond) {
+  const { data: mine, error } = await db
+    .from('line_oa_kit_sec_group_members')
+    .select('id,group_id,features,tally,keep7,digested_at')
+    .eq('line_user_id', subject)
+    .order('id', { ascending: true })
+    .limit(50);
+  if (error) return respond({ error: '暫時無法讀取，請稍後再試' }, 503);
+  const ids = [...new Set((mine ?? []).map((m: any) => m.group_id))];
+  const [{ data: groups }, { data: notes }] = ids.length
+    ? await Promise.all([
+        db.from('line_oa_kit_sec_groups').select('group_id,name,active').in('group_id', ids),
+        db.from('line_oa_kit_sec_group_notes').select('id,group_id,title,body,created_at').eq('line_user_id', subject).in('group_id', ids).order('created_at', { ascending: false }).limit(60),
+      ])
+    : [{ data: [] }, { data: [] }];
+  return respond({
+    groups: (mine ?? []).map((m: any) => {
+      const g = (groups ?? []).find((x: any) => x.group_id === m.group_id);
+      return {
+        id: m.id,
+        name: g?.name || '未命名的群組',
+        active: g?.active !== false,
+        calendar: m.features?.calendar !== false,
+        todo: m.features?.todo !== false,
+        ai: m.features?.ai !== false,
+        tally: m.tally ?? '',
+        keep7: !!m.keep7,
+        digestedAt: m.digested_at,
+        notes: (notes ?? []).filter((n: any) => n.group_id === m.group_id).slice(0, 5).map(({ id, title, body, created_at }: any) => ({ id, title, body, at: created_at })),
+      };
+    }),
+  });
+}
+
+export async function groupAction(b: any, db: any, subject: string, respond: Respond) {
+  if (b.action === 'sec_groups') return list(db, subject, respond);
+  if (!Number.isSafeInteger(b.id) || b.id < 1) return respond({ error: '資料格式不正確' }, 400);
+  const mine = () => db.from('line_oa_kit_sec_group_members');
+  if (b.action === 'sec_group_leave') {
+    const { error } = await mine().delete().eq('id', b.id).eq('line_user_id', subject);
+    if (error) return respond({ error: '暫時無法解除，請稍後再試' }, 503);
+    return list(db, subject, respond);
+  }
+  const flag = (k: string) => b[k] === true;
+  const tally = typeof b.tally === 'string' ? b.tally.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+  const { data, error } = await mine()
+    .update({ features: { calendar: flag('calendar'), todo: flag('todo'), ai: flag('ai') }, tally, keep7: flag('keep7') })
+    .eq('id', b.id)
+    .eq('line_user_id', subject)
+    .select('id');
+  if (error) return respond({ error: '暫時無法儲存，請稍後再試' }, 503);
+  if (!data?.length) return respond({ error: '找不到這個群組' }, 404);
+  return list(db, subject, respond);
+}

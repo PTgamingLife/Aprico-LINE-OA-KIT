@@ -5,6 +5,7 @@
 import './fresh.js';
 import { relogin, tokenExpired } from './relogin.js';
 import { RECORD_VIEWS, secretaryTab } from './member-secretary.js';
+import { groupView } from './member-group.js';
 const LIFF_ID = '2012197506-Vmb4O5iT';
 const API = 'https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-studio';
 const OA_ADD = 'https://line.me/R/ti/p/@228srwlt';
@@ -24,8 +25,8 @@ const OLD = { calendar: 'records', notes: 'records', focus: 'focus', inbox: 'inb
 let tab = TABS.some(([id]) => id === q('tab')) ? q('tab') : q('tab') === 'secretary' ? (OLD[q('view')] ?? 'member') : 'member';
 const startView = RECORD_VIEWS.includes(q('view')) || q('view') === 'memory' ? q('view') : 'calendar';
 // 會員中心's own three pages.
-const MEMBER_PAGES = [['info', '👤 會員資訊'], ['secretary', '⚙️ 秘書設定'], ['refer', '🎁 推薦・回報']];
-let memberPage = ['refer', 'report'].includes(q('tab')) ? 'refer' : q('tab') === 'secretary' && !OLD[q('view')] ? 'secretary' : 'info';
+const MEMBER_PAGES = [['info', '👤 會員資訊'], ['secretary', '⚙️ 秘書設定'], ['groups', '👥 群組'], ['refer', '🎁 推薦・回報']];
+let memberPage = ['refer', 'report'].includes(q('tab')) ? 'refer' : q('view') === 'groups' ? 'groups' : q('tab') === 'secretary' && !OLD[q('view')] ? 'secretary' : 'info';
 let plan = 'month';
 let me = null;
 
@@ -114,6 +115,7 @@ function member() {
     MEMBER_PAGES.map(([k, name]) =>
       h('button', { type: 'button', class: k === memberPage ? 'on' : '', 'aria-pressed': String(k === memberPage), onclick: () => (secretary.home(), (memberPage = k), render()) }, name)));
   if (memberPage === 'secretary') return [tabs, ...secretary.settings()];
+  if (memberPage === 'groups') return [tabs, ...groups()];
   if (memberPage === 'refer') return [tabs, gift(), ...refer(), ...report()];
   return [tabs, ...memberInfo()];
 }
@@ -262,6 +264,7 @@ function report() {
 }
 
 let secretary = null;
+let groups = null;
 function render(notice) {
   const pages = { member, records: secretary.records, inbox: secretary.inbox, focus: secretary.focus };
   root.replaceChildren(
@@ -300,6 +303,7 @@ async function main() {
   } else if (q('pay') === 'sub-cancel') notice = '付款已取消。';
   me = await api('sec_status');
   secretary = secretaryTab({ h, panel, api, me: () => me, render: () => render() }, startView);
+  groups = groupView({ h, panel, api, me: () => me, render: () => render() });
   render(notice);
 }
 main().catch((e) => root.replaceChildren(h('p', { class: 'error' }, e?.message || '載入失敗，請關閉後再開一次。')));

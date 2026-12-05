@@ -12,6 +12,7 @@ export { cleanEvents, eventLine } from './aprico-tour.ts';
 import { eventLine } from './aprico-tour.ts';
 import { digestText, isQuestion, keptText, SEC_FREE_AFTER, SEC_TOUR_FREE, secSettings, TIRED } from './aprico-sec-model.ts';
 import { organizeUser } from './aprico-sec-tick.ts';
+import { groupsNow } from './aprico-sec-group-digest.ts';
 import { readPicture } from './aprico-sec-image.ts';
 import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } from './aprico-sec-pico.ts';
 import { sendShare } from './aprico-sec-share.ts';
@@ -326,15 +327,16 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
       .is('digested_at', null)
       .order('created_at', { ascending: true })
       .limit(60);
-    if (!list?.length) {
-      await reply(card('🗂️ 沒有要整理的訊息', '傳給我的事情都已經整理好了，可以從選單打開「行事曆」或「待辦備忘」查看。'));
-      return true;
-    }
-    const rows = await organizeUser(deps.db, deps.aiKey, userId, list, now, deps.fetcher ?? fetch);
+    // 群組 too: what they bring waits in 訊息通知.
+    const fromGroups = await groupsNow(deps.db, deps.aiKey, userId, now, deps.fetcher ?? fetch).catch(() => 0);
+    const more = fromGroups ? `\n\n👥 群組有 ${fromGroups} 筆等你在「訊息通知」同意。` : '';
+    const rows = list?.length ? await organizeUser(deps.db, deps.aiKey, userId, list, now, deps.fetcher ?? fetch) : [];
     await reply(
       !rows
-        ? card('秘書暫時整理不了', '請稍後再說一次「整理」，訊息都還留著。')
-        : card('🗂️ 整理好了', rows.length ? digestText(rows) : '這些訊息裡沒有要記下的行程或待辦。', { chips: ['行事曆'] }),
+        ? card('秘書暫時整理不了', '請稍後再說一次「整理」，訊息都還留著。' + more)
+        : !list?.length
+          ? card('🗂️ 沒有要整理的訊息', '傳給我的事情都已經整理好了，可以從選單打開「行事曆」或「待辦備忘」查看。' + more)
+          : card('🗂️ 整理好了', (rows.length ? digestText(rows) : '這些訊息裡沒有要記下的行程或待辦。') + more, { chips: ['行事曆'] }),
     );
     return true;
   }

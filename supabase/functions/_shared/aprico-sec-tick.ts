@@ -7,6 +7,7 @@
 import { claudeText } from './metered-text.ts';
 import { useTick } from './aprico-member.ts';
 import { inboxNews } from './aprico-sec-share.ts';
+import { groupCleanup, groupTick } from './aprico-sec-group-digest.ts';
 import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
@@ -108,6 +109,10 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
       }),
     );
   }
+
+  // 群組整理: the groups bound by members whose 整理時間 is now (not counted); old messages go.
+  organised += await groupTick(db, aiKey, paid.ids.filter((id) => settings.get(id)?.organize === slot.time), now, fetcher).catch(() => 0);
+  await groupCleanup(db, now).catch(() => {});
 
   // 提醒: members only — 行事曆 早上 (today) / 晚上 (tomorrow), 待辦備忘 早上, and each 定時提醒.
   if (pushTo.size) {
