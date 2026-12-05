@@ -113,7 +113,7 @@ export function picoCard(operator: boolean) {
     say('🗂️ 整理', '整理'),
     say('❓ 這週有什麼事', '我這週有什麼事？'),
     say('✅ 待辦', '待辦'),
-    open('🧩 我的秘書', 'tab=secretary'),
+    open('🧩 我的秘書', 'tab=member'),
     open('👑 會員中心', 'tab=member'),
     open('🎁 推薦好友', 'tab=refer'),
     open('💬 問題回報', 'tab=report'),
@@ -139,7 +139,7 @@ const more = (lines: string[]) =>
 /** 「行事曆」: the next 7 days, and a button to the 行事曆 page. */
 export function calendarCard(events: { day: string; time: string; title: string }[]) {
   return card('📅 接下來 7 天', events.length ? more(events.map(eventLine)).join('\n') : '接下來 7 天沒有行程。', {
-    button: { label: '打開行事曆', uri: `${MEMBER_URL}?tab=secretary&view=calendar` },
+    button: { label: '打開行事曆', uri: `${MEMBER_URL}?tab=records&view=calendar` },
     chips: SUGGESTIONS,
   });
 }
@@ -147,7 +147,7 @@ export function calendarCard(events: { day: string; time: string; title: string 
 export function todoCard(items: { kind: string; title: string }[]) {
   const lines = items.map((t) => `${t.kind === 'memo' ? '📝' : '・'}${t.title}`);
   return card('✅ 待辦備忘', lines.length ? more(lines).join('\n') : '目前沒有待辦和備忘。', {
-    button: { label: '打開待辦備忘', uri: `${MEMBER_URL}?tab=secretary&view=notes` },
+    button: { label: '打開待辦備忘', uri: `${MEMBER_URL}?tab=records&view=notes` },
   });
 }
 

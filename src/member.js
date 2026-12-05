@@ -1,25 +1,28 @@
-// 會員中心 (member.html) of the Aprico OA. Four tabs: 我的秘書 / 會員中心 / 推薦好友 / 問題回報.
-// The OA menu opens 會員中心 and the secretary's three pages (?tab=secretary&view=calendar|
-// notes|focus). Every call carries the LIFF ID token; the studio function checks it and
+// 會員中心 (member.html) of the Aprico OA. Four tabs, like the OA menu's four cards:
+// 會員中心 (membership, 秘書設定, 推薦, 問題回報) / 行事曆・待辦 (?tab=records&view=calendar|notes)
+// / 訊息通知 (串接) / 專注訓練. Older links (?tab=secretary…, refer, report) still land right. Every call carries the LIFF ID token; the studio function checks it and
 // scopes everything to that LINE user.
 import './fresh.js';
 import { relogin, tokenExpired } from './relogin.js';
-import { secretaryTab } from './member-secretary.js';
+import { RECORD_VIEWS, secretaryTab } from './member-secretary.js';
 const LIFF_ID = '2012197506-Vmb4O5iT';
 const API = 'https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-studio';
 const OA_ADD = 'https://line.me/R/ti/p/@228srwlt';
 const TABS = [
-  ['secretary', '我的秘書'],
   ['member', '會員中心'],
-  ['refer', '推薦好友'],
-  ['report', '問題回報'],
+  ['records', '行事曆・待辦'],
+  ['inbox', '訊息通知'],
+  ['focus', '專注訓練'],
 ];
 const root = document.getElementById('member');
 const params = new URLSearchParams(location.search);
 // Inside LIFF the query arrives in liff.state on the first load.
 const state = new URLSearchParams(params.get('liff.state')?.replace(/^\?/, '') ?? '');
 const q = (k) => params.get(k) ?? state.get(k);
-let tab = TABS.some(([id]) => id === q('tab')) ? q('tab') : 'member';
+// Older links: ?tab=secretary&view=calendar|notes|focus, ?tab=refer / report.
+const OLD = { calendar: 'records', notes: 'records', focus: 'focus', inbox: 'inbox' };
+let tab = TABS.some(([id]) => id === q('tab')) ? q('tab') : q('tab') === 'secretary' ? (OLD[q('view')] ?? 'member') : 'member';
+const startView = RECORD_VIEWS.includes(q('view')) ? q('view') : 'calendar';
 let plan = 'month';
 let me = null;
 
@@ -104,10 +107,16 @@ function promo() {
 }
 
 function member() {
+  if (secretary.inSub()) return secretary.settings();
   const status = h('p', { class: 'error' });
+  const left = me.tour
+    ? '先完成五步教學（不算次數），之後有 10 則免費訊息。'
+    : me.kind === 'free' ? `免費訊息還剩 ${me.left} 則` : me.kind === 'trial' ? `試用中・今天還有 ${me.left} 則` : `今天還有 ${me.left} 則`;
   const out = [
+    hero(),
     panel(
       h('h2', {}, '我的狀態'),
+      row('秘書則數', left, me.left > 0 || me.tour ? 'ok' : 'no'),
       row('付費狀態', me.paid ? `會員${me.paidUntil ? '・到 ' + me.paidUntil : ''}` : me.trialUntil ? '試用中' : '尚未付費', me.paid ? 'ok' : me.trialUntil ? 'wait' : 'no'),
       row('GitHub 專案', me.github ? '已建立' : '尚未建立', me.github ? 'ok' : 'no'),
       row('資料庫與官方帳號', me.connected ? '已連結' : '尚未連結', me.connected ? 'ok' : 'no'),
@@ -177,7 +186,7 @@ function member() {
   const note = h('p', { class: 'muted' },
     me.gift === 'locked' ? '推薦 1 位朋友，就會得到一顆禮物光球。' : me.gift === 'ready' ? '你有一顆禮物光球，點一下打開：3 天試用，每天 20 則。' : me.trialUntil ? '禮物光球已打開，試用進行中。' : '禮物光球已經打開過了。');
   orb.addEventListener('click', async () => {
-    if (me.gift === 'locked') return ((tab = 'refer'), render());
+    if (me.gift === 'locked') return document.getElementById('refer-code')?.scrollIntoView({ behavior: 'smooth' });
     if (me.gift !== 'ready') return;
     try {
       me = await api('sec_gift');
@@ -186,7 +195,8 @@ function member() {
       note.textContent = e.message;
     }
   });
-  out.push(panel(h('h2', {}, '🎁 禮物光球'), h('div', { class: 'gift' }, orb, note)));
+  out.splice(2, 0, ...secretary.settings());
+  out.push(panel(h('h2', {}, '🎁 禮物光球'), h('div', { class: 'gift' }, orb, note)), ...refer(), ...report());
   return out;
 }
 
@@ -206,7 +216,7 @@ function refer() {
   });
   const steps = h('div', { class: 'steps' }, [1, 2, 3, 4, 5].map((i) => h('i', { class: i <= me.refs ? 'done' : '' })));
   return [
-    panel(h('h2', {}, '我的會員碼'), h('p', { class: 'code' }, me.refCode), h('p', { class: 'muted' }, '朋友加好友並在聊天室輸入你的會員碼，就算推薦成功。每位朋友只能登記一次。會員之間也能用會員碼串接（在「我的秘書」→「收到的訊息」），串接不算推薦。'), share),
+    panel(h('h2', { id: 'refer-code' }, '我的會員碼'), h('p', { class: 'code' }, me.refCode), h('p', { class: 'muted' }, '朋友加好友並在聊天室輸入你的會員碼，就算推薦成功。每位朋友只能登記一次。會員之間也能用會員碼串接（在選單的「訊息通知」），串接不算推薦。'), share),
     panel(
       h('h2', {}, `已推薦 ${me.refs} 位`),
       steps,
@@ -235,19 +245,19 @@ function report() {
     }
     send.disabled = false;
   });
-  return [panel(h('h2', {}, '告訴我們'), h('p', { class: 'muted' }, '每一則都會被看到。請不要在這裡填密碼或金鑰。'), ta, send, status)];
+  return [panel(h('h2', {}, '問題回報'), h('p', { class: 'muted' }, '每一則都會被看到。請不要在這裡填密碼或金鑰。'), ta, send, status)];
 }
 
-let secretary = () => [];
+let secretary = null;
 function render(notice) {
-  const pages = { secretary, member, refer, report };
+  const pages = { member, records: secretary.records, inbox: secretary.inbox, focus: secretary.focus };
   root.replaceChildren(
     h('h1', {}, TABS.find(([id]) => id === tab)[1]),
     ...(notice ? [h('p', { class: 'muted' }, notice)] : []),
     ...pages[tab]().filter(Boolean),
     h('nav', { class: 'tabs' }, TABS.map(([id, label]) => {
-      const b = h('button', { class: id === tab ? 'on' : '', type: 'button', 'aria-current': id === tab ? 'page' : 'false' }, label);
-      b.addEventListener('click', () => ((tab = id), render(), scrollTo(0, 0)));
+      const b = h('button', { class: id === tab ? 'on' : '', type: 'button', 'aria-current': id === tab ? 'page' : 'false' }, label, id === 'inbox' && me.inbox ? h('i', { class: 'ib-badge' }, String(me.inbox)) : null);
+      b.addEventListener('click', () => (secretary.home(), (tab = id), render(), scrollTo(0, 0)));
       return b;
     })),
   );
@@ -276,7 +286,7 @@ async function main() {
     history.replaceState(null, '', location.pathname + '?tab=member');
   } else if (q('pay') === 'sub-cancel') notice = '付款已取消。';
   me = await api('sec_status');
-  secretary = secretaryTab({ h, panel, api, hero, me: () => me, render: () => render() }, q('view'));
+  secretary = secretaryTab({ h, panel, api, me: () => me, render: () => render() }, startView);
   render(notice);
 }
 main().catch((e) => root.replaceChildren(h('p', { class: 'error' }, e?.message || '載入失敗，請關閉後再開一次。')));

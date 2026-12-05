@@ -225,3 +225,7 @@ textarea {
 .ib-x { border: 0; background: none; color: #b5566b; font: inherit; font-size: 13px; cursor: pointer; }
 .ib-add { display: grid; gap: 10px; margin-top: 10px; }
 .sec-field input { font: inherit; font-size: 16px; color: var(--ink); background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 9px 10px; }
+/* 選單四分頁 */
+.rec-tabs { grid-template-columns: repeat(2, 1fr); margin-bottom: 12px; }
+.sec-sub { margin: 14px 0 4px; font-size: 14px; color: var(--accent-deep); }
+.fo-build { font-size: 22px; font-weight: 900; text-align: center; padding: 18px 0; background: #eef0ff; border-radius: 18px; color: var(--accent-deep); }
