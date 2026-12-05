@@ -110,7 +110,7 @@ export function picoCard(operator: boolean) {
     '・傳截圖：行事曆、課表的圖片直接傳，我幫你讀進去',
     '・會員碼：輸入朋友的 APR-XXXX（推薦登記）',
     '',
-    '接下來 5 分鐘直接跟我說：',
+    '接下來 5 分鐘直接跟我說（或開頭加「皮可」一次說完）：',
     '・改行程：「把所有醒獅團改到 18:00～20:00」',
     '・刪行程：「取消週三的會議」',
     '・傳給朋友、聊天，或「幫我看行事曆」',
@@ -187,19 +187,22 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   if (event.type !== 'message' || !['text', 'image'].includes(event.message?.type)) return false;
   const image = event.message.type === 'image';
-  const text: string = image ? '' : String(event.message.text ?? '').trim().slice(0, 500);
+  let text: string = image ? '' : String(event.message.text ?? '').trim().slice(0, 500);
   if (!image && !text) return false;
   const now = deps.now?.() ?? Date.now();
   const today = new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10);
 
-  // 「皮可」: what can be said here, as buttons (free, works for everyone).
-  if (text === PICO_WORD) {
-    const operator = !!deps.operator && userId === deps.operator;
-    // 皮可聊天模式 opens for 5 minutes (see aprico-sec-pico.ts).
+  // 「皮可」: what can be said here, as buttons (free, works for everyone), and 皮可聊天模式 opens
+  // for 5 minutes (aprico-sec-pico.ts). 「皮可 把醒獅團改到 18:00」: the rest is 皮可's first message.
+  if (text.startsWith(PICO_WORD)) {
     await deps.db.rpc('line_oa_kit_sec_user', { p_user: userId });
     await picoOpen(deps.db, userId, now);
-    await reply(picoCard(operator));
-    return true;
+    const said = text.slice(PICO_WORD.length).replace(/^[\s,，:：、!！~～]+/, '');
+    if (!said) {
+      await reply(picoCard(!!deps.operator && userId === deps.operator));
+      return true;
+    }
+    text = said;
   }
   // 「行事曆」 / 「待辦」: like the same words in the friend's own OA — the next 7 days or the
   // open to-dos and memos, with a button to the page.

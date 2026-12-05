@@ -164,3 +164,18 @@ test('行程的結束時間: shown in lists, the phone calendar and kept by 整�
   const rows = digestRows({ events: [{ date: '2026-12-07', time: '18:00', end: '20:00', title: '醒獅團' }, { date: '2026-12-08', time: '18:00', end: '17:00', title: 'x' }] }, U, '2026-12-05');
   assert.deepEqual(rows.map((r: any) => r.end_time), ['20:00', '']);
 });
+
+test('「皮可 ＋ 一句話」: the window opens and the rest is handled by 皮可 at once', async () => {
+  const { tables, sent, payloads, deps } = setup();
+  tables.line_oa_kit_sec_users[0].pico_until = null; // the window is closed
+  payloads.push(pico({ match: '醒獅團', time: '18:00', end: '20:00' }));
+  await secretaryGateway(msg('皮可 把所有醒獅團的時間都改到18:00～20:00'), deps);
+  assert.match(sent[0].altText, /確認修改 2 筆/);
+  assert.ok(Date.parse(tables.line_oa_kit_sec_users[0].pico_until) > NOW);
+  // 「皮可，行事曆」 works too; 「皮可」 alone still shows the help card.
+  await secretaryGateway(msg('皮可，行事曆'), deps);
+  assert.match(JSON.stringify(sent[1]), /接下來 7 天/);
+  await secretaryGateway(msg('皮可'), deps);
+  assert.match(JSON.stringify(sent[2]), /皮可在這裡/);
+  assert.equal(payloads.length, 0);
+});
