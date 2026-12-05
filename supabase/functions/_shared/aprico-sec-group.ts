@@ -29,7 +29,26 @@ const PICO = '皮可';
 const text = (t: string) => ({ type: 'text', text: t.slice(0, 4900) });
 
 export const GROUP_HELLO =
-  '大家好，我是 Aprico 的 AI 秘書皮可 🐣\n我不會在群組裡推播。Aprico 會員說「皮可 加入」，我就能幫你把這個群組裡的行程、待辦和統計（例如訂便當）整理到你自己的帳號，按同意才會加入。\n群組訊息只保存 24 小時，用來整理。';
+  '大家好，我是 Aprico 的 AI 秘書皮可 🐣\nAprico 會員說「皮可 加入」，我就幫你把群組裡的行程和待辦整理到你自己的帳號（訊息只存 24 小時）。';
+/** 「皮可 加入」 done: two short lines and a button to 👥 群組 (no long link in the chat). */
+export function joinedCard(name: string, url = '') {
+  const line = `✅ ${name || '你'}加入了！行程和待辦會整理到你的「訊息通知」，按同意才加入。`;
+  if (!url) return text(line);
+  return {
+    type: 'flex',
+    altText: line,
+    contents: {
+      type: 'bubble',
+      size: 'kilo',
+      body: { type: 'box', layout: 'vertical', contents: [{ type: 'text', text: line, wrap: true, size: 'sm', color: '#2B2A4A' }] },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        contents: [{ type: 'button', style: 'primary', height: 'sm', color: '#5866D6', action: { type: 'uri', label: '選要收集什麼', uri: url } }],
+      },
+    },
+  };
+}
 export const GROUP_HELP =
   '🐣 群組裡可以說：\n・皮可 整理：馬上整理，結果在你的「訊息通知」\n・皮可 ＋問題：根據群組最近的訊息回答（算 1 則）\n・回覆某則訊息再說「皮可 …」：針對那則訊息回答\n・皮可 退出：不再幫你整理這個群組\n要收集什麼，到會員中心的「👥 群組」設定。';
 
@@ -104,7 +123,7 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
     await reply(
       error
         ? text('暫時加入不了，請稍後再說一次。')
-        : text(`✅ ${name || '你'}加入了！從現在起，這個群組的行程和待辦會整理到你的「訊息通知」，按同意才會加進你的秘書。\n要收集什麼（行事曆、待辦備忘、自訂統計、AI 回覆），到會員中心的「👥 群組」設定${deps.pageUrl ? `：\n${deps.pageUrl}` : '。'}`),
+        : joinedCard(name, deps.pageUrl),
     );
     return true;
   }
