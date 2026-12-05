@@ -1,7 +1,7 @@
 // 行事曆 → 同步到手機行事曆 (paid members), the same as the calendar subscription of the
 // friend's own OA: a private feed URL that Google Calendar or the iPhone calendar subscribes
 // to (one-way), plus one event at a time (加入行事曆). The token in the URL is the only key.
-type Event = { id: number; day: string; time: string; end_time?: string; title: string };
+type Event = { id: number; day: string; time: string; end_time?: string; title: string; location?: string; note?: string };
 const TOKEN = /^[0-9a-f]{48}$/;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1').slice(0, 200);
@@ -20,7 +20,10 @@ export function buildIcs(events: Event[], now = new Date()) {
       const end = e.end_time && HHMM.test(e.end_time) && e.end_time > e.time ? new Date(`${e.day}T${e.end_time}:00+08:00`) : new Date(start.getTime() + 3600000);
       lines.push(`DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`);
     } else lines.push(`DTSTART;VALUE=DATE:${compact(e.day)}`, `DTEND;VALUE=DATE:${compact(nextDay(e.day))}`);
-    lines.push(`SUMMARY:${esc(e.title)}`, 'END:VEVENT');
+    lines.push(`SUMMARY:${esc(e.title)}`);
+    if (e.location) lines.push(`LOCATION:${esc(e.location)}`);
+    if (e.note) lines.push(`DESCRIPTION:${esc(e.note)}`);
+    lines.push('END:VEVENT');
   }
   lines.push('END:VCALENDAR');
   return lines.join('\r\n') + '\r\n';
@@ -75,7 +78,7 @@ export async function icsFeed(url: URL, db: any, now = Date.now()) {
   if (!u?.line_user_id) return notFound;
   let events: Event[] = [];
   if (await isPaidMember(db, u.line_user_id, now)) {
-    let q = db.from('line_oa_kit_sec_events').select('id,day,time,end_time,title').eq('line_user_id', u.line_user_id).eq('kind', 'event').eq('archived', false);
+    let q = db.from('line_oa_kit_sec_events').select('id,day,time,end_time,title,location,note').eq('line_user_id', u.line_user_id).eq('kind', 'event').eq('archived', false);
     q = one !== null ? q.eq('id', Number(one)) : q.gte('day', new Date(now - 31 * 86400000).toISOString().slice(0, 10)).order('day', { ascending: true });
     const { data } = await q.limit(500);
     events = data ?? [];

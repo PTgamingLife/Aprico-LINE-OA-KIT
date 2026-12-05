@@ -4,6 +4,7 @@
 //   行事曆・待辦 → records(): 行事曆 (with 手機行事曆同步) | 待辦備忘;
 //   訊息通知 → inbox(); 專注訓練 → focus() (準備中).
 import { memoryView } from './member-memory.js';
+import { eventRows } from './member-event.js';
 import { inboxView } from './member-inbox.js';
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -147,7 +148,7 @@ export function secretaryTab(ctx, start) {
         grid,
         h('h2', {}, title),
         list.length
-          ? list.map((e) => h('div', { class: 'cal-event' }, h('time', {}, e.time || '整天', e.time && e.end_time ? h('small', {}, `–${e.end_time}`) : null), h('b', {}, e.title), me.paid && e.id ? h('button', { class: 'cal-add', type: 'button', 'aria-label': `把「${e.title}」加入手機行事曆`, onclick: () => addOne(e) }, '加入') : null))
+          ? [...evRows(list, me), h('p', { class: 'muted ev-hint' }, '長按行程可以修改地點、備註、時間或刪除。')]
           : h('p', { class: 'muted' }, me.events.length ? '這天沒有行程。' : `還沒有行程。把行程傳到聊天室，${me.settings.organize} 整理後會出現在這裡。`),
       ),
       syncPanel(me),
@@ -201,7 +202,8 @@ export function secretaryTab(ctx, start) {
       const end = /^\d{2}:\d{2}$/.test(e.end_time || '') && e.end_time > e.time ? new Date(`${e.day}T${e.end_time}:00+08:00`) : new Date(start.getTime() + 3600000);
       dates = `${z(start)}/${z(end)}`;
     } else dates = `${d}/${new Date(Date.parse(e.day + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10).replace(/-/g, '')}`;
-    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(e.title)}&dates=${dates}&ctz=Asia%2FTaipei`;
+    const more = (e.location ? `&location=${encodeURIComponent(e.location)}` : '') + (e.note ? `&details=${encodeURIComponent(e.note)}` : '');
+    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(e.title)}&dates=${dates}&ctz=Asia%2FTaipei${more}`;
   }
   function addOne(e) {
     const note = h('p', { class: 'error', role: 'status' });
@@ -309,6 +311,7 @@ export function secretaryTab(ctx, start) {
   }
 
   const memory = memoryView(ctx, back);
+  const evRows = eventRows(ctx, (e) => addOne(e));
   const inbox = inboxView(ctx, null);
   const clean = (f) => () => f().filter(Boolean);
   return { settings: clean(settings), inSub: () => sub !== null, home: () => (sub = null), records: clean(records), inbox: clean(() => inbox()), focus: clean(focus) };
