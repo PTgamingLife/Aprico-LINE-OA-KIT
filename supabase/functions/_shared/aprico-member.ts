@@ -7,8 +7,9 @@ import { claudeText } from './metered-text.ts';
 import release from './oaw-release.json' with { type: 'json' };
 import { remindOn, secSettings } from './aprico-sec-model.ts';
 import { MEMORY_CATEGORIES, memoriesOf } from './aprico-sec-pico.ts';
+import { SHARE_ACTIONS, shareAction } from './aprico-sec-share.ts';
 
-export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings', 'sec_ics_link', 'sec_ics_reset', 'sec_memories', 'sec_forget'];
+export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings', 'sec_ics_link', 'sec_ics_reset', 'sec_memories', 'sec_forget', ...SHARE_ACTIONS];
 const NOTE_KINDS = ['todo', 'memo', 'remind'];
 export const BASE_PRICE = { month: 180, year: 1800 };
 /** 3 referrals → 10% off, 5 → 20% off. */
@@ -41,7 +42,8 @@ async function notes(db: any, subject: string, stash: boolean, respond: Respond)
 const memories = async (db: any, subject: string, respond: Respond) =>
   respond({ memories: await memoriesOf(db, subject, 300) });
 
-export async function memberAction(b: any, db: any, subject: string, respond: Respond) {
+export async function memberAction(b: any, db: any, subject: string, respond: Respond, name = '') {
+  if (SHARE_ACTIONS.includes(b.action)) return shareAction(b, db, subject, name, respond);
   if (b.action === 'sec_memories') return memories(db, subject, respond);
   if (b.action === 'sec_forget') {
     // Forget one fact, or a whole 主題 of a 類別; only the friend's own.
@@ -109,7 +111,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
     if (error) return respond({ error: '暫時無法送出，請稍後再試' }, 503);
     return respond({ ok: true });
   }
-  const [{ data: user, error }, { data: quota }, { data: take }, github, key, { data: events }] =
+  const [{ data: user, error }, { data: quota }, { data: take }, github, key, { data: events }, waiting] =
     await Promise.all([
       db.rpc('line_oa_kit_sec_user', { p_user: subject }),
       db.rpc('line_oa_kit_quota_status', { p_subject: subject }),
@@ -137,6 +139,12 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
         .order('day', { ascending: true })
         .order('time', { ascending: true })
         .limit(300),
+      db
+        .from('line_oa_kit_sec_inbox')
+        .select('id', { count: 'exact', head: true })
+        .eq('to_user', subject)
+        .eq('status', 'pending')
+        .gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString()),
     ]);
   if (error || !user) return respond({ error: '暫時無法讀取，請稍後再試' }, 503);
   const refs = Number(user.refs) || 0;
@@ -160,6 +168,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
     connected: Boolean(key?.data), // their own OA holds a key: database and OA are linked
     latestVersion: release.version,
     events: events ?? [],
+    inbox: Number(waiting?.count) || 0, // 收到的訊息 waiting for an answer
   });
 }
 

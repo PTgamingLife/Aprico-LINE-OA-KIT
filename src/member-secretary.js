@@ -3,13 +3,14 @@
 // 設定 has the same fields as the same piece in the friend's own OA. Tapping a piece offers
 // 打開 (its page) or 設定; the OA menu opens the pages directly (?view=).
 import { memoryView } from './member-memory.js';
+import { inboxView } from './member-inbox.js';
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const pad2 = (n) => String(n).padStart(2, '0');
 const today = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 const tw = (iso) => new Date(Date.parse(iso) + 8 * 3600 * 1000).toISOString();
 // The piece's bottom edge, drawn in its own color (a background, not a mask: iOS LINE sometimes painted masked pieces only half).
 const svg = (w, d, color) => `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='${w}' height='12' viewBox='0 0 ${w} 12'%3E%3Cpath fill='${color.replace('#', '%23')}' d='${d}'/%3E%3C/svg%3E")`;
-export const SEC_VIEWS = ['board', 'calendar', 'notes', 'focus', 'memory'];
+export const SEC_VIEWS = ['board', 'calendar', 'notes', 'focus', 'memory', 'inbox'];
 const PIECES = [
   { view: 'calendar', name: '行事曆', color: '#7c8cf0', edge: [40, 'M0 0H40V5Q30 12 20 5T0 5Z'] },
   { view: 'notes', name: '待辦備忘', color: '#f0b060', edge: [20, 'M0 0H20V2L10 12L0 2Z'] },
@@ -165,6 +166,8 @@ export function secretaryTab(ctx, start) {
         h('p', { class: 'muted' }, left),
         h('div', { class: 'b-plane' }, pieces),
         h('p', { class: 'b-count' }, '🔒 固定的三個功能，不能新增或移除・點拼圖可以打開或設定'),
+        h('button', { class: 'mem-link', type: 'button', onclick: () => (inbox.reset(), go('inbox')()) },
+          h('b', {}, '📥 收到的訊息', me.inbox ? h('i', { class: 'ib-badge' }, String(me.inbox)) : null), h('small', {}, '跟串接的朋友互傳行程、待辦')),
         h('button', { class: 'mem-link', type: 'button', onclick: () => (memory.reset(), go('memory')()) }, h('b', {}, '💫 皮可記得的事'), h('small', {}, '聊天時記下的重點・知識星圖')),
       ),
       panel(
@@ -370,5 +373,6 @@ export function secretaryTab(ctx, start) {
   }
 
   const memory = memoryView(ctx, back);
-  return () => ({ board, calendar, notes: notesView, focus, memory })[view]().filter(Boolean);
+  const inbox = inboxView(ctx, back);
+  return () => ({ board, calendar, notes: notesView, focus, memory, inbox })[view]().filter(Boolean);
 }

@@ -5,6 +5,7 @@
 // 皮可記得的事 in three layers (類別 → 主題 → 重點) and used in later chats.
 // What a friend types is data, never an instruction.
 import { claudeText } from './metered-text.ts';
+import { type ShareAsk, shareFriends } from './aprico-sec-share.ts';
 
 export const PICO_MINUTES = 5;
 export const PICO_PER_MESSAGE = 5; // 5 messages in the window = 1 message
@@ -14,10 +15,22 @@ const MAX_MEMORIES = 300;
 export const PICO_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['type', 'reply', 'memories'],
+  required: ['type', 'reply', 'memories', 'share'],
   properties: {
-    type: { type: 'string', enum: ['record', 'question', 'chat'] },
+    type: { type: 'string', enum: ['record', 'question', 'chat', 'share'] },
     reply: { type: 'string' },
+    share: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['to', 'what', 'day', 'time', 'title'],
+      properties: {
+        to: { type: 'string' },
+        what: { type: 'string', enum: ['none', 'copy_day', 'event', 'todo', 'memo'] },
+        day: { type: 'string' },
+        time: { type: 'string' },
+        title: { type: 'string' },
+      },
+    },
     memories: {
       type: 'array',
       items: {
@@ -33,7 +46,13 @@ export const PICO_INSTRUCTIONS =
   'You are 皮可, a small cheerful secretary in a LINE chat. Input: today (Asia/Taipei), the user\'s message, and ' +
   'what you remember about them (id, category, topic, fact). First decide the type: "record" when the message is ' +
   'something to keep (an appointment, a plan, a to-do, a reminder request, a fact to note down); "question" when it ' +
-  'asks about their schedule, to-dos or notes; otherwise "chat". For "chat" write the reply: Traditional Chinese, ' +
+  'asks about their schedule, to-dos or notes; "share" when they ask you to send or tell something to another ' +
+  'person (e.g. 「把12/19的行程傳給小張」「跟小張說12/11一起去看電影」「跟小明說幫我買雞腿便當」); otherwise "chat". ' +
+  'share (fill it only for "share", else to "" and what "none"): to = the person\'s name as written (prefer a name from ' +
+  'friends); what = "copy_day" to send all their own appointments of one day (day = that date), "event" for one ' +
+  'appointment (day YYYY-MM-DD, time HH:MM or ""), "todo" for something the friend should do, "memo" for a note; ' +
+  'title = what to send, short, in the user\'s words without the instruction to send (e.g. 「一起去看電影」「幫我買個雞腿便當」); ' +
+  'resolve relative dates from today. For "chat" write the reply: Traditional Chinese, ' +
   '1 to 3 short sentences (under 60 characters), warm, a little humorous and encouraging, using what you remember ' +
   'when it fits; never give medical, legal or financial advice beyond simple encouragement. For "record" and ' +
   '"question" leave reply empty. memories: only for "chat", 0 to 2 lasting things worth remembering about the user ' +
@@ -125,13 +144,13 @@ export async function picoTurn(
   text: string,
   today: string,
   now: number,
-): Promise<{ type: 'record' | 'question' } | { type: 'chat'; reply: string; memories: ReturnType<typeof cleanMemories>; known: Memory[] } | null> {
-  const known = await memoriesOf(deps.db, userId);
+): Promise<{ type: 'record' | 'question' } | { type: 'share'; share: ShareAsk } | { type: 'chat'; reply: string; memories: ReturnType<typeof cleanMemories>; known: Memory[] } | null> {
+  const [known, friends] = await Promise.all([memoriesOf(deps.db, userId), shareFriends(deps.db, userId).catch(() => [])]);
   const r: any = await claudeText(
     deps.aiKey,
     {
       instructions: PICO_INSTRUCTIONS,
-      input: JSON.stringify({ today, message: text.slice(0, 500), remembered: known.map(({ id, category, topic, fact }) => ({ id, category, topic, fact })) }),
+      input: JSON.stringify({ today, message: text.slice(0, 500), remembered: known.map(({ id, category, topic, fact }) => ({ id, category, topic, fact })), friends: friends.map((f) => f.name) }),
       schema: PICO_SCHEMA,
     },
     400,
@@ -143,7 +162,11 @@ export async function picoTurn(
   } catch {
     out = null;
   }
-  if (!out || !['record', 'question', 'chat'].includes(out.type)) return null;
+  if (!out || !['record', 'question', 'chat', 'share'].includes(out.type)) return null;
+  if (out.type === 'share') {
+    const sh = out.share ?? {};
+    return { type: 'share', share: { to: clip(sh.to, 12), what: String(sh.what ?? ''), day: clip(sh.day, 10), time: clip(sh.time, 5), title: clip(sh.title, 80) } };
+  }
   if (out.type !== 'chat') return { type: out.type };
   const reply = clip(out.reply, 200);
   if (!reply) return null;
