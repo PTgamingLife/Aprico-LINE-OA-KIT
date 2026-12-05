@@ -15,6 +15,8 @@ import { organizeUser } from './aprico-sec-tick.ts';
 import { readPicture } from './aprico-sec-image.ts';
 import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } from './aprico-sec-pico.ts';
 import { sendShare } from './aprico-sec-share.ts';
+import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
+import { picoAct } from './aprico-sec-pico-act.ts';
 
 type Deps = {
   authenticated: boolean;
@@ -107,6 +109,11 @@ export function picoCard(operator: boolean) {
     '・句尾加「？」：直接問秘書，例如「我這週有什麼事？」',
     '・傳截圖：行事曆、課表的圖片直接傳，我幫你讀進去',
     '・會員碼：輸入朋友的 APR-XXXX（推薦登記）',
+    '',
+    '接下來 5 分鐘直接跟我說：',
+    '・改行程：「把所有醒獅團改到 18:00～20:00」',
+    '・刪行程：「取消週三的會議」',
+    '・傳給朋友、聊天，或「幫我看行事曆」',
   ];
   const items = [
     say('📅 行事曆', '行事曆'),
@@ -162,7 +169,7 @@ export function limitCard(take: { kind: string }) {
   return card('今天的 20 則用完了', '明天會重新計算。', { button: { label: '打開會員中心', uri: MEMBER_URL } });
 }
 
-export async function secretaryGateway(event: any, deps: Deps) {
+export async function secretaryGateway(event: any, deps: Deps): Promise<boolean> {
   if (!deps.authenticated || !deps.db || event?.source?.type !== 'user') return false;
   const userId: string = event.source.userId ?? '';
   if (!/^U[0-9a-f]{32}$/.test(userId) || !event.replyToken) return false;
@@ -171,6 +178,11 @@ export async function secretaryGateway(event: any, deps: Deps) {
     await deps.db.rpc('line_oa_kit_sec_user', { p_user: userId });
     // On a course day the five-step tour waits: new friends follow the class instead.
     await reply(courseDay(deps.now?.() ?? Date.now()) ? COURSE_HINT() : greeting());
+    return true;
+  }
+  // 確認修改 / 取消 on 皮可's card (aprico-sec-edit.ts): only the friend's own 行程 change.
+  if (event.type === 'postback' && String(event.postback?.data ?? '').startsWith(EDIT_PREFIX)) {
+    await reply({ type: 'text', text: await applyEdit(deps.db, userId, String(event.postback.data), deps.now?.() ?? Date.now()) });
     return true;
   }
   if (event.type !== 'message' || !['text', 'image'].includes(event.message?.type)) return false;
@@ -195,7 +207,7 @@ export async function secretaryGateway(event: any, deps: Deps) {
     const week = new Date(now + 8 * 3600 * 1000 + 7 * 86400000).toISOString().slice(0, 10);
     const { data } = await deps.db
       .from('line_oa_kit_sec_events')
-      .select('day,time,title')
+      .select('day,time,end_time,title')
       .eq('line_user_id', userId)
       .eq('kind', 'event')
       .eq('archived', false)
@@ -353,6 +365,11 @@ export async function secretaryGateway(event: any, deps: Deps) {
       await reply({ type: 'text', text: said });
       return true;
     }
+    if (turn.type === 'edit' || turn.type === 'command') {
+      await commit();
+      const word = await picoAct(turn, { db: deps.db, userId, today, now, reply, open: (name, query, body) => card(`🐣 ${name}`, body, { button: { label: `打開${name}`, uri: `${MEMBER_URL}?${query}` } }) });
+      return word ? secretaryGateway({ ...event, message: { ...event.message, text: word } }, deps) : true;
+    }
     if (turn.type === 'chat') {
       await keepMemories(deps.db, userId, turn.memories, turn.known, now).catch(() => {});
       await commit();
@@ -375,7 +392,7 @@ export async function secretaryGateway(event: any, deps: Deps) {
   // What this user saved before: the AI answers questions from it and from nothing else.
   const { data: kept } = await deps.db
     .from('line_oa_kit_sec_events')
-    .select('kind,day,time,title,amount')
+    .select('kind,day,time,end_time,title,amount')
     .eq('line_user_id', userId)
     .order('day', { ascending: false })
     .limit(30);

@@ -1,7 +1,7 @@
 // 行事曆 → 同步到手機行事曆 (paid members), the same as the calendar subscription of the
 // friend's own OA: a private feed URL that Google Calendar or the iPhone calendar subscribes
 // to (one-way), plus one event at a time (加入行事曆). The token in the URL is the only key.
-type Event = { id: number; day: string; time: string; title: string };
+type Event = { id: number; day: string; time: string; end_time?: string; title: string };
 const TOKEN = /^[0-9a-f]{48}$/;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1').slice(0, 200);
@@ -9,7 +9,7 @@ const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').slice(0, 15) + '
 const compact = (day: string) => day.replace(/-/g, '');
 const nextDay = (day: string) => new Date(Date.parse(day + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
 
-/** Events are in Asia/Taipei; timed ones last an hour, the rest are all-day. */
+/** Events are in Asia/Taipei; timed ones last until their end time (else an hour), the rest are all-day. */
 export function buildIcs(events: Event[], now = new Date()) {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Aprico//Secretary//ZH', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Aprico AI 秘書', 'X-WR-TIMEZONE:Asia/Taipei'];
   for (const e of events) {
@@ -17,7 +17,8 @@ export function buildIcs(events: Event[], now = new Date()) {
     lines.push('BEGIN:VEVENT', `UID:sec-${e.id}@aprico`, `DTSTAMP:${stamp(now)}`);
     if (HHMM.test(e.time)) {
       const start = new Date(`${e.day}T${e.time}:00+08:00`);
-      lines.push(`DTSTART:${stamp(start)}`, `DTEND:${stamp(new Date(start.getTime() + 3600000))}`);
+      const end = e.end_time && HHMM.test(e.end_time) && e.end_time > e.time ? new Date(`${e.day}T${e.end_time}:00+08:00`) : new Date(start.getTime() + 3600000);
+      lines.push(`DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`);
     } else lines.push(`DTSTART;VALUE=DATE:${compact(e.day)}`, `DTEND;VALUE=DATE:${compact(nextDay(e.day))}`);
     lines.push(`SUMMARY:${esc(e.title)}`, 'END:VEVENT');
   }
@@ -74,7 +75,7 @@ export async function icsFeed(url: URL, db: any, now = Date.now()) {
   if (!u?.line_user_id) return notFound;
   let events: Event[] = [];
   if (await isPaidMember(db, u.line_user_id, now)) {
-    let q = db.from('line_oa_kit_sec_events').select('id,day,time,title').eq('line_user_id', u.line_user_id).eq('kind', 'event').eq('archived', false);
+    let q = db.from('line_oa_kit_sec_events').select('id,day,time,end_time,title').eq('line_user_id', u.line_user_id).eq('kind', 'event').eq('archived', false);
     q = one !== null ? q.eq('id', Number(one)) : q.gte('day', new Date(now - 31 * 86400000).toISOString().slice(0, 10)).order('day', { ascending: true });
     const { data } = await q.limit(500);
     events = data ?? [];

@@ -22,7 +22,7 @@ const q = (k) => params.get(k) ?? state.get(k);
 // Older links: ?tab=secretary&view=calendar|notes|focus, ?tab=refer / report.
 const OLD = { calendar: 'records', notes: 'records', focus: 'focus', inbox: 'inbox' };
 let tab = TABS.some(([id]) => id === q('tab')) ? q('tab') : q('tab') === 'secretary' ? (OLD[q('view')] ?? 'member') : 'member';
-const startView = RECORD_VIEWS.includes(q('view')) ? q('view') : 'calendar';
+const startView = RECORD_VIEWS.includes(q('view')) || q('view') === 'memory' ? q('view') : 'calendar';
 // 會員中心's own three pages.
 const MEMBER_PAGES = [['info', '👤 會員資訊'], ['secretary', '⚙️ 秘書設定'], ['refer', '🎁 推薦・回報']];
 let memberPage = ['refer', 'report'].includes(q('tab')) ? 'refer' : q('tab') === 'secretary' && !OLD[q('view')] ? 'secretary' : 'info';

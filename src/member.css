@@ -118,6 +118,7 @@ textarea {
 .cal-grid .day.on i.dot { background: #fff; }
 .cal-event { display: grid; grid-template-columns: 52px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid #e6e8fa; font-size: 15px; }
 .cal-event time { font-weight: 700; color: var(--accent-deep); font-variant-numeric: tabular-nums; font-size: 14px; }
+.cal-event time small { display: block; font-size: 12px; font-weight: 600; opacity: 0.75; }
 .btn3d.navigator { color: #fff; background: linear-gradient(180deg, #3a3f8c, #23265a); box-shadow: 0 6px 0 #14163a, 0 14px 22px rgba(27, 29, 58, 0.4), inset 0 2px 0 rgba(255, 255, 255, 0.25); }
 .btn3d.navigator:active { box-shadow: 0 1px 0 #14163a; }
 /* 我的秘書 (member-secretary.js): the fixed three-piece board and its pages. */
