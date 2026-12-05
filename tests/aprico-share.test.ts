@@ -118,7 +118,7 @@ test('皮可 sends to a linked friend; it waits in 收到的訊息 until they ag
   await act(B, { action: 'sec_inbox_decide', ids: ev, accept: true });
   await act(B, { action: 'sec_inbox_decide', ids: [todo.id], accept: false });
   const mineB = tables.line_oa_kit_sec_events.filter((e) => e.line_user_id === B);
-  assert.deepEqual(mineB.map((e) => [e.day, e.time, e.title]).sort(), [['2026-12-11', '', '小華：一起去看電影'], ['2026-12-19', '10:00', '小華：開會'], ['2026-12-19', '19:00', '小華：聚餐']]);
+  assert.deepEqual(mineB.map((e) => [e.day, e.time, e.title, e.source_kind, e.source_name]).sort(), [['2026-12-11', '', '一起去看電影', 'friend', '小華'], ['2026-12-19', '10:00', '開會', 'friend', '小華'], ['2026-12-19', '19:00', '聚餐', 'friend', '小華']]);
   // The morning reminder tells A about the answers once; the page shows them too.
   const news = await inboxNews(db, [A, B], NOW);
   assert.match(news.get(A)!, /4 則已回覆（3 則同意）/);

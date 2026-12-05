@@ -117,7 +117,7 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     const calNight = ids.filter((id) => at(settings.get(id)!.cal.night));
     const todoMorning = ids.filter((id) => at(settings.get(id)!.todo.morning));
     const tomorrow = new Date(Date.parse(slot.day + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
-    const cols = 'line_user_id,kind,day,time,end_time,title';
+    const cols = 'line_user_id,kind,day,time,end_time,title,location';
     const eventsOn = (who: string[], day: string) =>
       who.length
         ? db.from('line_oa_kit_sec_events').select(cols).in('line_user_id', who).eq('kind', 'event').eq('day', day).eq('archived', false).order('time', { ascending: true })

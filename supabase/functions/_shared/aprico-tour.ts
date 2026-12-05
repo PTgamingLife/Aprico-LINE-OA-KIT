@@ -84,8 +84,10 @@ export function rowsOf(turn: Turn, userId: string, today: string) {
 const WEEK = '日一二三四五六';
 /** 「18:00–20:00」, 「18:00」 or '' (a 行程 may have an end time). */
 export const timeSpan = (e: { time?: string; end_time?: string }) => (e.time ? (e.end_time ? `${e.time}–${e.end_time}` : e.time) : '');
-export const eventLine = (e: { day: string; time: string; end_time?: string; title: string }) =>
-  `${e.day.slice(5).replace('-', '/')}（${WEEK[new Date(e.day + 'T00:00:00Z').getUTCDay()]}）${e.time ? ' ' + timeSpan(e) : ''} ${e.title}`;
+/** 「 📍台大醫院」 when a 行程 has a 地點. */
+export const placeOf = (e: { location?: string }) => (e.location ? ` 📍${e.location}` : '');
+export const eventLine = (e: { day: string; time: string; end_time?: string; title: string; location?: string }) =>
+  `${e.day.slice(5).replace('-', '/')}（${WEEK[new Date(e.day + 'T00:00:00Z').getUTCDay()]}）${e.time ? ' ' + timeSpan(e) : ''} ${e.title}${placeOf(e)}`;
 
 /** Title and text of the result card. */
 export function resultText(turn: Turn): { title: string; body: string } {

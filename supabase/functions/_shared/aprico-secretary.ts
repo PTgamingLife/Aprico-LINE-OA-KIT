@@ -210,7 +210,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     const week = new Date(now + 8 * 3600 * 1000 + 7 * 86400000).toISOString().slice(0, 10);
     const { data } = await deps.db
       .from('line_oa_kit_sec_events')
-      .select('day,time,end_time,title')
+      .select('day,time,end_time,title,location')
       .eq('line_user_id', userId)
       .eq('kind', 'event')
       .eq('archived', false)
@@ -395,7 +395,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // What this user saved before: the AI answers questions from it and from nothing else.
   const { data: kept } = await deps.db
     .from('line_oa_kit_sec_events')
-    .select('kind,day,time,end_time,title,amount')
+    .select('kind,day,time,end_time,title,location,amount')
     .eq('line_user_id', userId)
     .order('day', { ascending: false })
     .limit(30);

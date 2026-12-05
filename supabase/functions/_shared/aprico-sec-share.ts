@@ -123,7 +123,9 @@ async function decide(b: any, db: any, subject: string, respond: Respond, now: n
         kind: r.kind,
         day: r.day ?? today,
         time: r.kind === 'event' ? (r.time ?? '') : '',
-        title: clip(`${name(r.from_user)}：${r.title}`, 80),
+        // 行程 keep the friend as their source; 待辦・備忘 say who sent them in the title.
+        title: clip(r.kind === 'event' ? r.title : `${name(r.from_user)}：${r.title}`, 80),
+        ...(r.kind === 'event' ? { source_kind: 'friend', source_name: clip(name(r.from_user), 40) } : {}),
       })),
     );
     if (error) return respond({ error: '暫時無法加入，請稍後再試' }, 503);

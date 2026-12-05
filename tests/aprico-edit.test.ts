@@ -4,7 +4,9 @@ import { applyEdit, cleanEdit, EDIT_PREFIX, editCard, editData, patchOf } from '
 import { secretaryGateway } from '../supabase/functions/_shared/aprico-secretary.ts';
 import { buildIcs } from '../supabase/functions/_shared/aprico-sec-ics.ts';
 import { eventLine } from '../supabase/functions/_shared/aprico-tour.ts';
-import { digestRows } from '../supabase/functions/_shared/aprico-sec-model.ts';
+import { digestRows, morningText } from '../supabase/functions/_shared/aprico-sec-model.ts';
+import { memberAction } from '../supabase/functions/_shared/aprico-member.ts';
+import { cleanEvent } from '../supabase/functions/_shared/aprico-sec-event.ts';
 
 const U = 'U' + 'a'.repeat(32);
 const V = 'U' + 'b'.repeat(32);
@@ -178,4 +180,38 @@ test('「皮可 ＋ 一句話」: the window opens and the rest is handled by �
   await secretaryGateway(msg('皮可'), deps);
   assert.match(JSON.stringify(sent[2]), /皮可在這裡/);
   assert.equal(payloads.length, 0);
+});
+
+test('長按修改行程: only the friend\'s own, validated; 來源 is never changed; delete works', async () => {
+  const { tables, db } = setup();
+  ev(tables, 2).source_kind = 'friend';
+  ev(tables, 2).source_name = '小張';
+  const call = async (b: any, who = U) => {
+    const r = await memberAction(b, db, who, (d: unknown, status = 200) => Response.json(d, { status }));
+    return { status: r.status, body: await r.json() };
+  };
+  assert.equal(cleanEvent({ title: ' ', day: '2026-12-07' }), '請填行程名稱');
+  assert.equal(cleanEvent({ title: 'x', day: '2026-12-07', time: '18:00', end_time: '17:00' }), '結束時間要晚於開始時間');
+  assert.equal(cleanEvent({ title: 'x', day: '2026-12-07', end_time: '17:00' }), '結束時間要晚於開始時間');
+  const save = { action: 'sec_event_save', id: 2, title: '醒獅團練習', day: '2026-12-08', time: '18:00', end_time: '20:00', location: '  活動中心 ', note: '帶鼓', source_kind: 'self', source_name: '我' };
+  const r = await call(save);
+  assert.equal(r.status, 200);
+  assert.deepEqual([ev(tables, 2).day, ev(tables, 2).location, ev(tables, 2).note, ev(tables, 2).source_kind, ev(tables, 2).source_name], ['2026-12-08', '活動中心', '帶鼓', 'friend', '小張']);
+  assert.equal((await call({ ...save, id: 5 })).status, 404); // someone else's
+  assert.equal(ev(tables, 5).day, '2026-12-08');
+  assert.equal(ev(tables, 5).location, undefined);
+  assert.equal((await call({ ...save, day: '12/8' })).status, 400);
+  await call({ action: 'sec_event_delete', id: 5 });
+  assert.ok(ev(tables, 5));
+  await call({ action: 'sec_event_delete', id: 2 });
+  assert.equal(ev(tables, 2), undefined);
+});
+
+test('行程的地點: shown in lists and reminders, in the phone calendar, and kept by 整理', () => {
+  assert.equal(eventLine({ day: '2026-12-07', time: '09:00', title: '看牙醫', location: '台大醫院' }), '12/07（一） 09:00 看牙醫 📍台大醫院');
+  assert.match(morningText([{ kind: 'event', day: '2026-12-07', time: '09:00', title: '看牙醫', location: '台大醫院' }], null), /09:00 看牙醫 📍台大醫院/);
+  const ics = buildIcs([{ id: 1, day: '2026-12-07', time: '09:00', title: '看牙醫', location: '台大醫院', note: '帶健保卡' }]);
+  assert.match(ics, /LOCATION:台大醫院\r\nDESCRIPTION:帶健保卡/);
+  const rows = digestRows({ events: [{ date: '2026-12-07', time: '09:00', end: '', title: '看牙醫', location: '台大醫院' }] }, U, '2026-12-05');
+  assert.equal((rows[0] as any).location, '台大醫院');
 });

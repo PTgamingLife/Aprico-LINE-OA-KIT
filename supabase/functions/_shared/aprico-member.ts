@@ -2,6 +2,7 @@
 // free messages left, referral code and progress, the gift orb, membership, whether their
 // own OA is connected — plus sending a problem report. Every query is scoped to the
 // LINE user the studio function verified.
+import { EVENT_ACTIONS, EVENT_COLS, eventAction } from './aprico-sec-event.ts';
 import { icsAction } from './aprico-sec-ics.ts';
 import { claudeText } from './metered-text.ts';
 import release from './oaw-release.json' with { type: 'json' };
@@ -9,7 +10,7 @@ import { remindOn, secSettings } from './aprico-sec-model.ts';
 import { MEMORY_CATEGORIES, memoriesOf } from './aprico-sec-pico.ts';
 import { SHARE_ACTIONS, shareAction } from './aprico-sec-share.ts';
 
-export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings', 'sec_ics_link', 'sec_ics_reset', 'sec_memories', 'sec_forget', ...SHARE_ACTIONS];
+export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings', 'sec_ics_link', 'sec_ics_reset', 'sec_memories', 'sec_forget', ...SHARE_ACTIONS, ...EVENT_ACTIONS];
 const NOTE_KINDS = ['todo', 'memo', 'remind'];
 export const BASE_PRICE = { month: 180, year: 1800 };
 /** 3 referrals → 10% off, 5 → 20% off. */
@@ -44,6 +45,7 @@ const memories = async (db: any, subject: string, respond: Respond) =>
 
 export async function memberAction(b: any, db: any, subject: string, respond: Respond, name = '') {
   if (SHARE_ACTIONS.includes(b.action)) return shareAction(b, db, subject, name, respond);
+  if (EVENT_ACTIONS.includes(b.action)) return eventAction(b, db, subject, respond);
   if (b.action === 'sec_memories') return memories(db, subject, respond);
   if (b.action === 'sec_forget') {
     // Forget one fact, or a whole 主題 of a 類別; only the friend's own.
@@ -131,7 +133,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
         .maybeSingle(),
       db
         .from('line_oa_kit_sec_events')
-        .select('id,day,time,end_time,title')
+        .select(EVENT_COLS)
         .eq('line_user_id', subject)
         .eq('kind', 'event')
         .eq('archived', false)
