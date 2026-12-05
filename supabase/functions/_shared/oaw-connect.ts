@@ -188,7 +188,7 @@ export async function oawConnect(
           card(
             '🔕 Aprico 的提醒已關閉',
             '你的秘書已經搬到你自己的官方帳號，之後的行程和提醒都在那裡。為了不重複通知，Aprico 這邊的提醒先幫你關掉了。想繼續收到，可以到「我的秘書」重新打開。',
-            { type: 'uri', label: '打開我的秘書', uri: CENTER_LIFF + '/member.html?tab=secretary' },
+            { type: 'uri', label: '打開我的秘書', uri: CENTER_LIFF + '/member.html?tab=member' },
           ),
         ]
       : []),

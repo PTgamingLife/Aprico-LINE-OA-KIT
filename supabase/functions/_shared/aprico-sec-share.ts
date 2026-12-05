@@ -150,7 +150,7 @@ export type ShareAsk = { to: string; what: string; day: string; time: string; ti
  */
 export async function sendShare(db: any, subject: string, ask: ShareAsk, now = Date.now()) {
   const friends = await shareFriends(db, subject);
-  if (!friends.length) return '你還沒有串接任何朋友。到「我的秘書」→「收到的訊息」輸入朋友的會員碼，對方同意後就能傳給他囉！';
+  if (!friends.length) return '你還沒有串接任何朋友。到選單的「訊息通知」輸入朋友的會員碼，對方同意後就能傳給他囉！';
   const to = clip(ask.to, 12);
   const hits = friends.filter((f) => f.name === to);
   const match = hits.length ? hits : friends.filter((f) => to && (f.name.includes(to) || to.includes(f.name)));
@@ -196,7 +196,7 @@ export async function inboxNews(db: any, ids: string[], now = Date.now()) {
     const a = (answered ?? []).filter((r: any) => r.from_user === id);
     const yes = a.filter((r: any) => r.status === 'accepted').length;
     const lines = [w ? `📥 有 ${w} 則朋友傳來的訊息等你同意` : '', a.length ? `📨 你傳出的有 ${a.length} 則已回覆（${yes} 則同意）` : ''].filter(Boolean);
-    if (lines.length) news.set(id, lines.join('\n') + '\n到「我的秘書」→「收到的訊息」查看。');
+    if (lines.length) news.set(id, lines.join('\n') + '\n到選單的「訊息通知」查看。');
   }
   const told = (answered ?? []).map((r: any) => r.id);
   if (told.length) await db.from('line_oa_kit_sec_inbox').update({ told_at: new Date(now).toISOString() }).in('id', told);

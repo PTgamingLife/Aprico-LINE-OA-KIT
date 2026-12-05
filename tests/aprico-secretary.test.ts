@@ -176,7 +176,7 @@ test('行事曆 is free; a referral code credits the friend and tells them', asy
   assert.equal(f.calls.length, 0);
   // Like 行事曆 in their own OA: the next 7 days and a button to the 行事曆 page.
   assert.match(JSON.stringify(f.sent[0]), /接下來 7 天沒有行程/);
-  assert.match(JSON.stringify(f.sent[0]), /打開行事曆.*tab=secretary&view=calendar/);
+  assert.match(JSON.stringify(f.sent[0]), /打開行事曆.*tab=records&view=calendar/);
   await secretaryGateway(msg('待辦'), f.deps());
   assert.equal(f.calls.length, 0);
   assert.match(JSON.stringify(f.sent[1]), /待辦備忘.*打開待辦備忘.*view=notes/);
@@ -373,7 +373,7 @@ test('「皮可」 lists the commands as buttons; the operator also gets theirs'
   const items = f.sent[0].quickReply.items.map((i: any) => i.action);
   assert.deepEqual(items.slice(0, 3).map((a: any) => a.text), ['行事曆', '整理', '我這週有什麼事？']);
   assert.equal(items[3].text, '待辦');
-  assert.match(items[4].uri, /member\.html\?tab=secretary$/);
+  assert.match(items[4].uri, /member\.html\?tab=member$/);
   assert.ok(!items.some((a: any) => a.text === '測試導覽'));
   assert.ok(items.every((a: any) => a.label.length <= 20));
   const o = fixture([]);

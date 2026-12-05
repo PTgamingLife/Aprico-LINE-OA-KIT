@@ -100,10 +100,10 @@ export function inboxView(ctx, back) {
 
   const inbox = function inbox() {
     if (!data && !busy) load();
-    if (!data || !links) return [back(), panel(h('p', { class: busy === '讀取中…' ? 'muted' : 'error' }, busy || '讀取中…'))];
+    if (!data || !links) return [back?.(), panel(h('p', { class: busy === '讀取中…' ? 'muted' : 'error' }, busy || '讀取中…'))];
     const me = ctx.me();
     return [
-      back(),
+      back?.(),
       panel(
         h('h2', {}, '跟朋友互傳'),
         h('p', { class: 'muted' }, '說「皮可」之後，可以說「把 12/19 的行程傳給小張」「跟小明說幫我買個雞腿便當」。對方同意後，才會加進他的秘書。'),
