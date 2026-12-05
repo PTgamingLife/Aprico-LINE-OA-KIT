@@ -39,7 +39,7 @@ export function inboxView(ctx, back) {
     ctx.render();
   }
   const btn = (text, cls, onclick, label) => h('button', { class: `btn3d ${cls}`, type: 'button', onclick, ...(label ? { 'aria-label': label } : {}) }, text);
-  const when = (r) => [md(r.day), r.time].filter(Boolean).join(' ');
+  const when = (r) => [md(r.day), r.time && r.end ? `${r.time}–${r.end}` : r.time, r.place && `📍${r.place}`].filter(Boolean).join(' ');
   const line = (r) => h('div', { class: 'ib-line' }, h('b', { class: `s-kind ${r.kind}` }, KIND[r.kind]), h('span', {}, r.title), when(r) ? h('small', {}, when(r)) : null);
 
   function received(me) {
@@ -106,7 +106,7 @@ export function inboxView(ctx, back) {
       back?.(),
       panel(
         h('h2', {}, '跟朋友互傳'),
-        h('p', { class: 'muted' }, '說「皮可」之後，可以說「把 12/19 的行程傳給小張」「跟小明說幫我買個雞腿便當」。對方同意後，才會加進他的秘書。'),
+        h('p', { class: 'muted' }, '說「皮可」之後，可以說「把 12/19 的行程傳給小張」「跟小明說幫我買個雞腿便當」。對方同意後，才會加進他的秘書。群組整理出來的行程和待辦也會出現在這裡。'),
         (busy || note) && h('p', { class: note.startsWith('⚠️') ? 'error' : 'muted', role: 'status' }, busy || note),
       ),
       received(me),

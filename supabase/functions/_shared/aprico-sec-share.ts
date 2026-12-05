@@ -78,19 +78,21 @@ export async function shareAction(b: any, db: any, subject: string, name: string
 /** 收到的訊息: what friends sent (waiting first) and the answers to what I sent. */
 async function inbox(db: any, subject: string, respond: Respond, now: number) {
   const since = new Date(now - 30 * 86400000).toISOString();
-  const cols = 'id,from_user,to_user,kind,day,time,title,status,created_at,decided_at';
+  const cols = 'id,from_user,to_user,kind,day,time,end_time,location,title,status,created_at,decided_at';
   const [{ data: got }, { data: sent }, mine] = await Promise.all([
     db.from('line_oa_kit_sec_inbox').select(cols).eq('to_user', subject).gte('created_at', since).order('id', { ascending: false }).limit(200),
     db.from('line_oa_kit_sec_inbox').select(cols).eq('from_user', subject).gte('created_at', since).order('id', { ascending: false }).limit(200),
     linksOf(db, subject),
   ]);
+  const groups = await groupNames(db, [...(got ?? []).map((r: any) => r.from_user)]);
   const who = (id: string) => {
+    if (groups.has(id)) return groups.get(id)!;
     const l = mine.find((x) => x.friend === id);
     return l ? shown(l) : '已解除串接的朋友';
   };
   const old = fresh(now);
   const state = (r: any) => (r.status === 'pending' && r.created_at < old ? 'expired' : r.status);
-  const item = (r: any, other: string) => ({ id: r.id, kind: r.kind, day: r.day ?? '', time: r.time ?? '', title: r.title, status: state(r), who: who(other), at: r.created_at });
+  const item = (r: any, other: string) => ({ id: r.id, kind: r.kind, day: r.day ?? '', time: r.time ?? '', end: r.end_time ?? '', place: r.location ?? '', title: r.title, status: state(r), who: who(other), group: groups.has(other), at: r.created_at });
   // Opening the page counts as being told about the answers.
   const unseen = (sent ?? []).filter((r: any) => r.status !== 'pending' && !r.told_at).map((r: any) => r.id);
   if (unseen.length) await db.from('line_oa_kit_sec_inbox').update({ told_at: new Date(now).toISOString() }).in('id', unseen).eq('from_user', subject);
@@ -107,7 +109,7 @@ async function decide(b: any, db: any, subject: string, respond: Respond, now: n
   if (!ids.length || typeof b.accept !== 'boolean') return respond({ error: '資料格式不正確' }, 400);
   const { data: rows } = await db
     .from('line_oa_kit_sec_inbox')
-    .select('id,from_user,kind,day,time,title,created_at')
+    .select('id,from_user,kind,day,time,end_time,location,title,created_at')
     .eq('to_user', subject)
     .eq('status', 'pending')
     .in('id', ids)
@@ -116,7 +118,8 @@ async function decide(b: any, db: any, subject: string, respond: Respond, now: n
   if (b.accept && list.length) {
     const mine = await linksOf(db, subject);
     const today = new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10);
-    const name = (id: string) => shown(mine.find((l) => l.friend === id) ?? {});
+    const groups = await groupNames(db, list.map((r) => r.from_user));
+    const name = (id: string) => groups.get(id) ?? shown(mine.find((l) => l.friend === id) ?? {});
     const { error } = await db.from('line_oa_kit_sec_events').insert(
       list.map((r) => ({
         line_user_id: subject,
@@ -125,7 +128,9 @@ async function decide(b: any, db: any, subject: string, respond: Respond, now: n
         time: r.kind === 'event' ? (r.time ?? '') : '',
         // 行程 keep the friend as their source; 待辦・備忘 say who sent them in the title.
         title: clip(r.kind === 'event' ? r.title : `${name(r.from_user)}：${r.title}`, 80),
-        ...(r.kind === 'event' ? { source_kind: 'friend', source_name: clip(name(r.from_user), 40) } : {}),
+        ...(r.kind === 'event'
+          ? { end_time: r.end_time ?? '', location: r.location ?? '', source_kind: groups.has(r.from_user) ? 'group' : 'friend', source_name: clip(name(r.from_user).replace(/^👥 /, ''), 40) }
+          : {}),
       })),
     );
     if (error) return respond({ error: '暫時無法加入，請稍後再試' }, 503);
@@ -197,10 +202,21 @@ export async function inboxNews(db: any, ids: string[], now = Date.now()) {
     const w = (waiting ?? []).filter((r: any) => r.to_user === id).length;
     const a = (answered ?? []).filter((r: any) => r.from_user === id);
     const yes = a.filter((r: any) => r.status === 'accepted').length;
-    const lines = [w ? `📥 有 ${w} 則朋友傳來的訊息等你同意` : '', a.length ? `📨 你傳出的有 ${a.length} 則已回覆（${yes} 則同意）` : ''].filter(Boolean);
+    const lines = [w ? `📥 有 ${w} 則朋友或群組傳來的訊息等你同意` : '', a.length ? `📨 你傳出的有 ${a.length} 則已回覆（${yes} 則同意）` : ''].filter(Boolean);
     if (lines.length) news.set(id, lines.join('\n') + '\n到選單的「訊息通知」查看。');
   }
   const told = (answered ?? []).map((r: any) => r.id);
   if (told.length) await db.from('line_oa_kit_sec_inbox').update({ told_at: new Date(now).toISOString() }).in('id', told);
   return news;
+}
+
+/** 群組 that brought items (from_user is a group id): their names. */
+async function groupNames(db: any, ids: string[]) {
+  const gids = [...new Set(ids.filter((id) => /^[CR]/.test(id)))];
+  const map = new Map<string, string>();
+  if (!gids.length) return map;
+  const { data } = await db.from('line_oa_kit_sec_groups').select('group_id,name').in('group_id', gids);
+  for (const g of data ?? []) map.set(g.group_id, `👥 ${g.name || '群組'}`);
+  for (const id of gids) if (!map.has(id)) map.set(id, '👥 群組');
+  return map;
 }
