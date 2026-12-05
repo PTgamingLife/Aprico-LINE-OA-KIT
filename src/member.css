@@ -199,3 +199,29 @@ textarea {
 .btn3d.danger { background: linear-gradient(180deg, #f59aab, #e06b7f 55%, #c9566b); box-shadow: 0 6px 0 #a94458, 0 12px 18px rgba(201, 86, 107, .3), inset 0 2px 0 rgba(255, 255, 255, .5); }
 .mem-fact-t { font-size: 10.5px; fill: var(--ink-soft); paint-order: stroke; stroke: #f3f3ff; stroke-width: 3px; pointer-events: none; }
 .mem-label { pointer-events: none; }
+/* 收到的訊息 (秘書紫) */
+.mem-link + .mem-link { margin-top: 8px; }
+.ib-badge { display: inline-block; margin-left: 6px; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent-deep); color: #fff; font-style: normal; font-size: 12px; text-align: center; }
+.ib-group h3 { margin: 6px 0; font-size: 14px; color: var(--accent-deep); }
+.ib-item { background: #f5f6ff; border-radius: 14px; padding: 10px 12px; }
+.ib-item + .ib-item, .ib-group + .ib-group { margin-top: 8px; }
+.ib-item.done { background: #fafaff; }
+.ib-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; }
+.ib-line span { flex: 1; min-width: 50%; font-weight: 700; }
+.ib-line small { color: var(--ink-soft); }
+.ib-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.ib-acts .btn3d { padding: 8px 10px; font-size: 14px; }
+.ib-st { display: inline-block; margin-top: 6px; font-style: normal; font-size: 12px; color: var(--ink-soft); }
+.ib-st.accepted { color: #2f9a7e; }
+.ib-st.declined, .ib-st.expired { color: #b5566b; }
+.ib-new { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: #f6c453; color: #5a3b00; font-style: normal; }
+.ib-old summary { cursor: pointer; color: var(--ink-soft); font-size: 13px; margin: 8px 0; }
+.ib-invite { border: 2px dashed #c9c3f2; border-radius: 16px; padding: 10px 12px; margin-bottom: 10px; }
+.ib-invite p { margin: 0 0 6px; }
+.ib-links { list-style: none; margin: 0; padding: 0; }
+.ib-links li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #eef0ff; }
+.ib-links li b { flex: 1; }
+.ib-links small { color: var(--ink-soft); }
+.ib-x { border: 0; background: none; color: #b5566b; font: inherit; font-size: 13px; cursor: pointer; }
+.ib-add { display: grid; gap: 10px; margin-top: 10px; }
+.sec-field input { font: inherit; font-size: 16px; color: var(--ink); background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 9px 10px; }

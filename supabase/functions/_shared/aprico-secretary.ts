@@ -14,6 +14,7 @@ import { digestText, isQuestion, keptText, SEC_FREE_AFTER, SEC_TOUR_FREE, secSet
 import { organizeUser } from './aprico-sec-tick.ts';
 import { readPicture } from './aprico-sec-image.ts';
 import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } from './aprico-sec-pico.ts';
+import { sendShare } from './aprico-sec-share.ts';
 
 type Deps = {
   authenticated: boolean;
@@ -105,7 +106,7 @@ export function picoCard(operator: boolean) {
     '・整理：馬上整理你傳過的訊息',
     '・句尾加「？」：直接問秘書，例如「我這週有什麼事？」',
     '・傳截圖：行事曆、課表的圖片直接傳，我幫你讀進去',
-    '・推薦碼：輸入朋友的 APR-XXXX',
+    '・會員碼：輸入朋友的 APR-XXXX（推薦登記）',
   ];
   const items = [
     say('📅 行事曆', '行事曆'),
@@ -249,13 +250,13 @@ export async function secretaryGateway(event: any, deps: Deps) {
   if (code) {
     const { data } = await deps.db.rpc('line_oa_kit_sec_refer', { p_user: userId, p_code: code });
     if (data?.ok) {
-      await reply(card('🎁 推薦碼已登記', '謝謝！你的朋友會收到通知。你也可以把自己的推薦碼分享出去。', { chips: SUGGESTIONS }));
+      await reply(card('🎁 推薦已登記', '謝謝！你的朋友會收到通知。你也可以把自己的會員碼分享出去。', { chips: SUGGESTIONS }));
       // Tell the friend who referred them (one push); the gift orb waits in the member center.
       if (typeof data.referrer === 'string')
         await deps
           .push?.(data.referrer, [
             card(
-              '🎁 有朋友用了你的推薦碼',
+              '🎁 有朋友用你的會員碼登記推薦',
               data.refs === 1
                 ? '你得到一顆禮物光球，到會員中心打開它，可以試用 3 天。'
                 : `你已經推薦 ${data.refs} 位朋友。${data.refs >= 5 ? '會員費 8 折。' : data.refs >= 3 ? '會員費 9 折。' : ''}`,
@@ -266,12 +267,12 @@ export async function secretaryGateway(event: any, deps: Deps) {
     } else
       await reply(
         card(
-          '推薦碼沒有登記',
+          '推薦沒有登記',
           data?.error === 'already'
-            ? '你已經登記過推薦碼了，每個人只能登記一次。'
+            ? '你已經登記過推薦了，每個人只能登記一次。'
             : data?.error === 'self'
-              ? '不能輸入自己的推薦碼。'
-              : '找不到這組推薦碼，請再確認一次。',
+              ? '不能輸入自己的會員碼。'
+              : '找不到這組會員碼，請再確認一次。',
         ),
       );
     return true;
@@ -344,6 +345,12 @@ export async function secretaryGateway(event: any, deps: Deps) {
     const turn = await picoTurn(deps, userId, text, `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, now);
     if (!turn) {
       await reply(card('皮可暫時沒聽清楚', '請再傳一次。這一則不會扣次數。'));
+      return true;
+    }
+    if (turn.type === 'share') {
+      const said = await sendShare(deps.db, userId, turn.share, now);
+      await commit();
+      await reply({ type: 'text', text: said });
       return true;
     }
     if (turn.type === 'chat') {

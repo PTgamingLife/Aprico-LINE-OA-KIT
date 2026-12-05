@@ -6,6 +6,7 @@
 // Once a member's own OA is connected, Aprico's reminders are off unless they turn them back on.
 import { claudeText } from './metered-text.ts';
 import { useTick } from './aprico-member.ts';
+import { inboxNews } from './aprico-sec-share.ts';
 import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
@@ -130,13 +131,18 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
       db.from('line_oa_kit_sec_events').select(cols).in('line_user_id', ids).eq('kind', 'remind').eq('archived', false).limit(2000),
     ]);
     const of = (rows: any[] | null, id: string) => (rows ?? []).filter((r) => r.line_user_id === id);
+    const morning = [...new Set([...calMorning, ...todoMorning])];
+    // 收到的訊息: waiting items and answers ride along with the morning / evening reminder.
+    const news = await inboxNews(db, [...new Set([...morning, ...calNight])], now).catch(() => new Map<string, string>());
+    const withNews = (text: string, id: string) => [text, news.get(id) ?? ''].filter(Boolean).join('\n\n');
     // Morning: one message when both pieces remind at the same time.
-    for (const id of new Set([...calMorning, ...todoMorning])) {
-      const text = morningText(calMorning.includes(id) ? of(today, id) : null, todoMorning.includes(id) ? of(todos, id) : null);
+    for (const id of morning) {
+      const text = withNews(morningText(calMorning.includes(id) ? of(today, id) : null, todoMorning.includes(id) ? of(todos, id) : null), id);
+      news.delete(id);
       if (text) await push(id, [{ type: 'text', text: text.slice(0, 4900) }]).catch(() => {}), pushed++;
     }
     for (const id of calNight) {
-      const text = nightText(of(next, id));
+      const text = withNews(nightText(of(next, id)), id);
       if (text) await push(id, [{ type: 'text', text: text.slice(0, 4900) }]).catch(() => {}), pushed++;
     }
     for (const r of (reminds ?? []).filter((r: any) => remindSlot(r.time) === slot.time)) {

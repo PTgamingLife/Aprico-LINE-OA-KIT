@@ -191,7 +191,7 @@ function member() {
 }
 
 function refer() {
-  const text = `我在用 Aprico AI 秘書，LINE 上直接用，跟著五步教學就會用，之後還有 10 則免費。加好友後輸入我的推薦碼 ${me.refCode}：${OA_ADD}`;
+  const text = `我在用 Aprico AI 秘書，LINE 上直接用，跟著五步教學就會用，之後還有 10 則免費。加好友後輸入我的會員碼 ${me.refCode}：${OA_ADD}`;
   const share = h('button', { class: 'btn3d', type: 'button' }, '分享給朋友');
   share.addEventListener('click', async () => {
     try {
@@ -201,12 +201,12 @@ function refer() {
         share.textContent = '已複製邀請訊息';
       }
     } catch {
-      share.textContent = '請長按上方推薦碼複製';
+      share.textContent = '請長按上方會員碼複製';
     }
   });
   const steps = h('div', { class: 'steps' }, [1, 2, 3, 4, 5].map((i) => h('i', { class: i <= me.refs ? 'done' : '' })));
   return [
-    panel(h('h2', {}, '我的推薦碼'), h('p', { class: 'code' }, me.refCode), h('p', { class: 'muted' }, '朋友加好友並在聊天室輸入你的推薦碼，就算推薦成功。每位朋友只能登記一次。'), share),
+    panel(h('h2', {}, '我的會員碼'), h('p', { class: 'code' }, me.refCode), h('p', { class: 'muted' }, '朋友加好友並在聊天室輸入你的會員碼，就算推薦成功。每位朋友只能登記一次。會員之間也能用會員碼串接（在「我的秘書」→「收到的訊息」），串接不算推薦。'), share),
     panel(
       h('h2', {}, `已推薦 ${me.refs} 位`),
       steps,
