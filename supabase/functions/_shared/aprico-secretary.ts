@@ -10,7 +10,7 @@ import { claudeText } from './metered-text.ts';
 import { cleanTurn, resultText, rowsOf, TOUR, TOUR_INSTRUCTIONS, TOUR_SCHEMA, TOUR_SUMMARY, tourNext } from './aprico-tour.ts';
 export { cleanEvents, eventLine } from './aprico-tour.ts';
 import { eventLine } from './aprico-tour.ts';
-import { digestText, isQuestion, keptText, SEC_FREE_AFTER, SEC_TOUR_FREE, secSettings } from './aprico-sec-model.ts';
+import { digestText, isQuestion, keptText, SEC_FREE_AFTER, SEC_TOUR_FREE, secSettings, TIRED } from './aprico-sec-model.ts';
 import { organizeUser } from './aprico-sec-tick.ts';
 import { readPicture } from './aprico-sec-image.ts';
 import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } from './aprico-sec-pico.ts';
@@ -166,7 +166,7 @@ export function limitCard(take: { kind: string }) {
       '成為會員（每月 NT$180）每天可以傳 20 則，秘書還會準時推播提醒。之後也能把秘書搬進你自己的官方帳號。\n\n推薦 1 位朋友，還能先拿到 3 天試用。',
       { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true },
     );
-  return card('今天的 20 則用完了', '明天會重新計算。', { button: { label: '打開會員中心', uri: MEMBER_URL } });
+  return { type: 'text', text: `🐣 ${TIRED[Math.floor(Math.random() * TIRED.length)]} 💤\n（今天的 20 則用完了，明天再陪你；早晚整理和提醒照常）` };
 }
 
 export async function secretaryGateway(event: any, deps: Deps): Promise<boolean> {

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanMemories, picoCharge, picoCounts } from '../supabase/functions/_shared/aprico-sec-pico.ts';
 import { secretaryGateway } from '../supabase/functions/_shared/aprico-secretary.ts';
+import { TIRED } from '../supabase/functions/_shared/aprico-sec-model.ts';
 import { memberAction } from '../supabase/functions/_shared/aprico-member.ts';
 
 const U = 'U' + 'a'.repeat(32);
@@ -132,7 +133,8 @@ test('皮可聊天模式: when the allowance is used up, the prepaid messages of
   tables.line_oa_kit_sec_users[0].pico_units = 5; // the next one would count: refused
   sent.length = 0;
   await secretaryGateway(msg('好累喔'), deps);
-  assert.match(JSON.stringify(sent), /20 則用完了/);
+  assert.match(JSON.stringify(sent), /今天的 20 則用完了/);
+  assert.ok(TIRED.some((t) => sent[0].text.includes(t)));
 });
 
 test('皮可記得的事: the friend sees only their own, and can forget one or a whole topic', async () => {

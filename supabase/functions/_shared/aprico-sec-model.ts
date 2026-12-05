@@ -158,3 +158,17 @@ export function keptText(s: SecSettings, take: { kind?: string; left?: number })
   const left = take.kind === 'free' && Number.isInteger(take.left) ? `\n\n免費還剩 ${take.left} 則。` : '';
   return `我記下了，${s.organize} 會幫你整理進「行事曆」和「待辦備忘」；想馬上整理就說「整理」。想問我事情，句尾加「？」我馬上回答。${left}`;
 }
+
+/** 皮可 when a member's 20 messages of the day are used up: one of ten languages. */
+export const TIRED = [
+  '愛你唷～我先休息一下',
+  'Love you~ Taking a little break now',
+  '大好きだよ〜ちょっと休憩するね',
+  '사랑해~ 잠깐 쉬고 올게',
+  '¡Te quiero~! Voy a descansar un ratito',
+  "Je t'aime~ Je fais une petite pause",
+  'Hab dich lieb~ Ich mach kurz Pause',
+  'Ti voglio bene~ Mi riposo un attimo',
+  'Yêu bạn nha~ Mình nghỉ một chút nhé',
+  'รักนะ~ ขอพักแป๊บนึงนะ',
+];
