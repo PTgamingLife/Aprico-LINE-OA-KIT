@@ -2,7 +2,7 @@
 //   會員中心 → secretaryTab().settings(): 秘書設定 (整理時間, reminders, 版型, switches)
 //              and 💫 皮可記得的事 (a page of its own, back to 會員中心);
 //   行事曆・待辦 → records(): 行事曆 (with 手機行事曆同步) | 待辦備忘;
-//   訊息通知 → inbox(); 專注訓練 → focus() (準備中).
+//   訊息通知 → inbox(); 專注訓練 → focus() (opens focus/).
 import { memoryView } from './member-memory.js';
 import { eventRows } from './member-event.js';
 import { inboxView } from './member-inbox.js';
@@ -292,12 +292,15 @@ export function secretaryTab(ctx, start) {
     ];
   }
 
+  // 專注訓練 is its own page (focus/): going to this tab opens it.
   function focus() {
+    const url = 'focus/index.html';
+    setTimeout(() => location.assign(url), 0);
     return [
       panel(
         h('h2', {}, '🎯 專注訓練'),
-        h('p', { class: 'fo-build' }, '🚧 建置中'),
-        h('p', { class: 'muted' }, '專注訓練正在準備中，完成後會直接出現在這裡，不用另外設定。'),
+        h('p', { class: 'muted' }, '正在打開專注訓練…'),
+        h('a', { class: 'btn3d', href: url }, '打開專注訓練'),
       ),
     ];
   }

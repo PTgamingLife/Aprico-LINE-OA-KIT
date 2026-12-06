@@ -1,0 +1,157 @@
+// 專注訓練 (focus/): the member side. Paid members only, each query scoped to the verified LINE user.
+//   * fq_load / fq_save: the 戰場 save (one row each).
+//   * km_home: this week's theme, today's conversation, the 對話庫存 (their own, only they read it).
+//   * km_turn: their answer in, 皮可's next question out (once a day, not on Sundays, not counted).
+//   * km_finish: their one-sentence summary; the day's conversation is done.
+import { claudeText } from './metered-text.ts';
+import { isPaidMember } from './aprico-sec-ics.ts';
+import {
+  KM_INSTRUCTIONS, KM_MAX_ANSWERS, KM_MIN_ANSWERS, KM_SCHEMA, KM_SUMMARY_ASK, type KmTurn,
+  kmAddDays, kmAnswered, kmCleanNext, kmIsSunday, kmItemsText, kmThemeOf, kmToday,
+} from './aprico-km-model.ts';
+
+type Respond = (data: unknown, status?: number) => Response;
+export const KM_ACTIONS = ['fq_load', 'fq_save', 'km_home', 'km_turn', 'km_finish'];
+const FQ_MAX_BYTES = 100_000;
+const DIALOGUE_COLS = 'id,day,theme,item,turns,summary,status';
+const themeView = (day: string) => {
+  const t = kmThemeOf(day);
+  return { key: t.key, name: t.name, why: t.why };
+};
+/** What the page shows of one conversation; the next question waits at the end of `turns`. */
+const view = (d: any) =>
+  d && { day: d.day, theme: d.theme, item: d.item, turns: d.turns ?? [], summary: d.summary, status: d.status };
+
+async function todayRow(db: any, subject: string, day: string) {
+  const { data } = await db.from('line_oa_kit_km_dialogues').select(DIALOGUE_COLS).eq('line_user_id', subject).eq('day', day).limit(1).maybeSingle();
+  return data;
+}
+
+async function home(db: any, subject: string, now: number, respond: Respond) {
+  const day = kmToday(now);
+  const { data, error } = await db
+    .from('line_oa_kit_km_dialogues')
+    .select(DIALOGUE_COLS)
+    .eq('line_user_id', subject)
+    .order('day', { ascending: false })
+    .limit(60);
+  if (error) return respond({ error: '暫時無法讀取，請稍後再試' }, 503);
+  const rows = (data ?? []) as any[];
+  return respond({
+    day,
+    sunday: kmIsSunday(day),
+    theme: themeView(day),
+    today: view(rows.find((r) => r.day === day) ?? null),
+    archive: rows.filter((r) => r.status === 'done').map(view),
+  });
+}
+
+/** 皮可's next question from the conversation so far. */
+async function nextQuestion(db: any, aiKey: string, subject: string, day: string, turns: KmTurn[], fetcher: typeof fetch) {
+  const [{ data: items }, { data: past }] = await Promise.all([
+    db
+      .from('line_oa_kit_sec_events')
+      .select('kind,day,time,title')
+      .eq('line_user_id', subject)
+      .eq('archived', false)
+      .in('kind', ['event', 'todo'])
+      .gte('day', kmAddDays(day, -7))
+      .lte('day', kmAddDays(day, 7))
+      .order('day', { ascending: true })
+      .limit(40),
+    db.from('line_oa_kit_km_dialogues').select('day,item,turns,summary').eq('line_user_id', subject).lt('day', day).order('day', { ascending: false }).limit(5),
+  ]);
+  const prev = (past ?? []) as any[];
+  const answers = prev.flatMap((d) => (d.turns ?? []).map((t: KmTurn) => t.a)).filter(Boolean);
+  const yesterday = prev.find((d) => d.day === kmAddDays(day, -1) && d.item);
+  const theme = kmThemeOf(day);
+  const r: any = await claudeText(
+    aiKey,
+    {
+      instructions: KM_INSTRUCTIONS,
+      input: JSON.stringify({
+        today: day,
+        theme: theme.name,
+        list: kmItemsText((items ?? []) as any[]),
+        yesterday: yesterday ? { picked: yesterday.item, summary: yesterday.summary } : null,
+        usual_answer_length: answers.length ? Math.round(answers.reduce((n, a) => n + a.length, 0) / answers.length) : null,
+        conversation: turns,
+      }),
+      schema: KM_SCHEMA,
+    },
+    400,
+    fetcher,
+  ).catch(() => null);
+  let out: any = null;
+  try {
+    out = r?.text ? JSON.parse(r.text) : null;
+  } catch {
+    out = null;
+  }
+  return out ? kmCleanNext(out, kmAnswered(turns)) : null;
+}
+
+async function turn(b: any, db: any, subject: string, aiKey: string, now: number, fetcher: typeof fetch, respond: Respond) {
+  const day = kmToday(now);
+  if (kmIsSunday(day)) return respond({ error: '週日休息，不開新的對話；可以去投票，看看這週的自己。' }, 409);
+  const answer = typeof b.answer === 'string' ? b.answer.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+  let row = await todayRow(db, subject, day);
+  if (row?.status === 'done') return respond({ error: '今天的對話已經完成了' }, 409);
+  const turns: KmTurn[] = Array.isArray(row?.turns) ? row.turns.map((t: any) => ({ q: String(t?.q ?? ''), a: String(t?.a ?? '') })) : [];
+  const last = turns[turns.length - 1];
+  if (last?.q === KM_SUMMARY_ASK) return respond({ error: '請在下面寫一句總結' }, 409);
+  if (last && !last.a) {
+    if (!answer) return respond({ today: view(row) }); // reopened: the question is still waiting
+    last.a = answer;
+  }
+  let item = row?.item ?? '';
+  const answered = kmAnswered(turns);
+  let next: { question: string; item: string; ready: boolean } | null = null;
+  if (answered < KM_MAX_ANSWERS) {
+    next = await nextQuestion(db, aiKey, subject, day, turns, fetcher);
+    if (!next) return respond({ error: '皮可暫時想不出下一題，等一下再按一次送出。' }, 503);
+    if (next.item) item = next.item;
+  }
+  turns.push({ q: !next || (next.ready && answered >= KM_MIN_ANSWERS) ? KM_SUMMARY_ASK : next.question, a: '' });
+  const patch = { item, turns, updated_at: new Date(now).toISOString() };
+  const res = row
+    ? await db.from('line_oa_kit_km_dialogues').update(patch).eq('id', row.id).eq('line_user_id', subject)
+    : await db.from('line_oa_kit_km_dialogues').insert([{ line_user_id: subject, day, theme: kmThemeOf(day).key, ...patch }]);
+  if (res.error) return respond({ error: '暫時無法儲存，請稍後再試' }, 503);
+  row = { ...(row ?? { day, theme: kmThemeOf(day).key, summary: '', status: 'open' }), ...patch };
+  return respond({ today: view(row) });
+}
+
+async function finish(b: any, db: any, subject: string, now: number, respond: Respond) {
+  const day = kmToday(now);
+  const summary = typeof b.summary === 'string' ? b.summary.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+  if (summary.length < 4) return respond({ error: '寫一句完整的話再送出' }, 400);
+  const row = await todayRow(db, subject, day);
+  if (!row || row.status === 'done') return respond({ error: '找不到今天的對話' }, 404);
+  const turns = (row.turns ?? []) as KmTurn[];
+  if (turns[turns.length - 1]?.q !== KM_SUMMARY_ASK) return respond({ error: '還沒到總結這一步' }, 409);
+  turns[turns.length - 1] = { q: KM_SUMMARY_ASK, a: summary };
+  const patch = { turns, summary, status: 'done', updated_at: new Date(now).toISOString() };
+  const { error } = await db.from('line_oa_kit_km_dialogues').update(patch).eq('id', row.id).eq('line_user_id', subject);
+  if (error) return respond({ error: '暫時無法儲存，請稍後再試' }, 503);
+  return respond({ today: view({ ...row, ...patch }), echo: `你說：「${summary}」\n這句話我幫你收好了 🌱` });
+}
+
+export async function kmAction(b: any, db: any, subject: string, respond: Respond, aiKey = '', now = Date.now(), fetcher: typeof fetch = fetch) {
+  if (!(await isPaidMember(db, subject, now))) return respond({ error: '專注訓練是 Aprico 會員的功能', code: 'NOT_MEMBER' }, 403);
+  if (b.action === 'fq_load') {
+    const { data } = await db.from('line_oa_kit_fq_saves').select('state').eq('line_user_id', subject).limit(1).maybeSingle();
+    return respond({ state: data?.state ?? null });
+  }
+  if (b.action === 'fq_save') {
+    if (!b.state || typeof b.state !== 'object' || Array.isArray(b.state) || JSON.stringify(b.state).length > FQ_MAX_BYTES)
+      return respond({ error: '資料格式不正確' }, 400);
+    const { error } = await db
+      .from('line_oa_kit_fq_saves')
+      .upsert([{ line_user_id: subject, state: b.state, updated_at: new Date(now).toISOString() }], { onConflict: 'line_user_id' });
+    return error ? respond({ error: '暫時無法儲存' }, 503) : respond({ ok: true });
+  }
+  if (b.action === 'km_home') return home(db, subject, now, respond);
+  if (b.action === 'km_turn') return turn(b, db, subject, aiKey, now, fetcher, respond);
+  return finish(b, db, subject, now, respond);
+}
