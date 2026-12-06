@@ -150,6 +150,7 @@ Deno.serve(async (req: Request) => {
         ...SECURITY_ACTIONS,
         ...BILLING_ACTIONS,
         ...MEMBER_ACTIONS,
+        ...KM_ACTIONS,
       ].includes(b.action)
     )
       return response({ error: '不支援的操作' }, 400);
