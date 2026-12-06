@@ -1,4 +1,4 @@
-// Aprico 專注訓練 — 知識挖礦:本週主題、戰場裡的引導對話、投票與對話庫存、分享、規則
+// Aprico 專注訓練 — 知識挖礦:本週主題、訓練開始裡的引導對話、投票與對話庫存、分享
 // 對話一次一題;20 分鐘從按下開始就計時,對話也算在裡面。對話原文只有本人看得到。
 import { fqApi } from "./fq-sync.js";
 import { fqEsc } from "./fq-view.js";
@@ -132,23 +132,11 @@ function kmRenderShare() {
     <p class="km-muted">每天的對話都會累積智慧點，累積足夠會有驚喜。</p></div>`;
 }
 
-function kmRenderRules() {
-  $("km-rules").innerHTML = `<div class="km-card km-rules"><h3>📜 規則</h3><ol>
-    <li>每天按一次「開始專注」：20 分鐘從按下就開始，先和皮可聊 4–6 題，最後自己寫一句總結，再專心打倒心魔。</li>
-    <li>對話一次只問一題，不給建議、不評價；總結一定是你自己寫的。</li>
-    <li>你的對話原文只有你看得到。整理想法前，人名、公司、地點、金額、日期都會換成代稱。</li>
-    <li>每天早上 07:00 出現三個想法，選一個你今天想試的，截止前可以改。</li>
-    <li>週一到週六同一個主題，主題每週輪流；週日不聊新的，週日上午收到一段給你的鼓勵。</li>
-    <li>專注中切換 App 或鎖螢幕，時間 +5 分鐘（每天最多 +15）。每天最多 3 場，只有第一場有對話。</li>
-    <li>每天的對話都會累積智慧點，累積足夠會有驚喜。</li></ol></div>`;
-}
-
 export function kmRender() {
   kmRenderTheme();
   kmRenderChat();
   kmRenderVote();
   kmRenderShare();
-  kmRenderRules();
 }
 
 /** 不是會員:整頁換成說明 */
