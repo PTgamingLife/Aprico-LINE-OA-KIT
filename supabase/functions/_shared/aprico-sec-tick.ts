@@ -8,6 +8,9 @@ import { claudeText } from './metered-text.ts';
 import { useTick } from './aprico-member.ts';
 import { inboxNews } from './aprico-sec-share.ts';
 import { groupCleanup, groupTick } from './aprico-sec-group-digest.ts';
+import { kmCheers, kmSettle, kmSynth } from './aprico-km-synth.ts';
+import { KM_CHEER_TIME, KM_SYNTH_TIME } from './aprico-km-synth-model.ts';
+import { kmIsSunday } from './aprico-km-model.ts';
 import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
@@ -113,6 +116,13 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
   // 群組整理: the groups bound by members whose 整理時間 is now (not counted); old messages go.
   organised += await groupTick(db, aiKey, paid.ids.filter((id) => settings.get(id)?.organize === slot.time), now, fetcher).catch(() => 0);
   await groupCleanup(db, now).catch(() => {});
+
+  // 專注訓練: 00:30 votes settled and today's 三個想法; 週日上午 the week's encouragement (its only push).
+  if (slot.time === KM_SYNTH_TIME) {
+    await kmSettle(db, slot.day).catch(() => 0);
+    await kmSynth(db, aiKey, slot.day, fetcher).catch(() => 0);
+  }
+  if (slot.time === KM_CHEER_TIME && kmIsSunday(slot.day)) pushed += await kmCheers(db, aiKey, slot.day, push, fetcher).catch(() => 0);
 
   // 提醒: members only — 行事曆 早上 (today) / 晚上 (tomorrow), 待辦備忘 早上, and each 定時提醒.
   if (pushTo.size) {
