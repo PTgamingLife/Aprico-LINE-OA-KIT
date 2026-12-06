@@ -4,7 +4,7 @@ import { applyEdit, cleanEdit, EDIT_PREFIX, editCard, editData, patchOf } from '
 import { secretaryGateway } from '../supabase/functions/_shared/aprico-secretary.ts';
 import { buildIcs } from '../supabase/functions/_shared/aprico-sec-ics.ts';
 import { eventLine } from '../supabase/functions/_shared/aprico-tour.ts';
-import { digestRows, morningText } from '../supabase/functions/_shared/aprico-sec-model.ts';
+import { digestRows, morningText, recordsOf } from '../supabase/functions/_shared/aprico-sec-model.ts';
 import { memberAction } from '../supabase/functions/_shared/aprico-member.ts';
 import { cleanEvent } from '../supabase/functions/_shared/aprico-sec-event.ts';
 
@@ -214,4 +214,23 @@ test('行程的地點: shown in lists and reminders, in the phone calendar, and 
   assert.match(ics, /LOCATION:台大醫院\r\nDESCRIPTION:帶健保卡/);
   const rows = digestRows({ events: [{ date: '2026-12-07', time: '09:00', end: '', title: '看牙醫', location: '台大醫院' }] }, U, '2026-12-05');
   assert.equal((rows[0] as any).location, '台大醫院');
+});
+
+test('a question sees the 待辦 and 提醒 even with many future 行程; others\' and 庫存 rows are left out', async () => {
+  const ev = (i: number) => ({ id: i, line_user_id: U, kind: 'event', day: `2027-0${1 + (i % 9)}-1${i % 10}`, time: '18:00', title: '醒獅團', archived: false });
+  const tables: any = {
+    line_oa_kit_sec_events: [
+      ...Array.from({ length: 60 }, (_, i) => ev(i + 1)),
+      { id: 90, line_user_id: U, kind: 'event', day: '2026-11-01', time: '', title: '很久以前', archived: false },
+      { id: 91, line_user_id: U, kind: 'remind', day: '2026-11-20', time: '08:00', title: '喝水', archived: false },
+      { id: 92, line_user_id: U, kind: 'todo', day: '2026-11-20', time: '', title: '確認輪值小組', archived: false },
+      { id: 93, line_user_id: U, kind: 'todo', day: '2026-11-20', time: '', title: '庫存的', archived: true },
+      { id: 94, line_user_id: V, kind: 'remind', day: '2026-11-20', time: '09:00', title: '別人的', archived: false },
+    ],
+  };
+  const rows = await recordsOf(fakeDb(tables, () => null).db, U, '2026-12-06');
+  const titles = rows.map((r: any) => r.title);
+  assert.ok(titles.includes('喝水') && titles.includes('確認輪值小組'));
+  assert.equal(rows.find((r: any) => r.title === '喝水').day, '每天');
+  assert.ok(!titles.includes('庫存的') && !titles.includes('別人的') && !titles.includes('很久以前'));
 });
