@@ -1,5 +1,6 @@
 import { BILLING_ACTIONS, billingAction } from '../_shared/oaw-billing.ts';
 import { MEMBER_ACTIONS, memberAction } from '../_shared/aprico-member.ts';
+import { KM_ACTIONS, kmAction } from '../_shared/aprico-km.ts';
 import { icsFeed } from '../_shared/aprico-sec-ics.ts';
 import { OAW_ACTIONS, oawBuildAction } from '../_shared/oaw-build.ts';
 import { outwardOpen, outwardProject } from '../_shared/oaw-outward.ts';
@@ -190,6 +191,7 @@ Deno.serve(async (req: Request) => {
       );
     if (BILLING_ACTIONS.includes(b.action))
       return await billingAction(b, db, identity.sub, response, (k) => Deno.env.get(k));
+    if (KM_ACTIONS.includes(b.action)) return await kmAction(b, db, identity.sub, response, Deno.env.get('ANTHROPIC_API_KEY') || '');
     if (MEMBER_ACTIONS.includes(b.action)) return await memberAction(b, db, identity.sub, response, typeof identity.name === 'string' ? identity.name : '');
     if (['learning_list', 'learning_complete', 'learning_quiz'].includes(b.action))
       return await learningAction(b, db, identity.sub, response);

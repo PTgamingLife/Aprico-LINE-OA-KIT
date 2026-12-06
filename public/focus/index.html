@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>專注訓練｜Aprico AI 秘書</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Serif+TC:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/fq-style.css?v=20261207a">
+<link rel="stylesheet" href="css/km-style.css?v=20261207a">
+</head>
+<body>
+<div class="fq-app" id="fq-app">
+  <div class="fq-top">
+    <div class="fq-seal">專</div>
+    <div class="fq-stage"><b id="fq-stage">專注訓練</b><small id="fq-sub"></small></div>
+    <div class="fq-timer" id="fq-timer"></div>
+  </div>
+  <a class="fq-back" href="../member.html">‹ 回會員中心</a>
+  <div class="fq-bar"><i id="fq-bar"></i></div>
+  <div class="fq-pend" id="fq-pend"></div>
+
+  <section class="fq-panel on" data-fq-panel="theme"><div id="km-theme"></div></section>
+  <section class="fq-panel" data-fq-panel="field">
+    <div class="fq-field-wrap" style="margin: 4px -12px 0;">
+      <canvas id="fq-canvas"></canvas>
+      <div class="fq-start" id="fq-start"></div>
+    </div>
+    <div id="km-chat"></div>
+    <div id="fq-team"></div>
+    <details class="km-more"><summary>專注紀錄</summary><div id="fq-focus"></div></details>
+    <details class="km-more"><summary>心魔圖鑑</summary><div id="fq-bestiary"></div></details>
+  </section>
+  <section class="fq-panel" data-fq-panel="vote"><div id="km-vote"></div></section>
+  <section class="fq-panel" data-fq-panel="share"><div id="km-share"></div></section>
+
+  <div class="fq-mockbar" id="fq-mockbar" hidden></div>
+</div>
+
+<nav class="fq-tabs" id="fq-tabs">
+  <button data-fq-tab="theme" class="on">本週主題</button>
+  <button data-fq-tab="field">訓練開始</button>
+  <button data-fq-tab="vote">投票</button>
+  <button data-fq-tab="share">分享</button>
+</nav>
+<div class="km-gate" id="km-gate" hidden></div>
+<div class="fq-reveal" id="fq-reveal"></div>
+<div class="fq-modal" id="fq-modal"><div class="fq-modal-box" id="fq-modal-box"></div></div>
+<div class="fq-toast" id="fq-toast"></div>
+<script type="module" src="js/fq-app.js?v=20261207a"></script>
+</body>
+</html>
