@@ -172,3 +172,19 @@ export const TIRED = [
   'Yêu bạn nha~ Mình nghỉ một chút nhé',
   'รักนะ~ ขอพักแป๊บนึงนะ',
 ];
+
+/**
+ * What a question is answered from: 行程 from a week ago on (nearest first), and the open 待辦・
+ * 備忘・定時提醒 (a 提醒 repeats every day at its time). Fetched apart so many future 行程 never
+ * push the 待辦 and 提醒 out.
+ */
+export async function recordsOf(db: any, userId: string, today: string) {
+  const from = new Date(Date.parse(today + 'T00:00:00Z') - 7 * 86400000).toISOString().slice(0, 10);
+  const cols = 'kind,day,time,end_time,title,location,amount';
+  const mine = () => db.from('line_oa_kit_sec_events').select(cols).eq('line_user_id', userId).eq('archived', false);
+  const [{ data: events }, { data: notes }] = await Promise.all([
+    mine().eq('kind', 'event').gte('day', from).order('day', { ascending: true }).order('time', { ascending: true }).limit(40),
+    mine().in('kind', ['todo', 'memo', 'remind']).order('id', { ascending: false }).limit(40),
+  ]);
+  return [...(events ?? []), ...(notes ?? []).map((r: any) => (r.kind === 'remind' ? { ...r, day: '每天' } : r))];
+}

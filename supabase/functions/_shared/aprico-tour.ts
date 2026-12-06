@@ -41,7 +41,8 @@ export const TOUR_INSTRUCTIONS =
   'todo: things to do that have no date, each a short phrase. ' +
   'memo: facts or notes the user wants kept (sizes, numbers to remember, ideas), each a short phrase. ' +
   'remind: a repeating reminder the user asks for: time HH:MM and text (what to be reminded of). ' +
-  'ask: the user asks a question; answer it in reply using only records and today, and say so plainly ' +
+  'ask: the user asks a question; answer it in reply using only records and today (records of kind remind are ' +
+  'daily reminders at their time, todo / memo are open to-dos and notes), and say so plainly ' +
   'when records hold nothing about it. note: anything else. ' +
   'Leave the other lists empty and remind as {"time":"","text":""}. ' +
   'reply: one friendly sentence in Traditional Chinese, at most 60 characters (for ask: the answer, at most ' +

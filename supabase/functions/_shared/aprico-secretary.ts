@@ -10,7 +10,7 @@ import { claudeText } from './metered-text.ts';
 import { cleanTurn, resultText, rowsOf, TOUR, TOUR_INSTRUCTIONS, TOUR_SCHEMA, TOUR_SUMMARY, tourNext } from './aprico-tour.ts';
 export { cleanEvents, eventLine } from './aprico-tour.ts';
 import { eventLine } from './aprico-tour.ts';
-import { digestText, isQuestion, keptText, SEC_FREE_AFTER, SEC_TOUR_FREE, secSettings, TIRED } from './aprico-sec-model.ts';
+import { digestText, isQuestion, keptText, SEC_FREE_AFTER, SEC_TOUR_FREE, recordsOf, secSettings, TIRED } from './aprico-sec-model.ts';
 import { organizeUser } from './aprico-sec-tick.ts';
 import { groupsNow } from './aprico-sec-group-digest.ts';
 import { readPicture } from './aprico-sec-image.ts';
@@ -395,13 +395,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     return true;
   }
   // What this user saved before: the AI answers questions from it and from nothing else.
-  const { data: kept } = await deps.db
-    .from('line_oa_kit_sec_events')
-    .select('kind,day,time,end_time,title,location,amount')
-    .eq('line_user_id', userId)
-    .order('day', { ascending: false })
-    .limit(30);
-  const records = (kept ?? []) as { kind?: string; day: string; time: string; title: string; amount?: number | null }[];
+  const records = await recordsOf(deps.db, userId, today);
   const r: any = await claudeText(
     deps.aiKey,
     {
