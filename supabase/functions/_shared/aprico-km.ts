@@ -3,15 +3,17 @@
 //   * km_home: this week's theme, today's conversation, the 對話庫存 (their own, only they read it).
 //   * km_turn: their answer in, 皮可's next question out (once a day, not on Sundays, not counted).
 //   * km_finish: their one-sentence summary; the day's conversation is done.
+//   * km_vote: today's 為今天的美好投票 — one of the three ideas, changeable until midnight.
 import { claudeText } from './metered-text.ts';
 import { isPaidMember } from './aprico-sec-ics.ts';
+import { weekOf } from './aprico-km-synth-model.ts';
 import {
   KM_INSTRUCTIONS, KM_MAX_ANSWERS, KM_MIN_ANSWERS, KM_SCHEMA, KM_SUMMARY_ASK, type KmTurn,
   kmAddDays, kmAnswered, kmCleanNext, kmIsSunday, kmItemsText, kmThemeOf, kmToday,
 } from './aprico-km-model.ts';
 
 type Respond = (data: unknown, status?: number) => Response;
-export const KM_ACTIONS = ['fq_load', 'fq_save', 'km_home', 'km_turn', 'km_finish'];
+export const KM_ACTIONS = ['fq_load', 'fq_save', 'km_home', 'km_turn', 'km_finish', 'km_vote'];
 const FQ_MAX_BYTES = 100_000;
 const DIALOGUE_COLS = 'id,day,theme,item,turns,summary,status';
 const themeView = (day: string) => {
@@ -37,7 +39,16 @@ async function home(db: any, subject: string, now: number, respond: Respond) {
     .limit(60);
   if (error) return respond({ error: '暫時無法讀取，請稍後再試' }, 503);
   const rows = (data ?? []) as any[];
+  const [{ data: syn }, { data: vote }, { data: cheer }] = await Promise.all([
+    db.from('line_oa_kit_km_syntheses').select('ideas').eq('vote_day', day).limit(1).maybeSingle(),
+    db.from('line_oa_kit_km_votes').select('idea').eq('vote_day', day).eq('line_user_id', subject).limit(1).maybeSingle(),
+    db.from('line_oa_kit_km_cheers').select('text').eq('week', weekOf(day)).eq('line_user_id', subject).limit(1).maybeSingle(),
+  ]);
   return respond({
+    // Only what to read and pick: no counts, no scores, no authors.
+    ideas: ((syn?.ideas ?? []) as any[]).map((i) => ({ title: i.title, body: i.body, action: i.action })),
+    myVote: Number.isInteger(vote?.idea) ? vote.idea : null,
+    cheer: cheer?.text ?? '',
     day,
     sunday: kmIsSunday(day),
     theme: themeView(day),
@@ -137,6 +148,19 @@ async function finish(b: any, db: any, subject: string, now: number, respond: Re
   return respond({ today: view({ ...row, ...patch }), echo: `你說：「${summary}」\n這句話我幫你收好了 🌱` });
 }
 
+async function vote(b: any, db: any, subject: string, now: number, respond: Respond) {
+  const day = kmToday(now);
+  const { data: syn } = await db.from('line_oa_kit_km_syntheses').select('ideas').eq('vote_day', day).limit(1).maybeSingle();
+  const n = Array.isArray(syn?.ideas) ? syn.ideas.length : 0;
+  if (!n) return respond({ error: '今天還沒有想法可以投' }, 409);
+  if (!Number.isInteger(b.idea) || b.idea < 0 || b.idea >= n) return respond({ error: '資料格式不正確' }, 400);
+  const { error } = await db
+    .from('line_oa_kit_km_votes')
+    .upsert([{ vote_day: day, line_user_id: subject, idea: b.idea, updated_at: new Date(now).toISOString() }], { onConflict: 'vote_day,line_user_id' });
+  if (error) return respond({ error: '暫時無法投票，請稍後再試' }, 503);
+  return respond({ myVote: b.idea });
+}
+
 export async function kmAction(b: any, db: any, subject: string, respond: Respond, aiKey = '', now = Date.now(), fetcher: typeof fetch = fetch) {
   if (!(await isPaidMember(db, subject, now))) return respond({ error: '專注訓練是 Aprico 會員的功能', code: 'NOT_MEMBER' }, 403);
   if (b.action === 'fq_load') {
@@ -153,5 +177,6 @@ export async function kmAction(b: any, db: any, subject: string, respond: Respon
   }
   if (b.action === 'km_home') return home(db, subject, now, respond);
   if (b.action === 'km_turn') return turn(b, db, subject, aiKey, now, fetcher, respond);
+  if (b.action === 'km_vote') return vote(b, db, subject, now, respond);
   return finish(b, db, subject, now, respond);
 }
