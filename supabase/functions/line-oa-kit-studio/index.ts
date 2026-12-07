@@ -29,7 +29,6 @@ import { pushReviewNotice } from '../_shared/chat-design.ts';
 import { prefillInput, suggestBuildText } from '../_shared/build-prefill.ts';
 
 const allowedOrigins = new Set([
-  'https://facialmonitor-line-kit.ptchen321.chatgpt.site',
   'https://ptgaminglife.github.io',
 ]);
 const channelId = '2012197506';
@@ -41,7 +40,7 @@ Deno.serve(async (req: Request) => {
   const origin =
     requestOrigin && allowedOrigins.has(requestOrigin)
       ? requestOrigin
-      : 'https://facialmonitor-line-kit.ptchen321.chatgpt.site';
+      : 'https://ptgaminglife.github.io';
   const headers = {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Headers': 'content-type',
