@@ -240,3 +240,42 @@ test('整理: one bulk insert — every row carries end_time and location (no nu
   const keys = new Set(rows.flatMap((r: any) => Object.keys(r)));
   for (const r of rows as any[]) for (const k of keys) assert.notEqual(r[k], undefined, `${r.kind} lacks ${k}`);
 });
+
+test('筆記牆長按修改: 內容・類型・提醒時間, or 改成行程 on a date; only the friend\'s own notes', async () => {
+  const { cleanNote, noteAction } = await import('../supabase/functions/_shared/aprico-sec-note.ts');
+  assert.equal(cleanNote({ kind: 'remind', title: '喝水' }), '請選每天提醒的時間');
+  assert.equal(cleanNote({ kind: 'event', title: '帶鑰匙', day: '' }), '請選行程的日期');
+  assert.equal(cleanNote({ kind: 'todo', title: ' ' }), '請填內容');
+  assert.equal(cleanNote({ kind: 'expense', title: 'x' }), '類型不正確');
+  assert.deepEqual(cleanNote({ kind: 'event', title: '禮拜三帶教室鑰匙', day: '2026-12-09', time: '' }), { kind: 'event', title: '禮拜三帶教室鑰匙', day: '2026-12-09', time: '', end_time: '', archived: false });
+  const rows: any[] = [
+    { id: 1, line_user_id: U, kind: 'todo', day: '2026-12-07', time: '', title: '禮拜三帶教室鑰匙', archived: false },
+    { id: 2, line_user_id: V, kind: 'todo', day: '2026-12-07', time: '', title: '別人的', archived: false },
+    { id: 3, line_user_id: U, kind: 'event', day: '2026-12-07', time: '', title: '已經是行程', archived: false },
+  ];
+  const db = {
+    from: () => {
+      const where: ((r: any) => boolean)[] = [];
+      let patch: any = null;
+      const q: any = {
+        update: (p: any) => ((patch = p), q),
+        eq: (k: string, v: any) => (where.push((r) => r[k] === v), q),
+        in: (k: string, v: any[]) => (where.push((r) => v.includes(r[k])), q),
+        select: async () => {
+          const hit = rows.filter((r) => where.every((w) => w(r)));
+          hit.forEach((r) => Object.assign(r, patch));
+          return { data: hit, error: null };
+        },
+      };
+      return q;
+    },
+  };
+  const respond = (data: unknown, status = 200) => ({ data, status }) as any;
+  let r = await noteAction({ id: 1, kind: 'event', title: '帶教室鑰匙', day: '2026-12-09' }, db, U, respond);
+  assert.equal(r.data.note.kind, 'event');
+  assert.equal(rows[0].day, '2026-12-09');
+  assert.equal((await noteAction({ id: 2, kind: 'memo', title: 'x' }, db, U, respond)).status, 404); // not theirs
+  assert.equal((await noteAction({ id: 3, kind: 'memo', title: 'x' }, db, U, respond)).status, 404); // 行程 are edited in 行事曆
+  r = await noteAction({ id: 1, kind: 'remind', title: '喝水', time: '09:30' }, db, U, respond);
+  assert.equal(r.status, 404); // it is a 行程 now
+});

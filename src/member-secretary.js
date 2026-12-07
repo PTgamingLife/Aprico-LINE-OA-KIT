@@ -6,6 +6,7 @@
 import { memoryView } from './member-memory.js';
 import { eventRows } from './member-event.js';
 import { inboxView } from './member-inbox.js';
+import { noteSheet } from './member-note.js';
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const pad2 = (n) => String(n).padStart(2, '0');
 const today = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
@@ -242,14 +243,30 @@ export function secretaryTab(ctx, start) {
     }
     ctx.render();
   }
+  // A long press (or a right click) opens 修改紀錄: 內容, 類型 (or 改成行程), 收進庫存 / 拿回來.
+  function edit(n) {
+    noteSheet(ctx, n, {
+      stash: notes.stash,
+      onHold: () => loadNotes({ id: n.id, archived: !notes.stash }),
+      onSaved: (row) => {
+        if (row.kind === 'event') {
+          const me = ctx.me();
+          me.events = [...(me.events ?? []), row].sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time));
+          busy = `✓ 已改成 ${row.day.slice(5).replace('-', '/')} 的行程，到「行事曆」看看。`;
+          notes.notes = notes.notes.filter((x) => x.id !== n.id);
+        } else Object.assign(n, row);
+        ctx.render();
+      },
+    });
+  }
   function hold(el, n) {
     let t = 0;
     const stop = () => clearTimeout(t);
     el.classList.add('s-hold');
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('contextmenu', (e) => (e.preventDefault(), stop(), edit(n)));
     el.addEventListener('pointerdown', () => {
       stop();
-      t = setTimeout(() => (el.classList.add('held'), loadNotes({ id: n.id, archived: !notes.stash })), 600);
+      t = setTimeout(() => edit(n), 600);
     });
     for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(ev, stop);
     return el;
@@ -262,12 +279,12 @@ export function secretaryTab(ctx, start) {
     const text = (n) => [h('span', {}, n.title), n.kind === 'remind' ? h('small', {}, `每天 ${n.time}`) : null];
     const label = (n) => h('b', { class: `s-kind ${n.kind}` }, KIND[n.kind]);
     const swap = h('button', { class: 'btn3d ghost sec-swap', type: 'button', onclick: () => loadNotes({ stash: !notes.stash }) }, notes.stash ? '← 回到待辦備忘' : '庫存');
-    const bar = h('div', { class: 's-bar' }, h('p', { class: 's-hint' }, notes.stash ? '長按就可以把紀錄拿回來' : '長按就可以庫存記錄'), swap);
+    const bar = h('div', { class: 's-bar' }, h('p', { class: 's-hint' }, '長按可以修改、改成行程或收進庫存'), swap);
     const tabs = h('div', { class: 'sec-layouts', role: 'group', 'aria-label': '版型' },
       LAYOUTS.map(([k, name]) => h('button', { type: 'button', class: k === layout ? 'on' : '', 'aria-pressed': String(k === layout), onclick: () => pickLayout(k) }, name)));
     const listOf = (rows) => h('ul', { class: 's-list' }, rows.map((n) => hold(h('li', {}, label(n), ...text(n)), n)));
     let body;
-    if (notes.stash) body = all.length ? listOf(all) : h('p', { class: 'muted' }, '庫存是空的。在待辦備忘長按一則，就會收進這裡。');
+    if (notes.stash) body = all.length ? listOf(all) : h('p', { class: 'muted' }, '庫存是空的。在待辦備忘長按一則，選「收進庫存」就會收進這裡。');
     else if (!all.length) body = h('p', { class: 'muted' }, `還沒有紀錄。要做的事、想記下的事傳到聊天室，${ctx.me().settings.organize} 整理後會出現在這裡。`);
     else if (layout === 'wall') body = h('div', { class: 's-wall' }, all.slice(0, 60).map((n) => hold(h('div', { class: n.kind }, label(n), ...text(n)), n)));
     else if (layout === 'timeline') {
