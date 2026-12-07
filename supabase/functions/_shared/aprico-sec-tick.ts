@@ -10,6 +10,8 @@ import { inboxNews } from './aprico-sec-share.ts';
 import { groupCleanup, groupTick } from './aprico-sec-group-digest.ts';
 import { kmCheers, kmSettle, kmSynth } from './aprico-km-synth.ts';
 import { KM_CHEER_TIME, KM_SYNTH_TIME } from './aprico-km-synth-model.ts';
+import { kmAutoPick, kmFetch } from './aprico-km-ext.ts';
+import { KM_AUTOPICK_TIME, KM_FETCH_TIME } from './aprico-km-ext-model.ts';
 import { kmIsSunday } from './aprico-km-model.ts';
 import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
 
@@ -58,7 +60,12 @@ const taipei = (iso: string) => new Date(Date.parse(iso) + 8 * 3600 * 1000).toIS
 export async function organizeUser(db: any, aiKey: string, id: string, list: any[], now = Date.now(), fetcher: typeof fetch = fetch) {
   const slot = secSlot(now);
   const today = `${slot.day}（週${WEEK[new Date(slot.day + 'T00:00:00Z').getUTCDay()]}）`;
-  const input = JSON.stringify({ today, messages: list.slice(-60).map((m) => ({ sent: taipei(m.created_at), text: m.text })) });
+  // A week back to three weeks ahead, spelled out, so 禮拜三・下週三 land on the right date.
+  const calendar = Array.from({ length: 28 }, (_, i) => {
+    const d = new Date(Date.parse(slot.day + 'T00:00:00Z') + (i - 7) * 86400000);
+    return `${d.toISOString().slice(0, 10)}（週${WEEK[d.getUTCDay()]}）`;
+  });
+  const input = JSON.stringify({ today, calendar, messages: list.slice(-60).map((m) => ({ sent: taipei(m.created_at), text: m.text })) });
   const r: any = await claudeText(aiKey, { instructions: DIGEST_INSTRUCTIONS, input, schema: DIGEST_SCHEMA }, 1500, fetcher).catch(() => null);
   let out: any = null;
   try {
@@ -122,6 +129,9 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     await kmSettle(db, slot.day).catch(() => 0);
     await kmSynth(db, aiKey, slot.day, fetcher).catch(() => 0);
   }
+  const dow = new Date(slot.day + 'T00:00:00Z').getUTCDay();
+  if (slot.time === KM_FETCH_TIME && dow === 6) await kmFetch(db, aiKey, slot.day, fetcher).catch(() => 0);
+  if (slot.time === KM_AUTOPICK_TIME && dow === 0) await kmAutoPick(db, slot.day).catch(() => 0);
   if (slot.time === KM_CHEER_TIME && kmIsSunday(slot.day)) pushed += await kmCheers(db, aiKey, slot.day, push, fetcher).catch(() => 0);
 
   // 提醒: members only — 行事曆 早上 (today) / 晚上 (tomorrow), 待辦備忘 早上, and each 定時提醒.

@@ -75,7 +75,10 @@ export const CHEER_INSTRUCTIONS =
 
 export type KmUnit = { id: number; line_user_id: string | null; cluster_id: number | null; quality: number; text: string };
 /** from = units each member wrote in this category; outside = units without an owner (their share is void). */
-export type KmIdea = { title: string; body: string; action: string; cluster: number; from: Record<string, number>; outside?: number };
+export type KmIdea = {
+  title: string; body: string; action: string; cluster: number; from: Record<string, number>; outside?: number;
+  share?: number; sharer?: string; by?: string; // 💌 成員分享
+};
 
 /** Units from the AI, validated. */
 export function cleanUnits(out: any) {

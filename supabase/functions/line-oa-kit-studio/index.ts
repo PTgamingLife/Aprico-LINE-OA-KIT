@@ -192,7 +192,11 @@ Deno.serve(async (req: Request) => {
       );
     if (BILLING_ACTIONS.includes(b.action))
       return await billingAction(b, db, identity.sub, response, (k) => Deno.env.get(k));
-    if (KM_ACTIONS.includes(b.action)) return await kmAction(b, db, identity.sub, response, Deno.env.get('ANTHROPIC_API_KEY') || '');
+    if (KM_ACTIONS.includes(b.action))
+      return await kmAction(b, db, identity.sub, response, Deno.env.get('ANTHROPIC_API_KEY') || '', Date.now(), fetch, {
+        owner: Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '',
+        name: typeof identity.name === 'string' ? identity.name : '',
+      });
     if (MEMBER_ACTIONS.includes(b.action)) return await memberAction(b, db, identity.sub, response, typeof identity.name === 'string' ? identity.name : '');
     if (['learning_list', 'learning_complete', 'learning_quiz'].includes(b.action))
       return await learningAction(b, db, identity.sub, response);

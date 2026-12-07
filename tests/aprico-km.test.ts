@@ -4,6 +4,8 @@ import { kmAction } from '../supabase/functions/_shared/aprico-km.ts';
 import { kmCheers, kmSettle, kmSynth } from '../supabase/functions/_shared/aprico-km-synth.ts';
 import { pickClusters, poolShares } from '../supabase/functions/_shared/aprico-km-synth-model.ts';
 import { KM_SUMMARY_ASK, kmIsSunday, kmThemeOf } from '../supabase/functions/_shared/aprico-km-model.ts';
+import { kmAutoPick, kmFetch } from '../supabase/functions/_shared/aprico-km-ext.ts';
+import { canPick, capOutside, cleanShare, extQuota, parseFeed } from '../supabase/functions/_shared/aprico-km-ext-model.ts';
 
 const U = 'U' + 'a'.repeat(32);
 const V = 'U' + 'b'.repeat(32);
@@ -19,8 +21,10 @@ function fakeDb(tables: Record<string, any[]>) {
       select: () => q,
       update: (v: any) => ((mode = 'update'), (patch = v), q),
       insert: (v: any[]) => {
-        const added = v.map((r) => ({ id: nextId++, ...(table === 'line_oa_kit_km_dialogues' ? { summary: '', status: 'open' } : table === 'line_oa_kit_km_syntheses' ? { settled: false } : {}), ...r }));
-        const dup = table === 'line_oa_kit_km_syntheses' && added.some((r) => tables[table].some((x) => x.vote_day === r.vote_day));
+        const added = v.map((r) => ({ id: nextId++, ...(table === 'line_oa_kit_km_dialogues' ? { summary: '', status: 'open' } : table === 'line_oa_kit_km_syntheses' ? { settled: false } : table === 'line_oa_kit_km_shares' ? { status: 'queued' } : {}), ...r }));
+        const same = (r: any, x: any) =>
+          table === 'line_oa_kit_km_syntheses' ? x.vote_day === r.vote_day : table === 'line_oa_kit_km_points' ? x.line_user_id === r.line_user_id && x.day === r.day && x.kind === r.kind : false;
+        const dup = added.some((r) => tables[table].some((x) => same(r, x)));
         if (!dup) tables[table].push(...added);
         const res = { data: dup ? null : added, error: dup ? { message: 'dup' } : null };
         return { then: (ok: any) => ok(res), select: () => ({ then: (ok: any) => ok(res), maybeSingle: async () => ({ data: added[0] }) }) };
@@ -30,7 +34,7 @@ function fakeDb(tables: Record<string, any[]>) {
         for (const r of v) {
           const old = tables[table].find((x) => keys.every((k) => x[k] === r[k]));
           if (old && !o.ignoreDuplicates) Object.assign(old, r);
-          else if (!old) tables[table].push({ ...r });
+          else if (!old) tables[table].push({ id: nextId++, ...(table === 'line_oa_kit_km_ext_items' ? { status: 'candidate' } : {}), ...r });
         }
         return { error: null };
       },
@@ -200,4 +204,132 @@ test('the night: 6 people needed; masked units, categories, three ideas; 對話�
   assert.equal(sent.length, 6);
   const SUN = Date.parse('2026-12-13T03:00:00Z');
   assert.match((await kmAction({ action: 'km_home' }, db, people[0], respond, 'k', SUN)).data.cheer, /記帳/);
+});
+
+// ---- 第三步：外部內容、分享、審核員 ----
+test('feeds: RSS and Atom items; quotas by people; outside at most 30%; a share review', () => {
+  const rss = '<rss><channel><item><title><![CDATA[先投資自己]]></title><link>https://a.tw/1</link><description>&lt;p&gt;把收入一成拿去學&lt;/p&gt;</description></item><item><title>沒連結</title></item></channel></rss>';
+  assert.deepEqual(parseFeed(rss), [{ title: '先投資自己', url: 'https://a.tw/1', summary: '把收入一成拿去學' }]);
+  const atom = '<feed><entry><title>Atom 標題</title><link href="https://b.tw/2"/><summary>摘要</summary></entry></feed>';
+  assert.equal(parseFeed(atom)[0].url, 'https://b.tw/2');
+  assert.deepEqual(extQuota(8), { total: 2, pair: true });
+  assert.deepEqual(extQuota(16), { total: 1, pair: false });
+  assert.equal(extQuota(20).total, 0);
+  assert.ok(canPick([{ side: 'pro' }], 'con', 10) && !canPick([{ side: 'pro' }], 'pro', 10));
+  assert.ok(!canPick([{ side: 'pro' }], 'con', 16));
+  const out = Array.from({ length: 6 }, (_, i) => ({ quality: i }));
+  assert.deepEqual(capOutside(out, 7).map((u) => u.quality), [5, 4, 3]); // 3 of 10 = 30%
+  assert.equal(capOutside(out, 1).length, 0);
+  assert.deepEqual(cleanShare({ ok: false, reason: '' }), { ok: false, reason: '這段內容還不太適合分享，換個說法再試試。' });
+  assert.equal(cleanShare({ ok: true, reason: '', title: '', body: 'x', action: '' }), null);
+});
+
+const SIX = [1, 2, 3, 4, 5, 6].map((i) => 'U' + 'abcdef'[i - 1].repeat(32));
+const nightAi = (log: string[] = []) =>
+  (async (url: string, init: any) => {
+    if (!url.includes('anthropic')) {
+      log.push(url);
+      return url.includes('darencademy')
+        ? new Response('<rss><item><title>先投資自己</title><link>https://d.tw/1</link><description>學新技能</description></item><item><title>先存半年生活費</title><link>https://d.tw/2</link><description>預備金</description></item><item><title>選舉觀察</title><link>https://d.tw/3</link></item></rss>')
+        : new Response('nope', { status: 404 });
+    }
+    const body = JSON.parse(init.body);
+    const sys = JSON.stringify(body.system ?? body.messages);
+    let out: any;
+    if (sys.includes('outside reading')) out = { stance: '先投資自己比先存錢重要', items: [{ item: 0, side: 'pro', quality: 4, units: ['先學一項技能'] }, { item: 1, side: 'con', quality: 3, units: ['先存好預備金'] }] };
+    else if (sys.includes('one idea a member wants to share')) {
+      const text = JSON.parse(body.messages[0].content.at?.(-1)?.text ?? body.messages[0].content).text;
+      out = /討厭/.test(text) ? { ok: false, reason: '換成正向的說法', title: '', body: '', action: '' } : { ok: true, reason: '', title: '先做五分鐘', body: '某人說先做五分鐘就好，做著做著就停不下來。', action: '挑一件事做五分鐘' };
+    } else if (sys.includes('viewpoint units for a small community')) out = { units: [{ text: '先記一筆小開銷', quality: 3 }] };
+    else if (sys.includes('sort viewpoint units')) {
+      const n = JSON.parse(body.messages[0].content.at?.(-1)?.text ?? body.messages[0].content).units.length;
+      out = { assign: Array.from({ length: n }, (_, i) => ({ unit: i, cluster: 0, name: i < 3 ? '小步記帳' : i < 5 ? '存錢目標' : '感謝花費' })) };
+    } else out = { ideas: [1, 2, 3].map((i) => ({ title: `想法${i}`, body: '內容'.repeat(30), action: '記一筆' })) };
+    return new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(out) }], usage: {} }), { status: 200 });
+  }) as any;
+
+test('外部內容: 週六 fetch for next week, a bad feed is skipped; reviewers pick within the quota; 週日 AI picks if nobody did', async () => {
+  const OWNER = SIX[5];
+  const tables: any = {
+    line_oa_kit_subscriptions: SIX.map((p) => ({ line_subject: p, status: 'active', paid_until: '2027-12-31' })),
+    line_oa_kit_km_dialogues: SIX.map((p, i) => ({ id: i + 1, line_user_id: p, day: '2026-12-10', status: 'done' })),
+  };
+  const db = fakeDb(tables);
+  const log: string[] = [];
+  assert.equal(await kmFetch(db, 'k', '2026-12-12', nightAi(log)), 2);
+  assert.equal(log.length, 3); // every source tried
+  const items = tables.line_oa_kit_km_ext_items;
+  assert.ok(items.every((x: any) => x.week === '2026-12-14' && x.theme === 'mutual'));
+  assert.equal(await kmFetch(db, 'k', '2026-12-12', nightAi()), 0); // once a week
+  const SAT = Date.parse('2026-12-12T03:00:00Z');
+  const ctx = { owner: OWNER, name: '' };
+  // Not a reviewer: no tab, no picking.
+  assert.equal((await kmAction({ action: 'km_home' }, db, SIX[0], respond, 'k', SAT, fetch, ctx)).data.review, null);
+  assert.equal((await kmAction({ action: 'km_pick', id: items[0].id, pick: true }, db, SIX[0], respond, 'k', SAT, fetch, ctx)).status, 403);
+  const rev = (await kmAction({ action: 'km_home' }, db, OWNER, respond, 'k', SAT, fetch, ctx)).data.review;
+  assert.equal(rev.items.length, 2);
+  assert.equal((await kmAction({ action: 'km_pick', id: items[0].id, pick: true }, db, OWNER, respond, 'k', SAT, fetch, ctx)).status, 200);
+  items.push({ ...items[0], id: 999, url: 'https://d.tw/9', status: 'candidate' }); // another 正
+  assert.equal((await kmAction({ action: 'km_pick', id: 999, pick: true }, db, OWNER, respond, 'k', SAT, fetch, ctx)).status, 409);
+  items.pop();
+  // Sunday night: already picked → AI leaves it alone; nothing picked → best 正 and 反.
+  assert.equal(await kmAutoPick(db, '2026-12-13'), 0);
+  items[0].status = 'candidate';
+  assert.equal(await kmAutoPick(db, '2026-12-13'), 2);
+  assert.ok(items.every((x: any) => x.status === 'picked' && x.picked_by === 'AI'));
+});
+
+test('分享想法: locked until enough points; a rejected share costs nothing; passed → 想法 2 with 💌, votes ÷ 2 to the sharer; 審核員 votes do not count', async () => {
+  const OWNER = 'U' + '9'.repeat(32);
+  const tables: any = {
+    line_oa_kit_subscriptions: SIX.map((p) => ({ line_subject: p, status: 'active', paid_until: '2027-12-31' })),
+    line_oa_kit_km_dialogues: SIX.map((p, i) => ({ id: i + 1, line_user_id: p, day: '2026-12-09', theme: 'wealth', item: '記帳', turns: [{ q: 'q', a: 'a' }], summary: 's', status: 'done', synth_day: null })),
+    line_oa_kit_km_points: [{ line_user_id: SIX[0], day: '2026-12-01', kind: 'pool', points: 6 }],
+  };
+  const db = fakeDb(tables);
+  const WEDn = Date.parse('2026-12-09T03:00:00Z');
+  const ctx = { owner: OWNER, name: '小美' };
+  const act = (b: any, who: string) => kmAction(b, db, who, respond, 'k', WEDn, nightAi(), ctx);
+  assert.equal((await act({ action: 'km_home' }, SIX[1])).data.shareOpen, false);
+  assert.equal((await act({ action: 'km_share', text: '我想分享一個方法給大家看看' }, SIX[1])).status, 409);
+  assert.equal((await act({ action: 'km_home' }, SIX[0])).data.shareOpen, true);
+  assert.equal((await act({ action: 'km_share', text: '我好討厭那個同事一直這樣做' }, SIX[0])).data.rejected, '換成正向的說法');
+  assert.equal(tables.line_oa_kit_km_points.length, 1); // nothing spent
+  const ok = await act({ action: 'km_share', text: '先做五分鐘就好，做著做著就停不下來', named: true }, SIX[0]);
+  assert.equal(ok.data.ok, true);
+  assert.equal(tables.line_oa_kit_km_points.at(-1).points, -6);
+  assert.equal(tables.line_oa_kit_km_shares[0].name, '小美');
+  assert.equal((await act({ action: 'km_home' }, SIX[0])).data.shareOpen, false);
+
+  // The night: this week's picked outside articles join (at most 30%); the share takes 想法 2's place.
+  tables.line_oa_kit_km_ext_items = [1, 2, 3].map((id) => ({ id, week: '2026-12-07', status: id < 3 ? 'picked' : 'candidate', quality: 4, units: [`外部觀點${id}`, `外部觀點${id}b`] }));
+  assert.equal(await kmSynth(db, 'k', '2026-12-10', nightAi()), 3);
+  const ext = tables.line_oa_kit_km_units.filter((u: any) => u.ext_id);
+  assert.equal(ext.length, 4); // the picked ones only
+  assert.ok(ext.every((u: any) => u.line_user_id === null));
+  assert.equal(tables.line_oa_kit_km_units.filter((u: any) => u.ext_id && u.cluster_id).length, 2); // 6 member units → room for 2
+  const syn = tables.line_oa_kit_km_syntheses[0];
+  assert.deepEqual(syn.ideas.map((i: any) => i.title), ['想法1', '先做五分鐘', '想法3']);
+  assert.equal(tables.line_oa_kit_km_shares[0].status, 'used');
+  const THU = Date.parse('2026-12-10T03:00:00Z');
+  const seen = (await kmAction({ action: 'km_home' }, db, SIX[2], respond, 'k', THU, fetch, ctx)).data.ideas[1];
+  assert.deepEqual(seen, { title: '先做五分鐘', body: syn.ideas[1].body, action: '挑一件事做五分鐘', share: true, by: '小美' });
+  // SIX[5] is this week's 審核員: their vote does not count.
+  tables.line_oa_kit_km_reviewers = [{ week: '2026-12-07', line_user_id: SIX[5] }];
+  for (const [i, p] of SIX.entries()) await kmAction({ action: 'km_vote', idea: i < 2 ? 0 : 1 }, db, p, respond, 'k', THU, fetch, ctx);
+  assert.equal(await kmSettle(db, '2026-12-11'), 1);
+  const bonus = tables.line_oa_kit_km_points.filter((p: any) => p.kind === 'bonus');
+  assert.deepEqual(bonus.map((p: any) => [p.line_user_id, p.points]), [[SIX[0], 1.5]]); // 3 counted votes ÷ 2
+  assert.equal(tables.line_oa_kit_km_points.filter((p: any) => p.kind === 'vote').length, 6);
+});
+
+test('自薦審核員: spends the reward once, gets next week\'s 審核 tab', async () => {
+  const tables: any = { ...paid(), line_oa_kit_km_points: [{ line_user_id: U, day: '2026-12-01', kind: 'pool', points: 3 }] };
+  const db = fakeDb(tables);
+  const ctx = { owner: '', name: '' };
+  const r = await kmAction({ action: 'km_nominate' }, db, U, respond, 'k', TUE, fetch, ctx);
+  assert.equal(r.data.week, '2026-12-14');
+  assert.equal((await kmAction({ action: 'km_nominate' }, db, U, respond, 'k', TUE, fetch, ctx)).status, 409);
+  const SAT = Date.parse('2026-12-12T03:00:00Z');
+  assert.equal((await kmAction({ action: 'km_home' }, db, U, respond, 'k', SAT, fetch, ctx)).data.review.week, '2026-12-14');
 });
