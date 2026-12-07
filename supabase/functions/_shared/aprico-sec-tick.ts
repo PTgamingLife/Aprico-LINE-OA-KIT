@@ -60,7 +60,12 @@ const taipei = (iso: string) => new Date(Date.parse(iso) + 8 * 3600 * 1000).toIS
 export async function organizeUser(db: any, aiKey: string, id: string, list: any[], now = Date.now(), fetcher: typeof fetch = fetch) {
   const slot = secSlot(now);
   const today = `${slot.day}（週${WEEK[new Date(slot.day + 'T00:00:00Z').getUTCDay()]}）`;
-  const input = JSON.stringify({ today, messages: list.slice(-60).map((m) => ({ sent: taipei(m.created_at), text: m.text })) });
+  // A week back to three weeks ahead, spelled out, so 禮拜三・下週三 land on the right date.
+  const calendar = Array.from({ length: 28 }, (_, i) => {
+    const d = new Date(Date.parse(slot.day + 'T00:00:00Z') + (i - 7) * 86400000);
+    return `${d.toISOString().slice(0, 10)}（週${WEEK[d.getUTCDay()]}）`;
+  });
+  const input = JSON.stringify({ today, calendar, messages: list.slice(-60).map((m) => ({ sent: taipei(m.created_at), text: m.text })) });
   const r: any = await claudeText(aiKey, { instructions: DIGEST_INSTRUCTIONS, input, schema: DIGEST_SCHEMA }, 1500, fetcher).catch(() => null);
   let out: any = null;
   try {
