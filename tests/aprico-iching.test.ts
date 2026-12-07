@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { icBits, icChangedBits, icHex, icResultCard, ichingIsCommand, ichingIsPostback, SEC_IC_POSTBACK } from '../supabase/functions/_shared/aprico-iching.ts';
 import { secretaryGateway } from '../supabase/functions/_shared/aprico-secretary.ts';
+import { icAction } from '../supabase/functions/_shared/aprico-iching-liff.ts';
 import DATA from '../supabase/functions/_shared/aprico-iching-data.json' with { type: 'json' };
 
 const U = 'U' + 'c'.repeat(32);
@@ -71,7 +72,8 @@ test('卜卦 in the secretary: members only; 6 shakes make one hexagram a day, k
 
   const m = setup(true);
   await secretaryGateway(msg('卜卦'), m.deps);
-  assert.match(m.sent[0].altText, /心裡默想/);
+  assert.match(m.sent[0].altText, /寫下想問的事/);
+  assert.match(m.sent[0].contents.footer.contents[0].action.uri, /\/iching\/index\.html$/);
   for (let i = 0; i < 6; i++) await secretaryGateway(shake, m.deps);
   const row = m.tables.line_oa_kit_sec_iching[0];
   assert.equal(row.day, '2026-12-07');
@@ -83,10 +85,45 @@ test('卜卦 in the secretary: members only; 6 shakes make one hexagram a day, k
   await secretaryGateway(shake, m.deps);
   await secretaryGateway(msg('卜卦'), m.deps);
   assert.deepEqual(m.sent.map((x: any) => x.altText), [result.altText, result.altText]);
+  assert.equal(m.sent[1].contents.footer.contents[0].action.label, '看解讀');
   assert.equal(m.tables.line_oa_kit_sec_iching[0].record.sec_ic_lines.length, 6);
   // The next day starts again.
   m.later(86400000);
   m.sent.length = 0;
   await secretaryGateway(msg('卜卦'), m.deps);
-  assert.match(m.sent[0].altText, /心裡默想/);
+  assert.match(m.sent[0].altText, /寫下想問的事/);
+});
+
+test('卜卦頁: members only; the question is kept with the first line; six lines → the 卦 and 皮可\'s reading; a failed reading can be asked again', async () => {
+  const respond = (data: unknown, status = 200) => ({ data, status }) as any;
+  const free = setup(false);
+  assert.equal((await icAction({ action: 'ic_home' }, free.deps.db, U, respond, 'k', NOW)).status, 403);
+  const m = setup(true);
+  const asked: any[] = [];
+  let up = false;
+  const ai = (async (_u: string, init: any) => {
+    asked.push(JSON.parse(init.body));
+    if (!up) return new Response('busy', { status: 529 });
+    return new Response(JSON.stringify({ content: [{ type: 'text', text: '本卦說你現在要先站穩。' }], usage: {} }), { status: 200 });
+  }) as any;
+  const act = (b: any) => icAction(b, m.deps.db, U, respond, 'k', NOW, ai, () => 0.9); // all heads → 老陽
+  assert.deepEqual((await act({ action: 'ic_home' })).data.lines, []);
+  let r = await act({ action: 'ic_shake', question: '  要不要換工作？ ' });
+  assert.equal(r.data.question, '要不要換工作？');
+  r = await act({ action: 'ic_shake', question: '改問別的' });
+  assert.equal(r.data.question, '要不要換工作？');
+  for (let i = 0; i < 4; i++) r = await act({ action: 'ic_shake' });
+  assert.equal(r.data.done, true);
+  assert.equal(r.data.result.main.full, '乾為天');
+  assert.equal(r.data.result.changed.full, '坤為地');
+  assert.match(r.data.result.moving[0].text, /用九/); // all six moving
+  assert.equal(r.data.reading, ''); // the AI was busy
+  assert.match(JSON.stringify(asked.at(-1)), /要不要換工作/);
+  up = true;
+  r = await act({ action: 'ic_read' });
+  assert.match(r.data.reading, /站穩/);
+  // One a day: shaking again changes nothing.
+  r = await act({ action: 'ic_shake' });
+  assert.equal(r.data.lines.length, 6);
+  assert.equal(m.tables.line_oa_kit_sec_iching[0].record.sec_ic_reading, '本卦說你現在要先站穩。');
 });

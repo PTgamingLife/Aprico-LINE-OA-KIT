@@ -1,6 +1,7 @@
 import { BILLING_ACTIONS, billingAction } from '../_shared/oaw-billing.ts';
 import { MEMBER_ACTIONS, memberAction } from '../_shared/aprico-member.ts';
 import { KM_ACTIONS, kmAction } from '../_shared/aprico-km.ts';
+import { IC_ACTIONS, icAction } from '../_shared/aprico-iching-liff.ts';
 import { icsFeed } from '../_shared/aprico-sec-ics.ts';
 import { OAW_ACTIONS, oawBuildAction } from '../_shared/oaw-build.ts';
 import { outwardOpen, outwardProject } from '../_shared/oaw-outward.ts';
@@ -151,6 +152,7 @@ Deno.serve(async (req: Request) => {
         ...BILLING_ACTIONS,
         ...MEMBER_ACTIONS,
         ...KM_ACTIONS,
+        ...IC_ACTIONS,
       ].includes(b.action)
     )
       return response({ error: '不支援的操作' }, 400);
@@ -192,6 +194,7 @@ Deno.serve(async (req: Request) => {
       );
     if (BILLING_ACTIONS.includes(b.action))
       return await billingAction(b, db, identity.sub, response, (k) => Deno.env.get(k));
+    if (IC_ACTIONS.includes(b.action)) return await icAction(b, db, identity.sub, response, Deno.env.get('ANTHROPIC_API_KEY') || '');
     if (KM_ACTIONS.includes(b.action))
       return await kmAction(b, db, identity.sub, response, Deno.env.get('ANTHROPIC_API_KEY') || '', Date.now(), fetch, {
         owner: Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '',

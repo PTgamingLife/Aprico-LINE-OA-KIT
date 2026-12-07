@@ -10,6 +10,9 @@
 
 import SEC_IC_DATA from "./aprico-iching-data.json" with { type: "json" };
 import { isPaidMember } from "./aprico-sec-ics.ts";
+import { CENTER_LIFF } from "../../../src/center-menu.ts";
+
+export const SEC_IC_PAGE = CENTER_LIFF + "/iching/index.html";
 
 export type IcHex = { no: number; name: string; full: string; bits: string; judg: string; plain: string; lines: string[]; extra: string | null };
 export type IcRecord = { sec_ic_lines: number[]; sec_ic_coins: number[][] }; // 初爻→上爻;6 老陰 7 少陽 8 少陰 9 老陽
@@ -47,7 +50,7 @@ export function icChangedBits(lines: number[]): string {
   return lines.map((v) => (v === 6 ? "1" : v === 9 ? "0" : icBit(v))).join("");
 }
 export const icHex = (bits: string) => SEC_IC_BY_BITS.get(bits) ?? null;
-const icYaoLabel = (i: number, v: number) => {
+export const icYaoLabel = (i: number, v: number) => {
   const n = icBit(v) === "1" ? "九" : "六";
   return i === 0 || i === 5 ? `${SEC_IC_POS[i]}${n}` : `${n}${SEC_IC_POS[i]}`;
 };
@@ -178,6 +181,26 @@ export async function secIching(event: any, uid: string, db: any, now: number, m
   if (!(await isPaidMember(db, uid, now))) return [memberCard("卜卦是會員功能", "加入 Aprico 會員,每天都能卜一卦。")];
   const day = new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10);
   const store = secIcStore(db);
-  const out = await (event.type === "postback" ? ichingOnPostback(uid, store, day) : ichingOnCommand(uid, store, day)).catch(() => null);
+  const out = await (event.type === "postback" ? ichingOnPostback(uid, store, day) : store.get(uid, day).then(icOpenCard)).catch(() => null);
   return out ?? [{ type: "text", text: "卦象暫時讀不到,等一下再試一次。" }];
+}
+
+/** 「卜卦」 in the chat: a card that opens the page (where the question is written). */
+export function icOpenCard(rec: (IcRecord & { sec_ic_question?: string }) | null) {
+  const n = rec?.sec_ic_lines?.length ?? 0;
+  const done = n >= 6;
+  const main = done ? icHex(icBits(rec!.sec_ic_lines)) : null;
+  const moved = done ? icChangedBits(rec!.sec_ic_lines) : "";
+  const name = main ? `${main.full}${moved ? ` → ${icHex(moved)?.full ?? ""}` : ""}` : "";
+  const body = done
+    ? [icText(`今天已經卜過:${name}`), ...(rec?.sec_ic_question ? [icText(`問:${rec.sec_ic_question}`, { color: SEC_IC_C.gray })] : []), icText("打開看完整的卦和皮可的白話解讀。")]
+    : n
+      ? [icText(`今天這一卦已得 ${n} 爻,打開接著搖。`)]
+      : [icText("寫下今天最想問的一件事,靜下心搖六次古錢。一天只占一卦,皮可會用白話幫你解讀。")];
+  const bubble: any = icBubble(done ? "今日一卦" : n ? "繼續搖卦" : "靜心起卦", body);
+  bubble.footer = {
+    type: "box", layout: "vertical",
+    contents: [{ type: "button", style: "primary", color: SEC_IC_C.ink, height: "sm", action: { type: "uri", label: done ? "看解讀" : "打開卜卦", uri: SEC_IC_PAGE } }],
+  };
+  return [{ type: "flex", altText: done ? `今日一卦:${name}` : "今日一卦:寫下想問的事,靜心起卦", contents: bubble }];
 }
