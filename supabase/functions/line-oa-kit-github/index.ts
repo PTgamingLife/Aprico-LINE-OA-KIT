@@ -8,7 +8,6 @@ import {
 import { githubConfiguration, githubReturn } from '../_shared/github-app.ts';
 const origins = new Set([
   'https://ptgaminglife.github.io',
-  'https://facialmonitor-line-kit.ptchen321.chatgpt.site',
 ]);
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get('origin'),
