@@ -18,6 +18,7 @@ import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } f
 import { sendShare } from './aprico-sec-share.ts';
 import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
 import { picoAct } from './aprico-sec-pico-act.ts';
+import { secIching } from './aprico-iching.ts';
 
 type Deps = {
   authenticated: boolean;
@@ -186,6 +187,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     await reply({ type: 'text', text: await applyEdit(deps.db, userId, String(event.postback.data), deps.now?.() ?? Date.now()) });
     return true;
   }
+  // 「卜卦」 (only by typing it) and its 搖一爻 button: 付費會員, one hexagram a day, not counted, no AI.
+  const iching = await secIching(event, userId, deps.db, deps.now?.() ?? Date.now(), (t, b) => card(t, b, { button: { label: '打開會員中心', uri: MEMBER_URL } }));
+  if (iching) return (await reply(iching), true);
   if (event.type !== 'message' || !['text', 'image'].includes(event.message?.type)) return false;
   const image = event.message.type === 'image';
   let text: string = image ? '' : String(event.message.text ?? '').trim().slice(0, 500);
