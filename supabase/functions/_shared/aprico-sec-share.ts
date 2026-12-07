@@ -128,9 +128,11 @@ async function decide(b: any, db: any, subject: string, respond: Respond, now: n
         time: r.kind === 'event' ? (r.time ?? '') : '',
         // 行程 keep the friend as their source; 待辦・備忘 say who sent them in the title.
         title: clip(r.kind === 'event' ? r.title : `${name(r.from_user)}：${r.title}`, 80),
-        ...(r.kind === 'event'
-          ? { end_time: r.end_time ?? '', location: r.location ?? '', source_kind: groups.has(r.from_user) ? 'group' : 'friend', source_name: clip(name(r.from_user).replace(/^👥 /, ''), 40) }
-          : {}),
+        // One bulk insert: every row carries every column (a missing one would be sent as null).
+        end_time: r.kind === 'event' ? (r.end_time ?? '') : '',
+        location: r.kind === 'event' ? (r.location ?? '') : '',
+        source_kind: r.kind === 'event' ? (groups.has(r.from_user) ? 'group' : 'friend') : 'self',
+        source_name: r.kind === 'event' ? clip(name(r.from_user).replace(/^👥 /, ''), 40) : '',
       })),
     );
     if (error) return respond({ error: '暫時無法加入，請稍後再試' }, 503);
