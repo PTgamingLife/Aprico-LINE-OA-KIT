@@ -9,6 +9,7 @@ import {
   CHEER_INSTRUCTIONS, CLASSIFY_INSTRUCTIONS, CLASSIFY_SCHEMA, cleanUnits, contributors, IDEAS_INSTRUCTIONS, IDEAS_SCHEMA,
   type KmIdea, KM_MIN_PEOPLE, type KmUnit, pickClusters, poolShares, UNITS_INSTRUCTIONS, UNITS_SCHEMA, weekOf,
 } from './aprico-km-synth-model.ts';
+import { nextShare, outsideUnits } from './aprico-km-ext.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
 const clip = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -60,13 +61,17 @@ export async function kmSynth(db: any, aiKey: string, today: string, fetcher: ty
       }),
     );
   if (!fresh.length) return 0;
+  // 外部觀點 picked for this week (at most 30%; they carry no owner, their pool share is void).
+  const outside = (await outsideUnits(db, weekOf(list[list.length - 1].day), fresh.length).catch(() => [])) as KmUnit[];
+  const pool = [...fresh, ...outside];
+  const todo = pool.filter((u) => !u.cluster_id);
 
   // 2. Sort them into categories (new names become new categories).
   const { data: known } = await db.from('line_oa_kit_km_clusters').select('id,name,summary').eq('theme', theme.key).order('id', { ascending: false }).limit(80);
   const out = await ask(
     aiKey,
     CLASSIFY_INSTRUCTIONS,
-    { theme: theme.name, categories: known ?? [], units: fresh.map((u, i) => ({ unit: i, text: u.text })) },
+    { theme: theme.name, categories: known ?? [], units: todo.map((u, i) => ({ unit: i, text: u.text })) },
     CLASSIFY_SCHEMA,
     2000,
     fetcher,
@@ -75,7 +80,7 @@ export async function kmSynth(db: any, aiKey: string, today: string, fetcher: ty
   const ids = new Set(((known ?? []) as any[]).map((c) => c.id));
   const made = new Map<string, number>();
   for (const a of Array.isArray(out.assign) ? out.assign : []) {
-    const u = fresh[a?.unit];
+    const u = todo[a?.unit];
     if (!u) continue;
     let cluster = ids.has(a.cluster) ? (a.cluster as number) : 0;
     const name = clip(a.name, 40);
@@ -92,13 +97,13 @@ export async function kmSynth(db: any, aiKey: string, today: string, fetcher: ty
   }
 
   // 3. The three ideas.
-  const picked = pickClusters(fresh);
+  const picked = pickClusters(pool);
   if (!picked.length) return 0;
   const names = new Map<number, string>([...((known ?? []) as any[]).map((c) => [c.id, c.name] as [number, string]), ...[...made].map(([n, id]) => [id, n] as [number, string])]);
   const written = await ask(
     aiKey,
     IDEAS_INSTRUCTIONS,
-    { theme: theme.name, categories: picked.map((c) => ({ name: names.get(c.id) ?? '', units: fresh.filter((u) => u.cluster_id === c.id).map((u) => u.text) })) },
+    { theme: theme.name, categories: picked.map((c) => ({ name: names.get(c.id) ?? '', units: pool.filter((u) => u.cluster_id === c.id).map((u) => u.text) })) },
     IDEAS_SCHEMA,
     1500,
     fetcher,
@@ -106,12 +111,16 @@ export async function kmSynth(db: any, aiKey: string, today: string, fetcher: ty
   const ideas: KmIdea[] = picked
     .map((c, i) => {
       const w = written?.ideas?.[i];
-      return { title: clip(w?.title, 24), body: clip(w?.body, 220), action: clip(w?.action, 60), cluster: c.id, ...contributors(fresh, c.id) };
+      return { title: clip(w?.title, 24), body: clip(w?.body, 220), action: clip(w?.action, 60), cluster: c.id, ...contributors(pool, c.id) };
     })
     .filter((x) => x.title && x.body);
   if (!ideas.length) return 0;
+  // 💌 成員分享: the oldest waiting one takes 想法 2's place.
+  const share = await nextShare(db).catch(() => null);
+  if (share) ideas.splice(1, ideas.length > 1 ? 1 : 0, share as KmIdea);
   const { error } = await db.from('line_oa_kit_km_syntheses').insert([{ vote_day: today, theme: theme.key, people, ideas }]);
   if (error) return 0;
+  if (share) await db.from('line_oa_kit_km_shares').update({ status: 'used', vote_day: today }).eq('id', share.share);
   await db.from('line_oa_kit_km_dialogues').update({ synth_day: today }).in('id', list.map((d) => d.id));
   // 對話分: 1 for each finished conversation, on its own day.
   await book(db, list.map((d) => ({ line_user_id: d.line_user_id, day: d.day, kind: 'dialogue', points: 1 })));
@@ -126,10 +135,15 @@ export async function kmSettle(db: any, today: string) {
     const { data: votes } = await db.from('line_oa_kit_km_votes').select('line_user_id,idea').eq('vote_day', s.vote_day).limit(1000);
     const vs = (votes ?? []) as { line_user_id: string; idea: number }[];
     const ideas = (s.ideas ?? []) as KmIdea[];
-    const counts = ideas.map((_, i) => vs.filter((v) => v.idea === i).length);
+    // 審核員's votes that week do not count toward the result (they still get 投票分).
+    const { data: rev } = await db.from('line_oa_kit_km_reviewers').select('line_user_id').eq('week', weekOf(s.vote_day)).limit(20);
+    const off = new Set(((rev ?? []) as any[]).map((r) => r.line_user_id));
+    const counts = ideas.map((_, i) => vs.filter((v) => v.idea === i && !off.has(v.line_user_id)).length);
     await book(db, vs.map((v) => ({ line_user_id: v.line_user_id, day: s.vote_day, kind: 'vote', points: 1 })));
     const pool = poolShares(ideas, counts, s.people);
     await book(db, Object.entries(pool).filter(([, p]) => p > 0).map(([uid, p]) => ({ line_user_id: uid, day: s.vote_day, kind: 'pool', points: p })));
+    // 分享者: votes ÷ 2, whatever the rank.
+    await book(db, ideas.flatMap((x, i) => (x.sharer && counts[i] ? [{ line_user_id: x.sharer, day: s.vote_day, kind: 'bonus', points: counts[i] / 2 }] : [])));
     await db.from('line_oa_kit_km_syntheses').update({ settled: true }).eq('vote_day', s.vote_day);
     n++;
   }

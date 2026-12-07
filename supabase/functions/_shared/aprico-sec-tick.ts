@@ -10,6 +10,8 @@ import { inboxNews } from './aprico-sec-share.ts';
 import { groupCleanup, groupTick } from './aprico-sec-group-digest.ts';
 import { kmCheers, kmSettle, kmSynth } from './aprico-km-synth.ts';
 import { KM_CHEER_TIME, KM_SYNTH_TIME } from './aprico-km-synth-model.ts';
+import { kmAutoPick, kmFetch } from './aprico-km-ext.ts';
+import { KM_AUTOPICK_TIME, KM_FETCH_TIME } from './aprico-km-ext-model.ts';
 import { kmIsSunday } from './aprico-km-model.ts';
 import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
 
@@ -122,6 +124,9 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     await kmSettle(db, slot.day).catch(() => 0);
     await kmSynth(db, aiKey, slot.day, fetcher).catch(() => 0);
   }
+  const dow = new Date(slot.day + 'T00:00:00Z').getUTCDay();
+  if (slot.time === KM_FETCH_TIME && dow === 6) await kmFetch(db, aiKey, slot.day, fetcher).catch(() => 0);
+  if (slot.time === KM_AUTOPICK_TIME && dow === 0) await kmAutoPick(db, slot.day).catch(() => 0);
   if (slot.time === KM_CHEER_TIME && kmIsSunday(slot.day)) pushed += await kmCheers(db, aiKey, slot.day, push, fetcher).catch(() => 0);
 
   // 提醒: members only — 行事曆 早上 (today) / 晚上 (tomorrow), 待辦備忘 早上, and each 定時提醒.
