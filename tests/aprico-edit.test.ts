@@ -234,3 +234,9 @@ test('a question sees the 待辦 and 提醒 even with many future 行程; others
   assert.equal(rows.find((r: any) => r.title === '喝水').day, '每天');
   assert.ok(!titles.includes('庫存的') && !titles.includes('別人的') && !titles.includes('很久以前'));
 });
+
+test('整理: one bulk insert — every row carries end_time and location (no nulls)', () => {
+  const rows = digestRows({ events: [{ date: '2026-12-10', time: '09:00', end: '', title: '帶鑰匙', location: '' }], todos: ['上架影片'], memos: ['591'] }, 'U'.padEnd(33, '0'), '2026-12-07');
+  const keys = new Set(rows.flatMap((r: any) => Object.keys(r)));
+  for (const r of rows as any[]) for (const k of keys) assert.notEqual(r[k], undefined, `${r.kind} lacks ${k}`);
+});

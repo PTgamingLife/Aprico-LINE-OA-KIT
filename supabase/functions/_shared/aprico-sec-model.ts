@@ -98,7 +98,7 @@ const phrases = (v: unknown) => (Array.isArray(v) ? v : []).map((x) => clip(x, 8
 
 /** The organised day, validated, as rows to save for `userId`. */
 export function digestRows(out: any, userId: string, today: string) {
-  const base = { line_user_id: userId, day: today, time: '', amount: null as number | null };
+  const base = { line_user_id: userId, day: today, time: '', end_time: '', location: '', amount: null as number | null }; // one bulk insert: every row needs every column
   const events = (Array.isArray(out?.events) ? out.events : [])
     .filter((e: any) => /^\d{4}-\d{2}-\d{2}$/.test(e?.date ?? '') && clip(e?.title, 80))
     .slice(0, 20)
