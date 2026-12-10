@@ -78,7 +78,7 @@ export async function icsFeed(url: URL, db: any, now = Date.now()) {
   if (!u?.line_user_id) return notFound;
   let events: Event[] = [];
   if (await isPaidMember(db, u.line_user_id, now)) {
-    let q = db.from('line_oa_kit_sec_events').select('id,day,time,end_time,title,location,note').eq('line_user_id', u.line_user_id).eq('kind', 'event').eq('archived', false);
+    let q = db.from('line_oa_kit_sec_events').select('id,day,time,end_time,title,location,note').eq('line_user_id', u.line_user_id).eq('kind', 'event').neq('source_kind', 'google').eq('archived', false);
     q = one !== null ? q.eq('id', Number(one)) : q.gte('day', new Date(now - 31 * 86400000).toISOString().slice(0, 10)).order('day', { ascending: true });
     const { data } = await q.limit(500);
     events = data ?? [];

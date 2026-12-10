@@ -3,6 +3,7 @@
 //              and 💫 皮可記得的事 (a page of its own, back to 會員中心);
 //   行事曆・待辦 → records(): 行事曆 (with 手機行事曆同步) | 待辦備忘;
 //   訊息通知 → inbox(); 專注訓練 → focus() (opens focus/).
+import { gcalPanel } from './member-gcal.js';
 import { memoryView } from './member-memory.js';
 import { eventRows } from './member-event.js';
 import { inboxView } from './member-inbox.js';
@@ -152,6 +153,7 @@ export function secretaryTab(ctx, start) {
           ? [...evRows(list, me), h('p', { class: 'muted ev-hint' }, '長按行程可以修改地點、備註、時間或刪除。')]
           : h('p', { class: 'muted' }, me.events.length ? '這天沒有行程。' : `還沒有行程。把行程傳到聊天室，${me.settings.organize} 整理後會出現在這裡。`),
       ),
+      gcalPanel(ctx, me),
       syncPanel(me),
     ];
   }

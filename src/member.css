@@ -241,6 +241,7 @@ textarea {
 .ev-tag { padding: 0 6px; border-radius: 999px; background: #eef0ff; color: var(--accent-deep); }
 .ev-tag.friend { background: #e6f6f1; color: #2e8a6e; }
 .ev-tag.group { background: #fff2dc; color: #a26a12; }
+.ev-tag.google { background: #e8f0fe; color: #1a5fc8; }
 .ev-hint { font-size: 12px; margin-top: 8px; }
 .ev-src { font-size: 13px; color: var(--muted, #6b6f99); }
 .ev-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -263,3 +264,7 @@ textarea {
 .note-kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .note-kinds button { font: inherit; font-size: 14px; font-weight: 700; padding: 9px 0; border-radius: 12px; border: 2px solid var(--line); background: #fff; color: var(--ink); }
 .note-kinds button.on { border-color: var(--accent-deep); background: #F1F0FF; color: var(--accent-deep); }
+
+/* 讀入 Google 行事曆 */
+.gcal-steps { margin: 6px 0 10px; padding-left: 20px; color: var(--muted, #6b6b80); font-size: 14px; line-height: 1.7; }
+.gcal input { width: 100%; box-sizing: border-box; }

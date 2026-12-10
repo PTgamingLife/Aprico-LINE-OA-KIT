@@ -27,6 +27,7 @@ function fakeDb(tables: Record<string, any[]>, take: () => any) {
       delete: () => ((mode = 'delete'), q),
       insert: async (v: any[]) => (tables[table].push(...v.map((r) => ({ id: nextId++, weight: 1, ...r }))), { error: null }),
       eq: (k: string, v: any) => (where.push((r) => r[k] === v), q),
+      neq: (k: string, v: any) => (where.push((r) => r[k] !== v), q),
       in: (k: string, v: any[]) => (where.push((r) => v.includes(r[k])), q),
       is: (k: string, v: any) => (where.push((r) => (r[k] ?? null) === v), q),
       gte: (k: string, v: any) => (where.push((r) => r[k] >= v), q),
@@ -260,6 +261,7 @@ test('筆記牆長按修改: 內容・類型・提醒時間, or 改成行程 on 
       const q: any = {
         update: (p: any) => ((patch = p), q),
         eq: (k: string, v: any) => (where.push((r) => r[k] === v), q),
+        neq: (k: string, v: any) => (where.push((r) => r[k] !== v), q),
         in: (k: string, v: any[]) => (where.push((r) => v.includes(r[k])), q),
         select: async () => {
           const hit = rows.filter((r) => where.every((w) => w(r)));

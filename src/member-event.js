@@ -1,12 +1,28 @@
 // 行事曆's 行程: each row shows 時間 (開始–結束), 名稱, 地點, 來源 and 備註; a long press (or a
 // right click) opens a sheet to edit 名稱・日期・時間・地點・備註 or delete it. 來源 is read-only.
-const SOURCE = { self: '👤 自己', group: '👥 ', friend: '🔗 ' };
-export const sourceText = (e) => (e.source_kind === 'group' || e.source_kind === 'friend' ? SOURCE[e.source_kind] + (e.source_name || '') : SOURCE.self);
+const SOURCE = { self: '👤 自己', group: '👥 ', friend: '🔗 ', google: '📅 Google' };
+export const sourceText = (e) =>
+  e.source_kind === 'google' ? SOURCE.google : e.source_kind === 'group' || e.source_kind === 'friend' ? SOURCE[e.source_kind] + (e.source_name || '') : SOURCE.self;
 
 export function eventRows(ctx, addOne) {
   const { h, api } = ctx;
 
+  // Google 行事曆的行程: read-only here, changed in Google.
+  function googleNote(e) {
+    if (document.querySelector('.ev-sheet')) return;
+    const ok = h('button', { class: 'btn3d', type: 'button' }, '知道了');
+    const dlg = h('dialog', { class: 'sec-sheet ev-sheet', 'aria-label': 'Google 行程' },
+      h('h2', {}, '📅 Google 行事曆的行程'),
+      h('p', { class: 'muted' }, `「${e.title}」是從 Google 行事曆讀進來的，請到 Google 行事曆修改或刪除，大約一小時內會同步過來。`),
+      ok);
+    ok.onclick = () => dlg.close();
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+
   function sheet(e) {
+    if (e.source_kind === 'google') return googleNote(e);
     if (document.querySelector('.ev-sheet')) return;
     const me = ctx.me();
     const field = (label, el) => h('label', { class: 'sec-field' }, label, el);
@@ -98,7 +114,7 @@ export function eventRows(ctx, addOne) {
             h('b', {}, e.title),
             meta.length ? h('small', { class: 'ev-meta' }, ...meta) : null,
             e.note ? h('small', { class: 'ev-note' }, `📝 ${e.note}`) : null),
-          me.paid && e.id ? h('button', { class: 'cal-add', type: 'button', 'aria-label': `把「${e.title}」加入手機行事曆`, onclick: () => addOne(e) }, '加入') : null),
+          me.paid && e.id && e.source_kind !== 'google' ? h('button', { class: 'cal-add', type: 'button', 'aria-label': `把「${e.title}」加入手機行事曆`, onclick: () => addOne(e) }, '加入') : null),
         e,
       );
     });
