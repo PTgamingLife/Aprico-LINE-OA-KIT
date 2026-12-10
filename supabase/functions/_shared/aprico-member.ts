@@ -4,6 +4,7 @@
 // LINE user the studio function verified.
 import { EVENT_ACTIONS, EVENT_COLS, eventAction } from './aprico-sec-event.ts';
 import { GCAL_ACTIONS, gcalAction } from './aprico-sec-gcal.ts';
+import { INVITE_ACTIONS, inviteAction } from './aprico-sec-invite.ts';
 import { GROUP_ACTIONS, groupAction } from './aprico-sec-group-api.ts';
 import { icsAction } from './aprico-sec-ics.ts';
 import { claudeText } from './metered-text.ts';
@@ -13,7 +14,7 @@ import { MEMORY_CATEGORIES, memoriesOf } from './aprico-sec-pico.ts';
 import { SHARE_ACTIONS, shareAction } from './aprico-sec-share.ts';
 
 import { NOTE_ACTIONS, noteAction } from './aprico-sec-note.ts';
-export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings', 'sec_ics_link', 'sec_ics_reset', 'sec_memories', 'sec_forget', ...SHARE_ACTIONS, ...EVENT_ACTIONS, ...GROUP_ACTIONS, ...NOTE_ACTIONS, ...GCAL_ACTIONS];
+export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings', 'sec_ics_link', 'sec_ics_reset', 'sec_memories', 'sec_forget', ...SHARE_ACTIONS, ...EVENT_ACTIONS, ...GROUP_ACTIONS, ...NOTE_ACTIONS, ...GCAL_ACTIONS, ...INVITE_ACTIONS];
 const NOTE_KINDS = ['todo', 'memo', 'remind'];
 export const BASE_PRICE = { month: 180, year: 1800 };
 /** 3 referrals → 10% off, 5 → 20% off. */
@@ -48,6 +49,7 @@ const memories = async (db: any, subject: string, respond: Respond) =>
 
 export async function memberAction(b: any, db: any, subject: string, respond: Respond, name = '') {
   if (SHARE_ACTIONS.includes(b.action)) return shareAction(b, db, subject, name, respond);
+  if (INVITE_ACTIONS.includes(b.action)) return inviteAction(b, db, subject, name, respond);
   if (EVENT_ACTIONS.includes(b.action)) return eventAction(b, db, subject, respond);
   if (NOTE_ACTIONS.includes(b.action)) return noteAction(b, db, subject, respond);
   if (GCAL_ACTIONS.includes(b.action)) return gcalAction(b, db, subject, respond);
