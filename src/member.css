@@ -268,3 +268,5 @@ textarea {
 /* 讀入 Google 行事曆 */
 .gcal-steps { margin: 6px 0 10px; padding-left: 20px; color: var(--muted, #6b6b80); font-size: 14px; line-height: 1.7; }
 .gcal input { width: 100%; box-sizing: border-box; }
+.ib-share { margin: 8px 0 12px; display: grid; gap: 6px; }
+.ib-share p { margin: 0; }

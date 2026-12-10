@@ -302,7 +302,20 @@ async function main() {
     history.replaceState(null, '', location.pathname + '?tab=member');
   } else if (q('pay') === 'sub-cancel') notice = '付款已取消。';
   me = await api('sec_status');
-  secretary = secretaryTab({ h, panel, api, me: () => me, render: (notice) => render(notice) }, startView);
+  // 串接連結 (?invite=): members land on 訊息通知 to agree; anyone else sees the membership first.
+  let invite = null;
+  if (/^[0-9a-f]{32}$/.test(q('invite') ?? '')) {
+    try {
+      const v = await api('sec_invite_view', { token: q('invite') });
+      invite = { token: q('invite'), from: v.from, linked: v.linked };
+      if (v.paid) tab = 'inbox';
+      else ((tab = 'member'), (memberPage = 'info'), (notice = `🔗 ${v.from} 邀你串接 Aprico 秘書。串接是會員功能：加入會員後，在 5 分鐘內再點一次朋友的連結就能串接。`));
+    } catch (e) {
+      tab = 'inbox';
+      notice = `⚠️ ${e.message}`;
+    }
+  }
+  secretary = secretaryTab({ h, panel, api, me: () => me, render: (notice) => render(notice), invite, liffId: LIFF_ID }, startView);
   groups = groupView({ h, panel, api, me: () => me, render: () => render() });
   render(notice);
 }

@@ -58,7 +58,7 @@ export function inboxView(ctx, back) {
               h('div', { class: 'ib-acts' },
                 btn('拒絕', 'ghost', () => run('sec_inbox_decide', { ids: [r.id], accept: false }, '已拒絕'), `拒絕：${r.title}`),
                 btn('同意', '', () => run('sec_inbox_decide', { ids: [r.id], accept: true }, `✅ 已加入${r.kind === 'event' ? '行事曆' : '待辦備忘'}`), `同意：${r.title}`)))))),
-      done.length && h('details', { class: 'ib-old' }, h('summary', {}, '處理過的'), done.map((r) => h('div', { class: 'ib-item done' }, line(r), h('em', { class: `ib-st ${r.status}` }, `${r.who}・${STATE[r.status]}`)))),
+      done.length ? h('details', { class: 'ib-old' }, h('summary', {}, '處理過的'), done.map((r) => h('div', { class: 'ib-item done' }, line(r), h('em', { class: `ib-st ${r.status}` }, `${r.who}・${STATE[r.status]}`)))) : null,
     );
   }
   function sent() {
@@ -69,6 +69,71 @@ export function inboxView(ctx, back) {
         h('div', { class: 'ib-item done' }, line(r), h('em', { class: `ib-st ${r.status}` }, `給${r.who}・${STATE[r.status]}`, r.news ? h('i', { class: 'ib-new' }, '新') : null))),
     );
   }
+  // 串接連結: share to LINE (5 minutes, any number of friends), stop it any time.
+  let shared = null; // { token, expiresAt } of the link made on this page
+  const inviteUrl = (t) => `https://liff.line.me/${ctx.liffId}/member.html?tab=inbox&invite=${t}`;
+  const hhmm = (iso) => new Date(Date.parse(iso) + 8 * 3600000).toISOString().slice(11, 16);
+  async function shareLink(me) {
+    busy = '產生連結…';
+    ctx.render();
+    try {
+      shared = (await api('sec_invite_make')).invite;
+      const url = inviteUrl(shared.token);
+      const text = `邀你跟我串接 Aprico AI 秘書，串接後可以互傳行程、待辦和備忘。5 分鐘內點開：${url}`;
+      const card = {
+        type: 'flex',
+        altText: 'Aprico 秘書串接邀請',
+        contents: {
+          type: 'bubble',
+          body: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [
+            { type: 'text', text: '🔗 Aprico 秘書串接邀請', weight: 'bold', size: 'md' },
+            { type: 'text', text: '串接後可以透過皮可互傳行程、待辦和備忘。連結 5 分鐘內有效。', size: 'sm', color: '#666666', wrap: true },
+          ] },
+          footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', style: 'primary', action: { type: 'uri', label: '點我串接', uri: url } }] },
+        },
+      };
+      busy = '';
+      if (window.liff?.isApiAvailable?.('shareTargetPicker')) {
+        const r = await window.liff.shareTargetPicker([card]);
+        note = r ? `✅ 已分享，${hhmm(shared.expiresAt)} 前有效` : '還沒分享出去，可以再按一次分享。';
+      } else {
+        await navigator.clipboard.writeText(text).catch(() => {});
+        note = `已複製邀請連結，貼給朋友就好（${hhmm(shared.expiresAt)} 前有效）`;
+      }
+    } catch (e) {
+      busy = '';
+      note = '⚠️ ' + e.message;
+    }
+    ctx.render();
+  }
+  function shareBox(me) {
+    if (!me.paid) return null;
+    const live = shared && Date.parse(shared.expiresAt) > Date.now();
+    return h('div', { class: 'ib-share' },
+      btn('📤 分享串接連結', '', () => shareLink(me)),
+      live
+        ? h('p', { class: 'muted' }, `連結 ${hhmm(shared.expiresAt)} 前有效，可以給多位朋友。`, ' ',
+            h('button', { class: 'ib-x', type: 'button', onclick: () => ((shared = null), run('sec_invite_stop', {}, '已停用連結，朋友點了也不會串接')) }, '停用連結'))
+        : h('p', { class: 'muted' }, '分享到 LINE 給朋友，對方 5 分鐘內點開並同意，就會馬上串接。'));
+  }
+  // Opened from a friend's 串接連結.
+  function invitePanel(me) {
+    const inv = ctx.invite;
+    if (!inv || inv.done || !me.paid) return null;
+    if (inv.linked) return panel(h('p', {}, `✅ 你和 ${inv.from} 已經串接了。`));
+    const name = h('input', { id: 'ib-inv-link', value: inv.from || '', maxlength: '12', 'aria-label': '幫對方取的名字' });
+    return panel(
+      h('h2', {}, '🔗 串接邀請'),
+      h('p', {}, h('b', {}, inv.from), ' 邀你串接 Aprico 秘書。同意後，你們可以透過皮可互傳行程、待辦和備忘。'),
+      h('label', { class: 'sec-field', for: 'ib-inv-link' }, '幫他取個名字（跟皮可說時用）', name),
+      h('div', { class: 'ib-acts' },
+        btn('不用了', 'ghost', () => ((inv.done = true), ctx.render())),
+        btn('同意串接', '', async () => {
+          await run('sec_invite_accept', { token: inv.token, nickname: name.value }, `✅ 已和 ${name.value || inv.from} 串接好了`);
+          if (!note.startsWith('⚠️')) ((inv.done = true), (links = (await api('sec_links')).links), ctx.render());
+        })),
+    );
+  }
   function linkPanel(me) {
     const code = h('input', { id: 'ib-code', placeholder: 'APR-XXXX', autocomplete: 'off', maxlength: '16' });
     const nick = h('input', { id: 'ib-nick', placeholder: '例如：小張', maxlength: '12' });
@@ -77,7 +142,7 @@ export function inboxView(ctx, back) {
     const rest = links.filter((l) => l.status !== 'received');
     return panel(
       h('h2', {}, '🔗 我的串接'),
-      h('p', { class: 'muted' }, `我的會員碼：${me.refCode}。把會員碼給朋友，或輸入朋友的會員碼送出邀請；對方同意後雙方都能透過皮可互傳行程、待辦和備忘。串接不算推薦。`),
+      h('p', { class: 'muted' }, '分享串接連結給朋友，或用會員碼（' + me.refCode + '）互相邀請；串接後雙方都能透過皮可互傳行程、待辦和備忘。串接不算推薦。'),
       invites.map((l) => {
         const name = h('input', { id: `ib-inv-${l.id}`, value: l.theirName || '', maxlength: '12', 'aria-label': '幫對方取的名字' });
         return h('div', { class: 'ib-invite' },
@@ -87,6 +152,7 @@ export function inboxView(ctx, back) {
             btn('拒絕', 'ghost', () => run('sec_link_remove', { id: l.id }, '已拒絕')),
             btn('同意串接', '', () => run('sec_link_accept', { id: l.id, nickname: name.value }, '✅ 串接好了'))));
       }),
+      shareBox(me),
       rest.length
         ? h('ul', { class: 'ib-links' }, rest.map((l) =>
             h('li', {}, h('b', {}, l.name), h('small', {}, l.status === 'active' ? '已串接' : '等對方同意'),
@@ -109,6 +175,7 @@ export function inboxView(ctx, back) {
         h('p', { class: 'muted' }, '說「皮可」之後，可以說「把 12/19 的行程傳給小張」「跟小明說幫我買個雞腿便當」。對方同意後，才會加進他的秘書。群組整理出來的行程和待辦也會出現在這裡。'),
         (busy || note) && h('p', { class: note.startsWith('⚠️') ? 'error' : 'muted', role: 'status' }, busy || note),
       ),
+      invitePanel(me),
       received(me),
       sent(),
       linkPanel(me),
