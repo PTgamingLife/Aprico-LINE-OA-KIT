@@ -57,6 +57,7 @@ export async function editTargets(db: any, userId: string, ask: EditAsk, today: 
     .select('id,day,time,end_time,title')
     .eq('line_user_id', userId)
     .eq('kind', 'event')
+    .neq('source_kind', 'google') // Google 行事曆的行程只能在 Google 改
     .eq('archived', false)
     .gte('day', from);
   if (ask.to || ask.from) q = q.lte('day', ask.to || ask.from);
@@ -219,6 +220,7 @@ export async function applyEdit(db: any, userId: string, data: string, now: numb
     .select('id,day,time,end_time,title')
     .eq('line_user_id', userId)
     .eq('kind', 'event')
+    .neq('source_kind', 'google')
     .in('id', ids);
   const list = (rows ?? []) as Row[];
   if (!list.length) return '這些行程已經改過或不在了。';

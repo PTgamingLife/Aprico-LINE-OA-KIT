@@ -13,6 +13,7 @@ import { KM_CHEER_TIME, KM_SYNTH_TIME } from './aprico-km-synth-model.ts';
 import { kmAutoPick, kmFetch } from './aprico-km-ext.ts';
 import { KM_AUTOPICK_TIME, KM_FETCH_TIME } from './aprico-km-ext-model.ts';
 import { kmIsSunday } from './aprico-km-model.ts';
+import { gcalTick } from './aprico-sec-gcal.ts';
 import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
@@ -133,6 +134,9 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
   if (slot.time === KM_FETCH_TIME && dow === 6) await kmFetch(db, aiKey, slot.day, fetcher).catch(() => 0);
   if (slot.time === KM_AUTOPICK_TIME && dow === 0) await kmAutoPick(db, slot.day).catch(() => 0);
   if (slot.time === KM_CHEER_TIME && kmIsSunday(slot.day)) pushed += await kmCheers(db, aiKey, slot.day, push, fetcher).catch(() => 0);
+
+  // Google 行事曆: the links not read for an hour, a few each tick (before the reminders read 行程).
+  await gcalTick(db, now, fetcher).catch(() => 0);
 
   // 提醒: members only — 行事曆 早上 (today) / 晚上 (tomorrow), 待辦備忘 早上, and each 定時提醒.
   if (pushTo.size) {

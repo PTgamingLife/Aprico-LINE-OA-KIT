@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { kmAction } from '../supabase/functions/_shared/aprico-km.ts';
 import { kmCheers, kmSettle, kmSynth } from '../supabase/functions/_shared/aprico-km-synth.ts';
 import { pickClusters, poolShares } from '../supabase/functions/_shared/aprico-km-synth-model.ts';
-import { KM_ENERGY_LEVELS, KM_REASONS_DOWN, KM_SUMMARY_ASK, kmIsSunday, kmThemeOf } from '../supabase/functions/_shared/aprico-km-model.ts';
+import { KM_ENERGY_LEVELS, KM_REASONS_UP, KM_SUMMARY_ASK, kmIsSunday, kmThemeOf } from '../supabase/functions/_shared/aprico-km-model.ts';
 import { kmAutoPick, kmFetch } from '../supabase/functions/_shared/aprico-km-ext.ts';
 import { canPick, capOutside, cleanShare, extQuota, parseFeed } from '../supabase/functions/_shared/aprico-km-ext-model.ts';
 
@@ -96,6 +96,8 @@ test('a conversation: one question at a time, the summary in their own words, on
   };
   const db = fakeDb(tables);
   const ai = aiSays([
+    { question: '今天寫企劃，你的財富能量有幾格？', choices: ['🔋 滿格', '還不錯', '普通', '有點低'] },
+    { question: '是什麼讓寫企劃這麼卡？', choices: ['想不出點子', '有點累', '自己寫', '怕寫不好'] },
     { question: '寫企劃，你想達成什麼？', item: '寫企劃', ready: false },
     { question: '比較像期待，還是想趕快完成？', item: '', ready: false },
     { question: '期待的感覺，是什麼讓你這樣想？', item: '', ready: false },
@@ -103,24 +105,30 @@ test('a conversation: one question at a time, the summary in their own words, on
     { question: '還有呢？', item: '', ready: true },
   ]);
   const go = (answer = '') => kmAction({ action: 'km_turn', answer }, db, U, respond, 'k', TUE, ai.fetcher);
-  // 開頭兩題選擇題: no AI until both are tapped.
+  const inputOf = (i: number) => JSON.parse(ai.calls[i].messages[0].content.at?.(-1)?.text ?? ai.calls[i].messages[0].content);
+  // 開頭兩題選擇題, written by the AI from the theme and today's list.
   let r = await go();
-  assert.equal(r.data.today.turns.at(-1).q, '今天的財富能量有幾格？');
+  assert.equal(r.data.today.turns.at(-1).q, '今天寫企劃，你的財富能量有幾格？');
   assert.deepEqual(r.data.today.turns.at(-1).choices, KM_ENERGY_LEVELS);
+  assert.equal(inputOf(0).step, 1);
+  assert.ok(inputOf(0).list.includes('待辦：寫企劃'));
   assert.equal((await go('超級好')).status, 400); // the energy question takes only its choices
   r = await go('有點低');
-  assert.equal(r.data.today.turns.at(-1).q, '是什麼讓你覺得是這樣？');
-  assert.deepEqual(r.data.today.turns.at(-1).choices, KM_REASONS_DOWN);
+  assert.equal(r.data.today.turns.at(-1).q, '是什麼讓寫企劃這麼卡？');
+  assert.deepEqual(r.data.today.turns.at(-1).choices, ['想不出點子', '有點累', '怕寫不好', '自己寫']); // 自己寫 always last
+  assert.deepEqual(inputOf(1).first, { q: '今天寫企劃，你的財富能量有幾格？', tapped: '有點低' });
   assert.equal((await go('自己寫')).status, 400);
-  assert.equal(ai.calls.length, 0);
   r = await go('昨天睡太晚'); // their own words
   assert.equal(r.data.today.turns.at(-1).q, '寫企劃，你想達成什麼？');
   assert.equal(r.data.today.item, '寫企劃');
-  const input = JSON.parse(ai.calls[0].messages[0].content.at?.(-1)?.text ?? ai.calls[0].messages[0].content);
+  const input = inputOf(2);
   assert.equal(input.theme, '財富實踐');
   assert.deepEqual(input.yesterday, { picked: '記帳', summary: '原本…' });
   assert.ok(input.list.includes('待辦：寫企劃'));
-  assert.deepEqual(input.energy, { level: '有點低', reason: '昨天睡太晚' });
+  assert.deepEqual(input.energy, [
+    { q: '今天寫企劃，你的財富能量有幾格？', tapped: '有點低' },
+    { q: '是什麼讓寫企劃這麼卡？', tapped: '昨天睡太晚' },
+  ]);
   assert.equal(input.conversation.length, 0); // the warm-up is not in the conversation
   // Reopening the page does not ask again.
   assert.equal((await go()).data.today.turns.length, 3);
@@ -145,8 +153,9 @@ test('no new conversation on Sunday; an AI failure asks to send again', async ()
   assert.equal((await kmAction({ action: 'km_turn' }, db, U, respond, 'k', Date.parse('2026-12-06T02:00:00Z'))).status, 409);
   const broken = (async () => new Response('x', { status: 500 })) as any;
   const go = (answer = '') => kmAction({ action: 'km_turn', answer }, db, U, respond, 'k', TUE, broken);
-  await go();
-  await go('🔋 滿格');
+  // The AI is down: the fixed tap questions still work, then 皮可 asks to send again.
+  assert.equal((await go()).data.today.turns.at(-1).q, '今天的財富能量有幾格？');
+  assert.deepEqual((await go('🔋 滿格')).data.today.turns.at(-1).choices, KM_REASONS_UP);
   assert.equal((await go('事情有進展')).status, 503);
 });
 

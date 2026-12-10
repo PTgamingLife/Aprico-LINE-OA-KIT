@@ -10,8 +10,9 @@ import { isPaidMember } from './aprico-sec-ics.ts';
 import { weekOf } from './aprico-km-synth-model.ts';
 import { extAction, extHome } from './aprico-km-ext.ts';
 import {
-  KM_ENERGY_LEVELS, KM_INSTRUCTIONS, KM_MAX_ANSWERS, KM_MIN_ANSWERS, KM_REASON_MAX, KM_SCHEMA, KM_SUMMARY_ASK, type KmTurn,
-  kmAddDays, kmAnswered, kmCleanNext, kmEnergy, kmEnergyAsk, kmIsSunday, kmItemsText, kmReasonAsk, kmTalk, kmThemeOf, kmToday,
+  KM_INSTRUCTIONS, KM_MAX_ANSWERS, KM_MIN_ANSWERS, KM_OWN, KM_REASON_MAX, KM_SCHEMA, KM_SUMMARY_ASK, KM_WARM_INSTRUCTIONS,
+  KM_WARM_SCHEMA, type KmTurn, kmAddDays, kmAnswered, kmCleanNext, kmCleanWarm, kmEnergy, kmEnergyAsk, kmIsSunday,
+  kmItemsText, kmReasonAsk, kmTalk, kmThemeOf, kmToday,
 } from './aprico-km-model.ts';
 
 type Respond = (data: unknown, status?: number) => Response;
@@ -63,49 +64,69 @@ async function home(db: any, subject: string, now: number, respond: Respond, ctx
   });
 }
 
+/** 行程 a week back and ahead, open 待辦. */
+const weekItems = (db: any, subject: string, day: string) =>
+  db
+    .from('line_oa_kit_sec_events')
+    .select('kind,day,time,title')
+    .eq('line_user_id', subject)
+    .eq('archived', false)
+    .in('kind', ['event', 'todo'])
+    .gte('day', kmAddDays(day, -7))
+    .lte('day', kmAddDays(day, 7))
+    .order('day', { ascending: true })
+    .limit(40);
+
+async function askJson(aiKey: string, instructions: string, input: unknown, schema: any, fetcher: typeof fetch) {
+  const r: any = await claudeText(aiKey, { instructions, input: JSON.stringify(input), schema }, 400, fetcher).catch(() => null);
+  try {
+    return r?.text ? JSON.parse(r.text) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 開頭選擇題 1 or 2, from the theme and today's 行程 (null when the AI fails: the fixed one is used). */
+async function warmQuestion(db: any, aiKey: string, subject: string, day: string, turns: KmTurn[], fetcher: typeof fetch) {
+  const { data: items } = await weekItems(db, subject, day);
+  const today = ((items ?? []) as any[]).filter((r) => r.kind !== 'event' || r.day === day);
+  const first = turns.find((t) => t.pick);
+  const step = first?.a ? 2 : 1;
+  const out = await askJson(
+    aiKey,
+    KM_WARM_INSTRUCTIONS,
+    { today: day, theme: kmThemeOf(day).name, list: kmItemsText(today), step, ...(step === 2 ? { first: { q: first!.q, tapped: first!.a } } : {}) },
+    KM_WARM_SCHEMA,
+    fetcher,
+  );
+  return kmCleanWarm(out, step);
+}
+
 /** 皮可's next question from the conversation so far. */
 async function nextQuestion(db: any, aiKey: string, subject: string, day: string, turns: KmTurn[], fetcher: typeof fetch) {
   const [{ data: items }, { data: past }] = await Promise.all([
-    db
-      .from('line_oa_kit_sec_events')
-      .select('kind,day,time,title')
-      .eq('line_user_id', subject)
-      .eq('archived', false)
-      .in('kind', ['event', 'todo'])
-      .gte('day', kmAddDays(day, -7))
-      .lte('day', kmAddDays(day, 7))
-      .order('day', { ascending: true })
-      .limit(40),
+    weekItems(db, subject, day),
     db.from('line_oa_kit_km_dialogues').select('day,item,turns,summary').eq('line_user_id', subject).lt('day', day).order('day', { ascending: false }).limit(5),
   ]);
   const prev = (past ?? []) as any[];
   const answers = prev.flatMap((d) => kmTalk(d.turns ?? []).map((t) => t.a)).filter(Boolean);
   const yesterday = prev.find((d) => d.day === kmAddDays(day, -1) && d.item);
   const theme = kmThemeOf(day);
-  const r: any = await claudeText(
+  const out = await askJson(
     aiKey,
+    KM_INSTRUCTIONS,
     {
-      instructions: KM_INSTRUCTIONS,
-      input: JSON.stringify({
-        today: day,
-        theme: theme.name,
-        energy: kmEnergy(turns),
-        list: kmItemsText((items ?? []) as any[]),
-        yesterday: yesterday ? { picked: yesterday.item, summary: yesterday.summary } : null,
-        usual_answer_length: answers.length ? Math.round(answers.reduce((n, a) => n + a.length, 0) / answers.length) : null,
-        conversation: kmTalk(turns),
-      }),
-      schema: KM_SCHEMA,
+      today: day,
+      theme: theme.name,
+      energy: kmEnergy(turns),
+      list: kmItemsText((items ?? []) as any[]),
+      yesterday: yesterday ? { picked: yesterday.item, summary: yesterday.summary } : null,
+      usual_answer_length: answers.length ? Math.round(answers.reduce((n, a) => n + a.length, 0) / answers.length) : null,
+      conversation: kmTalk(turns),
     },
-    400,
+    KM_SCHEMA,
     fetcher,
-  ).catch(() => null);
-  let out: any = null;
-  try {
-    out = r?.text ? JSON.parse(r.text) : null;
-  } catch {
-    out = null;
-  }
+  );
   return out ? kmCleanNext(out, kmAnswered(turns)) : null;
 }
 
@@ -134,19 +155,18 @@ async function turn(b: any, db: any, subject: string, aiKey: string, now: number
   };
   // 開頭兩題選擇題 (no AI): today's energy, then what made it so.
   if (!turns.length) {
-    turns.push(kmEnergyAsk(kmThemeOf(day).key));
+    turns.push((await warmQuestion(db, aiKey, subject, day, turns, fetcher)) ?? kmEnergyAsk(kmThemeOf(day).key));
     return save('');
   }
   if (last && !last.a) {
     if (!answer) return respond({ today: view(row) }); // reopened: the question is still waiting
     if (last.pick) {
-      const own = !(last.choices ?? []).includes(answer);
-      const levels = (last.choices ?? []).join() === KM_ENERGY_LEVELS.join(); // the energy question takes no own words
-      if (answer === '自己寫' || (own && levels))
-        return respond({ error: '請從選項裡選一個' }, 400);
-      last.a = own ? answer.slice(0, KM_REASON_MAX) : answer;
-      if (turns.filter((t) => t.pick).length === 1) {
-        turns.push(kmReasonAsk(answer));
+      const level = (last.choices ?? []).indexOf(answer);
+      const energy = turns.filter((t) => t.pick).length === 1; // the energy question takes no own words
+      if (answer === KM_OWN || (level < 0 && energy)) return respond({ error: '請從選項裡選一個' }, 400);
+      last.a = level < 0 ? answer.slice(0, KM_REASON_MAX) : answer;
+      if (energy) {
+        turns.push((await warmQuestion(db, aiKey, subject, day, turns, fetcher)) ?? kmReasonAsk(level));
         return save(row?.item ?? '');
       }
     } else last.a = answer;

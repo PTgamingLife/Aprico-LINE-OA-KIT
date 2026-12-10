@@ -302,7 +302,7 @@ async function main() {
     history.replaceState(null, '', location.pathname + '?tab=member');
   } else if (q('pay') === 'sub-cancel') notice = '付款已取消。';
   me = await api('sec_status');
-  secretary = secretaryTab({ h, panel, api, me: () => me, render: () => render() }, startView);
+  secretary = secretaryTab({ h, panel, api, me: () => me, render: (notice) => render(notice) }, startView);
   groups = groupView({ h, panel, api, me: () => me, render: () => render() });
   render(notice);
 }
