@@ -44,8 +44,10 @@ function kmMock() {
     const t = (data.today ||= { day: today, theme: "strength", item: "", turns: [], summary: "", status: "open" });
     if (action === "km_turn") {
       const last = t.turns.at(-1);
+      if (!t.turns.length) { t.turns.push({ q: "今天的自信能量有幾格？", a: "", pick: true, choices: ["🔋 滿格", "還不錯", "普通", "有點低"] }); return { today: structuredClone(t) }; }
       if (last && !last.a) { if (!extra.answer) return { today: structuredClone(t) }; last.a = extra.answer; }
-      const n = t.turns.filter((x) => x.a).length;
+      if (t.turns.length === 1) { t.turns.push({ q: "是什麼讓你覺得是這樣？", a: "", pick: true, choices: ["事情有進展", "精神很好", "有人支持我", "自己寫"] }); return { today: structuredClone(t) }; }
+      const n = t.turns.filter((x) => x.a && !x.pick).length;
       t.item = "寫企劃";
       t.turns.push({ q: n < qs.length ? qs[n] : ask, a: "" });
       return { today: structuredClone(t) };
@@ -108,14 +110,23 @@ function kmRenderChat() {
   const last = t.turns[t.turns.length - 1];
   const summary = last.q.includes("原本我覺得");
   const bubbles = t.turns.map((x) => `<p class="km-q">${fqEsc(x.q)}</p>${x.a ? `<p class="km-a">${fqEsc(x.a)}</p>` : ""}`).join("");
-  const form = summary
+  const pick = last.pick && !last.a ? last.choices || [] : null;
+  const form = pick
+    ? `<div class="km-picks">${pick.map((c, i) => `<button class="km-pick" data-i="${i}">${fqEsc(c)}</button>`).join("")}</div>
+       <div class="km-own" id="km-own" hidden><textarea id="km-in" maxlength="60" rows="2" placeholder="用幾個字說說看"></textarea><button class="fq-btn km-send" id="km-go">送出</button></div>`
+    : summary
     ? `<textarea id="km-in" maxlength="200" rows="2" placeholder="${KM_SUMMARY_HINT}"></textarea><button class="fq-btn km-send" id="km-go">送出總結</button>`
     : `<textarea id="km-in" maxlength="300" rows="2" placeholder="想到什麼就寫什麼"></textarea><button class="fq-btn km-send" id="km-go">送出</button>`;
   box.innerHTML = `<div class="km-chat"><div class="km-chat-h">🐣 皮可的今日對話${t.item ? `・${fqEsc(t.item)}` : ""}</div>
     <div class="km-log" id="km-log">${bubbles}</div>
-    ${km_busy ? `<p class="km-wait">${km_busy}</p>` : `<div class="km-form">${form}</div>`}</div>`;
+    ${km_busy ? `<p class="km-wait">${km_busy}</p>` : `<div class="km-form${pick ? " km-form-pick" : ""}">${form}</div>`}</div>`;
   const log = $("km-log");
   log.scrollTop = log.scrollHeight;
+  box.querySelectorAll(".km-pick").forEach((b) => b.addEventListener("click", () => {
+    const c = pick[Number(b.dataset.i)];
+    if (c !== "自己寫") return kmSend("km_turn", { answer: c });
+    $("km-own").hidden = false; b.classList.add("on"); $("km-in").focus();
+  }));
   $("km-go")?.addEventListener("click", () => {
     const v = $("km-in").value.trim();
     if (!v) return;

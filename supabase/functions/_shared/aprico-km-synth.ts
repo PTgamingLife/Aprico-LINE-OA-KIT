@@ -4,7 +4,7 @@
 //     viewpoint units → categories → today's 三個想法. 對話分 is booked here.
 //   * 週日 09:00 kmCheers: one encouraging note to each member who talked this week (the only push).
 import { claudeText } from './metered-text.ts';
-import { kmThemeOf, type KmTurn } from './aprico-km-model.ts';
+import { kmTalk, kmThemeOf, type KmTurn } from './aprico-km-model.ts';
 import {
   CHEER_INSTRUCTIONS, CLASSIFY_INSTRUCTIONS, CLASSIFY_SCHEMA, cleanUnits, contributors, IDEAS_INSTRUCTIONS, IDEAS_SCHEMA,
   type KmIdea, KM_MIN_PEOPLE, type KmUnit, pickClusters, poolShares, UNITS_INSTRUCTIONS, UNITS_SCHEMA, weekOf,
@@ -50,7 +50,7 @@ export async function kmSynth(db: any, aiKey: string, today: string, fetcher: ty
   for (let i = 0; i < list.length; i += 4)
     await Promise.all(
       list.slice(i, i + 4).map(async (d) => {
-        const out = await ask(aiKey, UNITS_INSTRUCTIONS, { item: d.item, conversation: (d.turns ?? []) as KmTurn[], summary: d.summary }, UNITS_SCHEMA, 600, fetcher);
+        const out = await ask(aiKey, UNITS_INSTRUCTIONS, { item: d.item, conversation: kmTalk((d.turns ?? []) as KmTurn[]), summary: d.summary }, UNITS_SCHEMA, 600, fetcher);
         const units = cleanUnits(out);
         if (!units.length) return;
         const { data } = await db

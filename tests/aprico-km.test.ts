@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { kmAction } from '../supabase/functions/_shared/aprico-km.ts';
 import { kmCheers, kmSettle, kmSynth } from '../supabase/functions/_shared/aprico-km-synth.ts';
 import { pickClusters, poolShares } from '../supabase/functions/_shared/aprico-km-synth-model.ts';
-import { KM_SUMMARY_ASK, kmIsSunday, kmThemeOf } from '../supabase/functions/_shared/aprico-km-model.ts';
+import { KM_ENERGY_LEVELS, KM_REASONS_DOWN, KM_SUMMARY_ASK, kmIsSunday, kmThemeOf } from '../supabase/functions/_shared/aprico-km-model.ts';
 import { kmAutoPick, kmFetch } from '../supabase/functions/_shared/aprico-km-ext.ts';
 import { canPick, capOutside, cleanShare, extQuota, parseFeed } from '../supabase/functions/_shared/aprico-km-ext-model.ts';
 
@@ -103,15 +103,27 @@ test('a conversation: one question at a time, the summary in their own words, on
     { question: '還有呢？', item: '', ready: true },
   ]);
   const go = (answer = '') => kmAction({ action: 'km_turn', answer }, db, U, respond, 'k', TUE, ai.fetcher);
+  // 開頭兩題選擇題: no AI until both are tapped.
   let r = await go();
+  assert.equal(r.data.today.turns.at(-1).q, '今天的財富能量有幾格？');
+  assert.deepEqual(r.data.today.turns.at(-1).choices, KM_ENERGY_LEVELS);
+  assert.equal((await go('超級好')).status, 400); // the energy question takes only its choices
+  r = await go('有點低');
+  assert.equal(r.data.today.turns.at(-1).q, '是什麼讓你覺得是這樣？');
+  assert.deepEqual(r.data.today.turns.at(-1).choices, KM_REASONS_DOWN);
+  assert.equal((await go('自己寫')).status, 400);
+  assert.equal(ai.calls.length, 0);
+  r = await go('昨天睡太晚'); // their own words
   assert.equal(r.data.today.turns.at(-1).q, '寫企劃，你想達成什麼？');
   assert.equal(r.data.today.item, '寫企劃');
   const input = JSON.parse(ai.calls[0].messages[0].content.at?.(-1)?.text ?? ai.calls[0].messages[0].content);
   assert.equal(input.theme, '財富實踐');
   assert.deepEqual(input.yesterday, { picked: '記帳', summary: '原本…' });
   assert.ok(input.list.includes('待辦：寫企劃'));
+  assert.deepEqual(input.energy, { level: '有點低', reason: '昨天睡太晚' });
+  assert.equal(input.conversation.length, 0); // the warm-up is not in the conversation
   // Reopening the page does not ask again.
-  assert.equal((await go()).data.today.turns.length, 1);
+  assert.equal((await go()).data.today.turns.length, 3);
   for (const a of ['把第一段寫完', '期待', '想讓主管看見', '先列大綱']) r = await go(a);
   assert.equal(r.data.today.turns.at(-1).q, KM_SUMMARY_ASK);
   assert.equal((await go('多餘的')).status, 409);
@@ -132,7 +144,10 @@ test('no new conversation on Sunday; an AI failure asks to send again', async ()
   const db = fakeDb(paid());
   assert.equal((await kmAction({ action: 'km_turn' }, db, U, respond, 'k', Date.parse('2026-12-06T02:00:00Z'))).status, 409);
   const broken = (async () => new Response('x', { status: 500 })) as any;
-  assert.equal((await kmAction({ action: 'km_turn' }, db, U, respond, 'k', TUE, broken)).status, 503);
+  const go = (answer = '') => kmAction({ action: 'km_turn', answer }, db, U, respond, 'k', TUE, broken);
+  await go();
+  await go('🔋 滿格');
+  assert.equal((await go('事情有進展')).status, 503);
 });
 
 test('三個想法: the most sources, the next, then the fewest of quality ≥ 3; one member counts once', () => {

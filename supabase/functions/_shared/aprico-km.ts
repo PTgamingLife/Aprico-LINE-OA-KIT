@@ -10,8 +10,8 @@ import { isPaidMember } from './aprico-sec-ics.ts';
 import { weekOf } from './aprico-km-synth-model.ts';
 import { extAction, extHome } from './aprico-km-ext.ts';
 import {
-  KM_INSTRUCTIONS, KM_MAX_ANSWERS, KM_MIN_ANSWERS, KM_SCHEMA, KM_SUMMARY_ASK, type KmTurn,
-  kmAddDays, kmAnswered, kmCleanNext, kmIsSunday, kmItemsText, kmThemeOf, kmToday,
+  KM_ENERGY_LEVELS, KM_INSTRUCTIONS, KM_MAX_ANSWERS, KM_MIN_ANSWERS, KM_REASON_MAX, KM_SCHEMA, KM_SUMMARY_ASK, type KmTurn,
+  kmAddDays, kmAnswered, kmCleanNext, kmEnergy, kmEnergyAsk, kmIsSunday, kmItemsText, kmReasonAsk, kmTalk, kmThemeOf, kmToday,
 } from './aprico-km-model.ts';
 
 type Respond = (data: unknown, status?: number) => Response;
@@ -79,7 +79,7 @@ async function nextQuestion(db: any, aiKey: string, subject: string, day: string
     db.from('line_oa_kit_km_dialogues').select('day,item,turns,summary').eq('line_user_id', subject).lt('day', day).order('day', { ascending: false }).limit(5),
   ]);
   const prev = (past ?? []) as any[];
-  const answers = prev.flatMap((d) => (d.turns ?? []).map((t: KmTurn) => t.a)).filter(Boolean);
+  const answers = prev.flatMap((d) => kmTalk(d.turns ?? []).map((t) => t.a)).filter(Boolean);
   const yesterday = prev.find((d) => d.day === kmAddDays(day, -1) && d.item);
   const theme = kmThemeOf(day);
   const r: any = await claudeText(
@@ -89,10 +89,11 @@ async function nextQuestion(db: any, aiKey: string, subject: string, day: string
       input: JSON.stringify({
         today: day,
         theme: theme.name,
+        energy: kmEnergy(turns),
         list: kmItemsText((items ?? []) as any[]),
         yesterday: yesterday ? { picked: yesterday.item, summary: yesterday.summary } : null,
         usual_answer_length: answers.length ? Math.round(answers.reduce((n, a) => n + a.length, 0) / answers.length) : null,
-        conversation: turns,
+        conversation: kmTalk(turns),
       }),
       schema: KM_SCHEMA,
     },
@@ -112,14 +113,43 @@ async function turn(b: any, db: any, subject: string, aiKey: string, now: number
   const day = kmToday(now);
   if (kmIsSunday(day)) return respond({ error: '週日休息，不開新的對話；可以去投票，看看這週的自己。' }, 409);
   const answer = typeof b.answer === 'string' ? b.answer.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
-  let row = await todayRow(db, subject, day);
+  const row = await todayRow(db, subject, day);
   if (row?.status === 'done') return respond({ error: '今天的對話已經完成了' }, 409);
-  const turns: KmTurn[] = Array.isArray(row?.turns) ? row.turns.map((t: any) => ({ q: String(t?.q ?? ''), a: String(t?.a ?? '') })) : [];
+  const turns: KmTurn[] = Array.isArray(row?.turns)
+    ? row.turns.map((t: any) => ({
+        q: String(t?.q ?? ''),
+        a: String(t?.a ?? ''),
+        ...(t?.pick ? { pick: true, choices: Array.isArray(t.choices) ? t.choices.map(String) : [] } : {}),
+      }))
+    : [];
   const last = turns[turns.length - 1];
   if (last?.q === KM_SUMMARY_ASK) return respond({ error: '請在下面寫一句總結' }, 409);
+  const save = async (item: string) => {
+    const patch = { item, turns, updated_at: new Date(now).toISOString() };
+    const res = row
+      ? await db.from('line_oa_kit_km_dialogues').update(patch).eq('id', row.id).eq('line_user_id', subject)
+      : await db.from('line_oa_kit_km_dialogues').insert([{ line_user_id: subject, day, theme: kmThemeOf(day).key, ...patch }]);
+    if (res.error) return respond({ error: '暫時無法儲存，請稍後再試' }, 503);
+    return respond({ today: view({ ...(row ?? { day, theme: kmThemeOf(day).key, summary: '', status: 'open' }), ...patch }) });
+  };
+  // 開頭兩題選擇題 (no AI): today's energy, then what made it so.
+  if (!turns.length) {
+    turns.push(kmEnergyAsk(kmThemeOf(day).key));
+    return save('');
+  }
   if (last && !last.a) {
     if (!answer) return respond({ today: view(row) }); // reopened: the question is still waiting
-    last.a = answer;
+    if (last.pick) {
+      const own = !(last.choices ?? []).includes(answer);
+      const levels = (last.choices ?? []).join() === KM_ENERGY_LEVELS.join(); // the energy question takes no own words
+      if (answer === '自己寫' || (own && levels))
+        return respond({ error: '請從選項裡選一個' }, 400);
+      last.a = own ? answer.slice(0, KM_REASON_MAX) : answer;
+      if (turns.filter((t) => t.pick).length === 1) {
+        turns.push(kmReasonAsk(answer));
+        return save(row?.item ?? '');
+      }
+    } else last.a = answer;
   }
   let item = row?.item ?? '';
   const answered = kmAnswered(turns);
@@ -130,13 +160,7 @@ async function turn(b: any, db: any, subject: string, aiKey: string, now: number
     if (next.item) item = next.item;
   }
   turns.push({ q: !next || (next.ready && answered >= KM_MIN_ANSWERS) ? KM_SUMMARY_ASK : next.question, a: '' });
-  const patch = { item, turns, updated_at: new Date(now).toISOString() };
-  const res = row
-    ? await db.from('line_oa_kit_km_dialogues').update(patch).eq('id', row.id).eq('line_user_id', subject)
-    : await db.from('line_oa_kit_km_dialogues').insert([{ line_user_id: subject, day, theme: kmThemeOf(day).key, ...patch }]);
-  if (res.error) return respond({ error: '暫時無法儲存，請稍後再試' }, 503);
-  row = { ...(row ?? { day, theme: kmThemeOf(day).key, summary: '', status: 'open' }), ...patch };
-  return respond({ today: view(row) });
+  return save(item);
 }
 
 async function finish(b: any, db: any, subject: string, now: number, respond: Respond) {
