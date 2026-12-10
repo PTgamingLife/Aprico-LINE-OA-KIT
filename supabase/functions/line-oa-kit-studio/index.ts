@@ -1,6 +1,8 @@
 import { BILLING_ACTIONS, billingAction } from '../_shared/oaw-billing.ts';
 import { MEMBER_ACTIONS, memberAction } from '../_shared/aprico-member.ts';
 import { KM_ACTIONS, kmAction } from '../_shared/aprico-km.ts';
+import { SV_ACTIONS, svAction, svWorker, type SvEnv } from '../_shared/aprico-sv.ts';
+import { CENTER_LIFF } from '../../../src/center-menu.ts';
 import { IC_ACTIONS, icAction } from '../_shared/aprico-iching-liff.ts';
 import { icsFeed } from '../_shared/aprico-sec-ics.ts';
 import { OAW_ACTIONS, oawBuildAction } from '../_shared/oaw-build.ts';
@@ -36,6 +38,36 @@ const channelId = '2012197506';
 // Public support destination, not a credential. An Edge setting can override it.
 const contactUrl = () =>
   safeContactUrl(Deno.env.get('LINE_OA_KIT_CONTACT_URL')) || 'https://line.me/ti/p/ZC-w2BuPoi';
+/** Constant-time compare of the worker key (both hashed first, so lengths do not leak). */
+async function sameKey(a: string, b: string) {
+  const h = async (v: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+  const [x, y] = await Promise.all([h(a), h(b)]);
+  let d = 0;
+  for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
+  return d === 0;
+}
+function svEnv(): SvEnv {
+  const token = Deno.env.get('LINE_OA_KIT_MESSAGING_ACCESS_TOKEN') || '';
+  return {
+    aiKey: Deno.env.get('ANTHROPIC_API_KEY') || '',
+    whisperKey: Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '',
+    ghToken: Deno.env.get('LINE_OA_KIT_SV_GH_TOKEN') || '',
+    memberUrl: CENTER_LIFF + '/member.html',
+    later: (p) => {
+      const rt = (globalThis as any).EdgeRuntime;
+      if (rt?.waitUntil) rt.waitUntil(p);
+    },
+    push: async (to, messages) => {
+      const r = await fetch('https://api.line.me/v2/bot/message/push', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to, messages }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!r.ok) throw Error('push failed');
+    },
+  };
+}
 Deno.serve(async (req: Request) => {
   const requestOrigin = req.headers.get('origin');
   const origin =
@@ -96,6 +128,14 @@ Deno.serve(async (req: Request) => {
         contactUrl: contactUrl(),
         buildPasswordConfigured: Boolean(Deno.env.get('LINE_OA_KIT_BUILD_PASSWORD')),
       });
+    // 語音轉短影音的 GitHub Actions worker: a shared key, never a LINE login.
+    if (b.action === 'sv_worker') {
+      const key = Deno.env.get('LINE_OA_KIT_SV_WORKER_KEY') || '';
+      const given = req.headers.get('x-sv-key') || '';
+      if (key.length < 32 || !(await sameKey(given, key))) return response({ error: 'forbidden' }, 403);
+      const service = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+      return await svWorker(b, service, response, svEnv());
+    }
     if (b.action === 'trial_info') {
       try {
         return response(
@@ -150,6 +190,7 @@ Deno.serve(async (req: Request) => {
         ...SECURITY_ACTIONS,
         ...BILLING_ACTIONS,
         ...MEMBER_ACTIONS,
+        ...SV_ACTIONS,
         ...KM_ACTIONS,
         ...IC_ACTIONS,
       ].includes(b.action)
@@ -199,6 +240,7 @@ Deno.serve(async (req: Request) => {
         owner: Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '',
         name: typeof identity.name === 'string' ? identity.name : '',
       });
+    if (SV_ACTIONS.includes(b.action)) return await svAction(b, db, identity.sub, response, svEnv());
     if (MEMBER_ACTIONS.includes(b.action)) return await memberAction(b, db, identity.sub, response, typeof identity.name === 'string' ? identity.name : '');
     if (['learning_list', 'learning_complete', 'learning_quiz'].includes(b.action))
       return await learningAction(b, db, identity.sub, response);

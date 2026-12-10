@@ -1,0 +1,10 @@
+{
+  "name": "aprico-short-video",
+  "private": true,
+  "type": "module",
+  "description": "語音轉短影音 worker (GitHub Actions); broll/ is a copy of the broll skill's drawing library",
+  "dependencies": {
+    "hanzi-writer-data": "2.0.1",
+    "playwright-core": "1.50.0"
+  }
+}
