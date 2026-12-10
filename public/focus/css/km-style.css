@@ -64,3 +64,8 @@ body { background: linear-gradient(180deg, #F8F6FF, var(--km-bg) 45%, #ECE8FF) f
 .km-pro { background: #3E9B6B; }
 .km-con { background: #C9772E; }
 .km-ext .km-send { justify-self: start; }
+.km-form-pick { display: block; }
+.km-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.km-pick { font: inherit; font-size: 15px; padding: 10px 8px; border-radius: 12px; border: 1.5px solid #D6D3F5; background: #fff; color: var(--km-main-deep); cursor: pointer; }
+.km-pick:active, .km-pick.on { background: var(--km-bg); border-color: var(--km-main); }
+.km-own:not([hidden]) { display: flex; gap: 8px; margin-top: 8px; align-items: flex-end; }
