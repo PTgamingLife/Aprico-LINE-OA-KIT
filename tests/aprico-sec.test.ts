@@ -19,6 +19,7 @@ test('settings: the same fields as the own-OA 行事曆 and 待辦備忘 pieces;
     remind: null,
     moved: false,
     here: false,
+    ownPaused: false,
   });
   // Older settings had one 早上提醒 time for both: it carries over to both pieces.
   const old = secSettings({ organize: '21:30', morning: '06:30', remind: false, moved: true, here: true });
@@ -190,6 +191,7 @@ test('member actions: notes and 庫存, a long press moves only the friend’s o
     todo: { morning: { on: true, time: '08:00' }, layout: 'wall' },
     remind: false,
     here: true,
+    ownPaused: false,
     moved: true,
   });
   assert.deepEqual(calls[1][1][0], ['update', { settings: s.settings }]);
@@ -276,4 +278,16 @@ test('同步到手機行事曆: members only; the link is kept until reset; the 
   const empty = await (await get(`sec_ics=${'c'.repeat(48)}`)).text();
   assert.doesNotMatch(empty, /VEVENT/);
   assert.match(buildIcs([]), /^BEGIN:VCALENDAR[\s\S]*END:VCALENDAR\r\n$/);
+});
+
+test('暫停個人 OA 的秘書: saved from 秘書設定, read by the own OA through Aprico', async () => {
+  const { ownPaused } = await import('../supabase/functions/_shared/oaw-outward.ts');
+  const user = 'U' + 'e'.repeat(32);
+  const dbOf = (settings: unknown) => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { settings } }) }) }) }) });
+  assert.equal(await ownPaused(dbOf({ ownPaused: true }), { project_id: 'p', line_subject: user }), true);
+  assert.equal(await ownPaused(dbOf({ ownPaused: false }), { project_id: 'p', line_subject: user }), false);
+  assert.equal(await ownPaused(dbOf({ ownPaused: true }), { project_id: 'p', line_subject: 'bad' }), false);
+  assert.equal(await ownPaused({ from: () => { throw Error('down'); } }, { project_id: 'p', line_subject: user }), false);
+  assert.equal(secSettings({ ownPaused: true }).ownPaused, true);
+  assert.equal(secSettings({ ownPaused: 'yes' }).ownPaused, false);
 });

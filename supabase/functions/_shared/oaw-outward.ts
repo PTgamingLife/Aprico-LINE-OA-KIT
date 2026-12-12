@@ -30,6 +30,16 @@ export async function outwardProject(db: any, subject: string): Promise<string |
  * plan 'navigator' opens the account to the public. An outward account keeps that when its
  * owner leaves the 領航者版, but everything that uses AI pauses (aiPaused) until they return.
  */
+/** 秘書設定 → 暫停個人 OA 的秘書: the owner paused the secretary in their own OA (not an outward account). */
+export async function ownPaused(db: any, grant: Grant) {
+  if (!/^U[0-9a-f]{32}$/.test(String(grant?.line_subject ?? ''))) return false;
+  try {
+    const { data } = await db.from('line_oa_kit_sec_users').select('settings').eq('line_user_id', grant.line_subject).maybeSingle();
+    return data?.settings?.ownPaused === true;
+  } catch {
+    return false; // cannot tell: keep the secretary working
+  }
+}
 export async function navigatorState(db: any, grant: Grant, quota?: any) {
   const { data, error } = await db
     .from('line_oa_kit_navigator')
@@ -107,7 +117,7 @@ export async function statusExtras(db: any, grant: Grant, quota: any, body: any)
     // The owner is on the 領航者版 right now, whichever of their accounts is asking. The
     // secretary account opens its fourth orb (事業官方帳號) only then.
     ...(quota?.paid === true && quota.plan === 'navigator' ? { navigatorMember: true } : {}),
-    ...(state.outward ? { outward: true, aiPaused: state.aiPaused } : {}),
+    ...(state.outward ? { outward: true, aiPaused: state.aiPaused } : (await ownPaused(db, grant)) ? { secretaryPaused: true } : {}),
     ...((await pairWaiting(db, grant, state.outward)) ? { pair: true } : {}),
   };
 }

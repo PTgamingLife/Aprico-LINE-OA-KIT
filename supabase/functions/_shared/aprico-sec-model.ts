@@ -15,7 +15,8 @@ export type Timed = { on: boolean; time: string };
  * `todo.morning` (把待辦傳給我) and `todo.layout`. `remind`: the friend's own choice about
  * Aprico's pushes (null = not chosen: on, unless their own OA is connected). `moved`: they were
  * told once that their own OA is connected and Aprico's reminders were turned off. `here`: their
- * own OA is connected but they still want to use the Aprico secretary.
+ * own OA is connected but they still want to use the Aprico secretary. `ownPaused`: the secretary in
+ * their own OA is paused (no replies, no AI, no reminders or 整理 there) until they turn it back on.
  */
 export type SecSettings = {
   organize: string;
@@ -24,6 +25,7 @@ export type SecSettings = {
   remind: boolean | null;
   moved: boolean;
   here: boolean;
+  ownPaused: boolean;
 };
 const HALF = /^([01]\d|2[0-3]):(00|30)$/;
 const LAYOUTS = ['wall', 'list', 'timeline'] as const;
@@ -46,6 +48,7 @@ export function secSettings(raw: any): SecSettings {
     remind: typeof raw?.remind === 'boolean' ? raw.remind : null,
     moved: raw?.moved === true,
     here: raw?.here === true,
+    ownPaused: raw?.ownPaused === true,
   };
 }
 /** Does Aprico push reminders to this friend? Once their own OA is connected, only if they turned it back on. */
