@@ -2,6 +2,7 @@ import { BILLING_ACTIONS, billingAction } from '../_shared/oaw-billing.ts';
 import { MEMBER_ACTIONS, memberAction } from '../_shared/aprico-member.ts';
 import { KM_ACTIONS, kmAction } from '../_shared/aprico-km.ts';
 import { SV_ACTIONS, svAction, svWorker, type SvEnv } from '../_shared/aprico-sv.ts';
+import { VAULT_ACTIONS, vaultAction } from '../_shared/aprico-vault.ts';
 import { CENTER_LIFF } from '../../../src/center-menu.ts';
 import { IC_ACTIONS, icAction } from '../_shared/aprico-iching-liff.ts';
 import { icsFeed } from '../_shared/aprico-sec-ics.ts';
@@ -191,6 +192,7 @@ Deno.serve(async (req: Request) => {
         ...BILLING_ACTIONS,
         ...MEMBER_ACTIONS,
         ...SV_ACTIONS,
+        ...VAULT_ACTIONS,
         ...KM_ACTIONS,
         ...IC_ACTIONS,
       ].includes(b.action)
@@ -240,6 +242,7 @@ Deno.serve(async (req: Request) => {
         owner: Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '',
         name: typeof identity.name === 'string' ? identity.name : '',
       });
+    if (VAULT_ACTIONS.includes(b.action)) return await vaultAction(b, db, identity.sub, response);
     if (SV_ACTIONS.includes(b.action)) return await svAction(b, db, identity.sub, response, svEnv());
     if (MEMBER_ACTIONS.includes(b.action)) return await memberAction(b, db, identity.sub, response, typeof identity.name === 'string' ? identity.name : '');
     if (['learning_list', 'learning_complete', 'learning_quiz'].includes(b.action))

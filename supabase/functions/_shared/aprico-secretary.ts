@@ -145,6 +145,7 @@ export const refCode = (text: string) =>
 const WEEK = '日一二三四五六';
 
 export const CAL_WORD = '行事曆';
+export const FOCUS_WORD = '專注';
 export const TODO_WORD = '待辦';
 const MAX_LINES = 12;
 const more = (lines: string[]) =>
@@ -225,6 +226,8 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     }
     text = said;
   }
+  // 「專注」: 專注訓練 left the menu (its card is now 常用個人資料); the word opens it.
+  if (text === FOCUS_WORD) return (await reply(card('🎯 專注訓練', '點下面的按鈕開始專注訓練。', { button: { label: '打開專注訓練', uri: `${MEMBER_URL}?tab=focus` } })), true);
   // 「行事曆」 / 「待辦」: like the same words in the friend's own OA — the next 7 days or the
   // open to-dos and memos, with a button to the page.
   if (text === CAL_WORD) {

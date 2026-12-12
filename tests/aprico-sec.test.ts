@@ -197,13 +197,14 @@ test('member actions: notes and 庫存, a long press moves only the friend’s o
   assert.deepEqual(calls[1][1][0], ['update', { settings: s.settings }]);
 });
 
-test('the OA menu: 會員中心, 行事曆・待辦, 訊息通知, 專注訓練', () => {
+test('the OA menu: 會員中心, 行事曆・待辦, 訊息通知, 常用個人資料', () => {
   const m = secretaryMenu();
   assert.deepEqual(m.size, { width: 1200, height: 636 });
-  assert.deepEqual(m.areas.map((a) => a.action.label), ['我的會員中心', '行事曆/備註/待辦', '訊息通知', '專注訓練']);
+  assert.deepEqual(m.areas.map((a) => a.action.label), ['我的會員中心', '行事曆/備註/待辦', '訊息通知', '常用個人資料']);
   assert.match(m.areas[0].action.uri, /member\.html\?tab=member$/);
   assert.match(m.areas[1].action.uri, /tab=records&view=calendar$/);
   assert.match(m.areas[2].action.uri, /tab=inbox$/);
+  assert.match(m.areas[3].action.uri, /tab=vault$/);
   assert.equal(m.areas.reduce((n, a) => n + a.bounds.width, 0), 1200);
 });
 

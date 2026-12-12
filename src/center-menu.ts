@@ -69,21 +69,22 @@ export function centerMenu(learningUrl: string) {
 }
 
 /** New Aprico OA: the OA itself is the secretary. One menu, four cards, for every friend:
- *  會員中心 (with the secretary's settings), 行事曆・待辦備忘, 訊息通知 (串接) and 專注訓練. */
+ *  會員中心 (with the secretary's settings), 行事曆・待辦備忘, 訊息通知 (串接) and 常用個人資料 (保險箱).
+ *  專注訓練 is opened by sending 「專注」. */
 export const MEMBER_PAGE = CENTER_LIFF + '/member.html';
 export function secretaryMenu() {
   const cells = [
     ['我的會員中心', 'tab=member'],
     ['行事曆/備註/待辦', 'tab=records&view=calendar'],
     ['訊息通知', 'tab=inbox'],
-    ['專注訓練', 'tab=focus'],
+    ['常用個人資料', 'tab=vault'],
   ];
   // The picture is a banner (not tappable) over four cards.
   const x = [0, 314, 600, 887, 1200];
   return {
     size: { width: 1200, height: 636 },
     selected: true,
-    name: 'Aprico secretary menu 2',
+    name: 'Aprico secretary menu 3',
     chatBarText: '打開 AI 秘書選單',
     areas: cells.map(([label, query], i) => ({
       bounds: { x: x[i], y: 300, width: x[i + 1] - x[i], height: 336 },
