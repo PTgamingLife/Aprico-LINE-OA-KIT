@@ -7,6 +7,7 @@ import { relogin, tokenExpired } from './relogin.js';
 import { RECORD_VIEWS, secretaryTab } from './member-secretary.js';
 import { groupView } from './member-group.js';
 import { svView } from './member-sv.js';
+import { vaultView } from './member-vault.js';
 const LIFF_ID = '2012197506-Vmb4O5iT';
 const API = 'https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-studio';
 const OA_ADD = 'https://line.me/R/ti/p/@228srwlt';
@@ -14,8 +15,10 @@ const TABS = [
   ['member', '會員中心'],
   ['records', '行事曆・待辦'],
   ['inbox', '訊息通知'],
-  ['focus', '專注訓練'],
+  ['vault', '常用個人資料'],
 ];
+// 專注訓練 left the menu (opened by sending 「專注」), but its link still works.
+const HIDDEN_TABS = [['focus', '專注訓練']];
 const root = document.getElementById('member');
 const params = new URLSearchParams(location.search);
 // Inside LIFF the query arrives in liff.state on the first load.
@@ -23,7 +26,7 @@ const state = new URLSearchParams(params.get('liff.state')?.replace(/^\?/, '') ?
 const q = (k) => params.get(k) ?? state.get(k);
 // Older links: ?tab=secretary&view=calendar|notes|focus, ?tab=refer / report.
 const OLD = { calendar: 'records', notes: 'records', focus: 'focus', inbox: 'inbox' };
-let tab = TABS.some(([id]) => id === q('tab')) ? q('tab') : q('tab') === 'secretary' ? (OLD[q('view')] ?? 'member') : 'member';
+let tab = [...TABS, ...HIDDEN_TABS].some(([id]) => id === q('tab')) ? q('tab') : q('tab') === 'secretary' ? (OLD[q('view')] ?? 'member') : 'member';
 const startView = RECORD_VIEWS.includes(q('view')) || q('view') === 'memory' ? q('view') : 'calendar';
 // 會員中心's own three pages.
 const MEMBER_PAGES = [['info', '👤 會員資訊'], ['secretary', '⚙️ 秘書設定'], ['sv', '🎬 短影音'], ['groups', '👥 群組'], ['refer', '🎁 推薦・回報']];
@@ -268,15 +271,16 @@ function report() {
 let secretary = null;
 let groups = null;
 let shorts = null;
+let vault = null;
 function render(notice) {
-  const pages = { member, records: secretary.records, inbox: secretary.inbox, focus: secretary.focus };
+  const pages = { member, records: secretary.records, inbox: secretary.inbox, focus: secretary.focus, vault: vault.view };
   root.replaceChildren(
-    h('h1', {}, TABS.find(([id]) => id === tab)[1]),
+    h('h1', {}, [...TABS, ...HIDDEN_TABS].find(([id]) => id === tab)[1]),
     ...(notice ? [h('p', { class: 'muted' }, notice)] : []),
     ...pages[tab]().filter(Boolean),
     h('nav', { class: 'tabs' }, TABS.map(([id, label]) => {
       const b = h('button', { class: id === tab ? 'on' : '', type: 'button', 'aria-current': id === tab ? 'page' : 'false' }, label, id === 'inbox' && me.inbox ? h('i', { class: 'ib-badge' }, String(me.inbox)) : null);
-      b.addEventListener('click', () => (secretary.home(), (tab = id), render(), scrollTo(0, 0)));
+      b.addEventListener('click', () => (secretary.home(), tab === 'vault' && id !== 'vault' && vault.lock(), (tab = id), render(), scrollTo(0, 0)));
       return b;
     })),
   );
@@ -320,6 +324,7 @@ async function main() {
   }
   secretary = secretaryTab({ h, panel, api, me: () => me, render: (notice) => render(notice), invite, liffId: LIFF_ID }, startView);
   groups = groupView({ h, panel, api, me: () => me, render: () => render() });
+  vault = vaultView({ h, panel, api, render: (notice) => render(notice) });
   shorts = svView({ h, panel, api, render: () => render() }, q('job'));
   render(notice);
 }

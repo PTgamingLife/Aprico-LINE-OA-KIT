@@ -1,0 +1,20 @@
+/* 🔐 常用個人資料 — same palette as the member page (member.css tokens). */
+.vt-input, #member textarea#vt-body, #member textarea#vt-note { font: inherit; font-size: 16px; color: var(--ink); background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 9px 10px; width: 100%; box-sizing: border-box; }
+.vt-code { font: 700 20px/1.6 ui-monospace, Menlo, monospace; letter-spacing: 1px; text-align: center; background: #fff; border: 2px dashed var(--accent); border-radius: 14px; padding: 12px; word-break: break-all; user-select: all; }
+.vt-cats { flex-wrap: wrap; }
+.vt-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.vt-item { width: 100%; display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 8px; text-align: left; background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 10px 12px; font: inherit; color: var(--ink); cursor: pointer; }
+.vt-item small { color: var(--ink-soft); }
+.vt-icon { font-size: 22px; }
+.vt-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vt-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.vt-actions > * { flex: 1 1 120px; }
+.vt-field { display: grid; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.vt-field p { margin: 0; white-space: pre-wrap; word-break: break-all; }
+.vt-secret { font-family: ui-monospace, Menlo, monospace; }
+.vt-row { display: flex; gap: 10px; align-items: center; }
+.vt-copy { padding: 6px 12px; font-size: 14px; }
+.vt-note { color: var(--ink-soft); }
+.linkish { justify-self: start; border: 0; background: none; color: var(--accent-deep); font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; padding: 4px 0; }
+.vt-code span { white-space: nowrap; display: inline-block; }
+.vt-row .linkish { flex: none; white-space: nowrap; }

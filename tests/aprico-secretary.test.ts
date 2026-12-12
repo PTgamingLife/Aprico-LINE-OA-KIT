@@ -170,6 +170,13 @@ test('when the AI fails nothing is counted; when the allowance is used up the AI
   assert.match(JSON.stringify(g.sent[0]), /member\.html/);
 });
 
+test('「專注」 opens 專注訓練 (it left the menu); free, no AI', async () => {
+  const f = fixture([]);
+  assert.equal(await secretaryGateway(msg('專注'), f.deps()), true);
+  assert.equal(f.calls.length, 0);
+  assert.match(JSON.stringify(f.sent[0]), /專注訓練.*打開專注訓練.*member\.html\?tab=focus/);
+});
+
 test('行事曆 is free; a referral code credits the friend and tells them', async () => {
   const f = fixture([], { ok: true, referrer: 'U' + 'b'.repeat(32), refs: 1 });
   await secretaryGateway(msg('行事曆'), f.deps());
