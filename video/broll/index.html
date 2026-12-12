@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<title>broll card</title>
+<script type="module">
+// 通用圖卡: 內容與風格都寫在同資料夾的 card.json,這個檔案不用改。
+import { play } from '/lib/cards.js';
+await play(await (await fetch('card.json')).json());
+</script>
+</html>

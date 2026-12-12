@@ -1,0 +1,53 @@
+name: Short Video
+# 語音轉短影音 worker: draws the queued jobs (video/sv-render.mjs). The studio function starts it
+# when a member presses 開始製作 (needs LINE_OA_KIT_SV_GH_TOKEN there); the schedule is the fallback.
+# Needs the repository secret SV_WORKER_KEY (same value as LINE_OA_KIT_SV_WORKER_KEY in Supabase).
+# Logs never contain what members said: only counts and card types.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/10 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: short-video
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SV_API: https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-studio
+      SV_WORKER_KEY: ${{ secrets.SV_WORKER_KEY }}
+    steps:
+      - name: Anything waiting?
+        id: peek
+        run: |
+          if [ -z "$SV_WORKER_KEY" ]; then echo "Missing secret SV_WORKER_KEY"; exit 1; fi
+          n=$(curl -sf -X POST "$SV_API" -H 'content-type: application/json' -H "x-sv-key: $SV_WORKER_KEY" \
+            -d '{"action":"sv_worker","op":"peek"}' | jq -r '.waiting // 0')
+          echo "waiting=$n" >> "$GITHUB_OUTPUT"
+          echo "jobs waiting: $n"
+      - if: steps.peek.outputs.waiting != '0'
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: video
+      - if: steps.peek.outputs.waiting != '0'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - if: steps.peek.outputs.waiting != '0'
+        name: Fonts and ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk ffmpeg > /dev/null
+      - if: steps.peek.outputs.waiting != '0'
+        working-directory: video
+        run: npm ci --no-audit --no-fund
+      - if: steps.peek.outputs.waiting != '0'
+        name: Render
+        working-directory: video
+        env:
+          SV_MAX_JOBS: '4'
+        run: node sv-render.mjs

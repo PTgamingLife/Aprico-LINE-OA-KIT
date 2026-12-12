@@ -238,6 +238,16 @@ Deno.serve(async (req) => {
                 });
                 return r.ok ? pictureOf(new Uint8Array(await r.arrayBuffer()), r.headers.get('content-type') ?? '') : null;
               },
+              // 語音轉短影音: the voice message (up to 10 minutes), kept in the private sv bucket.
+              whisperKey: Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '',
+              audio: async (id) => {
+                const r = await fetch(`https://api-data.line.me/v2/bot/message/${id}/content`, {
+                  headers: { Authorization: `Bearer ${trialToken}` },
+                  signal: AbortSignal.timeout(60000),
+                });
+                const bytes = r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+                return bytes && bytes.length < 50_000_000 ? { bytes, type: r.headers.get('content-type') ?? 'audio/m4a' } : null;
+              },
             }))
           )
             return;

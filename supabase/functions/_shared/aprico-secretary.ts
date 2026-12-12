@@ -19,6 +19,7 @@ import { sendShare } from './aprico-sec-share.ts';
 import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
 import { picoAct } from './aprico-sec-pico-act.ts';
 import { secIching } from './aprico-iching.ts';
+import { svFromLine } from './aprico-sv.ts';
 
 type Deps = {
   authenticated: boolean;
@@ -28,6 +29,9 @@ type Deps = {
   operator?: string;
   /** A picture a friend sent (LINE message content), as base64; null when it cannot be fetched. */
   content?: (messageId: string) => Promise<{ type: string; data: string } | null>;
+  /** 語音轉短影音: a voice message's bytes from LINE, and the Whisper key. */
+  audio?: (messageId: string) => Promise<{ bytes: Uint8Array; type: string } | null>;
+  whisperKey?: string;
   reply: (token: string, messages: any[]) => Promise<unknown>;
   push?: (to: string, messages: any[]) => Promise<unknown>;
   fetcher?: typeof fetch;
@@ -190,6 +194,18 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // 「卜卦」 (only by typing it) and its 搖一爻 button: 付費會員, one hexagram a day, not counted, no AI.
   const iching = await secIching(event, userId, deps.db, deps.now?.() ?? Date.now(), (t, b) => card(t, b, { button: { label: '打開會員中心', uri: MEMBER_URL } }));
   if (iching) return (await reply(iching), true);
+  // A voice message longer than a minute becomes a short video (aprico-sv.ts); shorter ones are not ours.
+  if (event.type === 'message' && event.message?.type === 'audio')
+    return svFromLine(event, userId, deps.db, {
+      aiKey: deps.aiKey,
+      whisperKey: deps.whisperKey ?? '',
+      push: deps.push,
+      memberUrl: MEMBER_URL,
+      fetcher: deps.fetcher,
+      now: deps.now,
+      reply,
+      audio: deps.audio,
+    });
   if (event.type !== 'message' || !['text', 'image'].includes(event.message?.type)) return false;
   const image = event.message.type === 'image';
   let text: string = image ? '' : String(event.message.text ?? '').trim().slice(0, 500);
