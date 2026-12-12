@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { GROUP_HELLO, groupGateway } from '../supabase/functions/_shared/aprico-sec-group.ts';
 import { groupCleanup, groupRows, groupTick } from '../supabase/functions/_shared/aprico-sec-group-digest.ts';
 import { memberAction } from '../supabase/functions/_shared/aprico-member.ts';
+import { shareAction } from '../supabase/functions/_shared/aprico-sec-share.ts';
 import { TIRED } from '../supabase/functions/_shared/aprico-sec-model.ts';
 
 const U = 'U' + 'a'.repeat(32);
@@ -145,8 +146,8 @@ test('群組整理: what the member turned on goes to their 訊息通知; a 自�
   assert.match(JSON.stringify(seen[0]), /統計便當/);
   assert.deepEqual(tables.line_oa_kit_sec_inbox.map((r) => [r.from_user, r.to_user, r.kind, r.day, r.time, r.end_time, r.location, r.title]), [[G, U, 'event', '2026-12-12', '18:00', '20:00', '活動中心', '醒獅團練習']]);
   assert.deepEqual(tables.line_oa_kit_sec_group_notes.map((n) => [n.title, n.body]), [['便當統計', '雞腿便當 x1（小華）\n共 1 個']]);
-  // In 訊息通知 it says which group; agreed, it becomes the member's own 行程 with the group as 來源.
-  const call = async (b: any) => (await memberAction(b, db, U, (d: unknown, status = 200) => Response.json(d, { status }))).json();
+  // In 訊息通知 it says which group; agreed, it becomes the member's own 行程 with the group as 來源 (on the test's clock).
+  const call = async (b: any) => (await shareAction(b, db, U, '', (d: unknown, status = 200) => Response.json(d, { status }), NOW)).json();
   const box = await call({ action: 'sec_inbox' });
   assert.equal(box.received[0].who, '👥 醒獅團');
   assert.equal(box.received[0].place, '活動中心');
