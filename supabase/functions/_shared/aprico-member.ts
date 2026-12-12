@@ -87,7 +87,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
     const { data: user } = await db.rpc('line_oa_kit_sec_user', { p_user: subject });
     const old = secSettings(user?.settings);
     const b2 = b.settings && typeof b.settings === 'object' ? b.settings : {};
-    const pick = (k: 'remind' | 'here') => (typeof b2[k] === 'boolean' ? b2[k] : old[k]);
+    const pick = (k: 'remind' | 'here' | 'ownPaused') => (typeof b2[k] === 'boolean' ? b2[k] : old[k]);
     const settings = {
       ...secSettings({
         organize: b2.organize ?? old.organize,
@@ -96,6 +96,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
       }),
       remind: pick('remind'),
       here: pick('here'),
+      ownPaused: pick('ownPaused'),
       moved: old.moved,
     };
     const { error } = await db.from('line_oa_kit_sec_users').update({ settings }).eq('line_user_id', subject);

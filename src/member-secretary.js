@@ -109,11 +109,40 @@ export function secretaryTab(ctx, start) {
       note,
     );
   }
+  // 個人 OA 的秘書: one button pauses (or resumes) the secretary in the friend's own OA. Saved at once.
+  function ownPanel(me) {
+    if (!me.connected) return null;
+    const paused = me.settings.ownPaused === true;
+    const msg = h('p', { class: 'muted', role: 'status' });
+    const b = h('button', { class: `btn3d ${paused ? '' : 'ghost'}`, type: 'button' }, paused ? '▶️ 恢復個人 OA 的秘書' : '⏸️ 暫停個人 OA 的秘書');
+    b.addEventListener('click', async () => {
+      if (!paused && !confirm('暫停後，你自己官方帳號的秘書不會回覆、不會整理、也不會傳提醒，直到你按「恢復」。資料都會保留。確定暫停？')) return;
+      b.disabled = true;
+      try {
+        await saveSettings({ ownPaused: !paused });
+        ctx.render();
+      } catch (e) {
+        msg.className = 'error';
+        msg.textContent = e.message;
+        b.disabled = false;
+      }
+    });
+    return panel(
+      h('h2', {}, '🔌 個人官方帳號的秘書'),
+      h('p', {}, paused ? '⏸️ 目前已暫停' : '✅ 運作中'),
+      h('p', { class: 'muted' }, paused
+        ? '你自己官方帳號的秘書現在不回覆、不整理、不傳提醒。按下恢復，約 1 分鐘內重新開始。'
+        : '暫停後，你自己官方帳號的秘書不回覆、不整理、不傳提醒，資料都會保留；隨時可以恢復。約 1 分鐘內生效。'),
+      b,
+      msg,
+    );
+  }
   function settings() {
     if (sub === 'memory') return memory();
     const me = ctx.me();
     return [
       settingsPanel(me),
+      ownPanel(me),
       panel(h('button', { class: 'mem-link', type: 'button', onclick: () => (memory.reset(), (sub = 'memory'), ctx.render(), scrollTo(0, 0)) }, h('b', {}, '💫 皮可記得的事'), h('small', {}, '聊天時記下的重點・知識星圖'))),
     ];
   }

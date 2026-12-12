@@ -20,7 +20,7 @@ import RELEASE from './oaw-release.json' with { type: 'json' };
 import { claudeText, meteredText, SMART_MODEL } from './metered-text.ts';
 import { oawLinks } from './oaw-links.ts';
 import { oawUnlock } from './oaw-navigator.ts';
-import { navigatorState, statusExtras } from './oaw-outward.ts';
+import { navigatorState, ownPaused, statusExtras } from './oaw-outward.ts';
 import { TALLY_INSTRUCTIONS, TALLY_SCHEMA, tallyInput, tallyOutput } from './oaw-tally.ts';
 import { moreRoutes } from './oaw-routes.ts';
 import { cleanFacts, DIGEST_MEMORY, memoryLines } from './oaw-memory.ts';
@@ -227,7 +227,10 @@ export async function oawApi(
   }
   if (route === 'impact') return impactRoute(db, grant, body, respond); // 更新影響: the secretary's own report, no AI
   // Below spends AI quota: an outward account is paused while its owner is off the 領航者版.
-  if ((await navigatorState(db, grant)).aiPaused) return respond({ error: 'navigator_paused' }, 402);
+  const nav = await navigatorState(db, grant);
+  if (nav.aiPaused) return respond({ error: 'navigator_paused' }, 402);
+  // The owner paused the secretary of their own OA (會員中心 → 秘書設定): no AI until resumed.
+  if (!nav.outward && (await ownPaused(db, grant))) return respond({ error: 'secretary_paused' }, 423);
   const meter = (
     purpose: string,
     input: string,
