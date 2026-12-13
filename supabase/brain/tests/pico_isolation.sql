@@ -56,7 +56,7 @@ begin
   insert into pico.pico_group_members (group_id, line_user_id) values (g, b);
   insert into pico.pico_group_msgs (group_id, message_id, text) values (g, 'm1', 'hi');
   insert into pico.pico_group_notes (group_id, line_user_id, title, body) values (g, b, 't', 'b');
-  insert into pico.pico_budget (day) values (current_date);
+  insert into pico.pico_budget (day) values (current_date) on conflict do nothing;
   insert into pico.pico_entities (line_user_id, kind, name) values (a, 'person', '小A') returning id into ea;
   insert into pico.pico_entities (line_user_id, kind, name) values (b, 'person', '小B') returning id into eb;
   select id into evb from pico.pico_events where line_user_id = b;
@@ -139,7 +139,7 @@ begin
     'refs', jsonb_build_array(jsonb_build_object('kind', 'event', 'id', evb)))));
   select count(*) into n from pico.pico_relations where dst_kind = 'event' and dst_id = evb;
   if n <> 0 then raise exception 'FAIL A linked an entity to B event'; end if;
-  select count(*) into n from pico.pico_guide() g where g ->> 'rules_version' is not null;
+  select count(*) into n from pico.pico_guide() as guide(doc) where guide.doc ->> 'rules_version' is not null;
   if n <> 1 then raise exception 'FAIL pico_guide has no rules'; end if;
   checks := checks + 9;
 

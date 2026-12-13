@@ -89,8 +89,13 @@ end $$;
 create or replace function pico.pico_recall(p_user text, p_query text, p_terms text[], p_embedding extensions.vector(384),
   p_limit integer default 20, p_vec_weight real default 0.5)
 returns table (ref text, kind text, id bigint, body text, score double precision, via text)
-language sql stable set search_path = '' as $$
-  with me as (select pico.pico_brain_user(p_user) as u),
+language plpgsql stable set search_path = '' as $$
+#variable_conflict use_column
+begin
+  -- 身分檢查一定先跑（純 SQL 時，查無資料會讓規劃器略過它）。
+  perform pico.pico_brain_user(p_user);
+  return query
+  with me as (select p_user as u),
   seeds as (
     select e.id, 1.0::real as hop from pico.pico_entities e, me
     where e.line_user_id = me.u and (
@@ -165,7 +170,7 @@ language sql stable set search_path = '' as $$
   left join pico.pico_messages g on f.kind = 'message' and g.id = f.id
   order by f.score desc, f.id desc
   limit least(greatest(coalesce(p_limit, 20), 1), 50);
-$$;
+end $$;
 
 -- 自我說明：規則（最新版）＋各表與欄位的中文說明＋怎麼查、怎麼寫。
 create or replace function pico.pico_guide()
