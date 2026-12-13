@@ -19,11 +19,3 @@ end $$;
 grant pico_app to authenticator;
 grant pico_app to postgres; -- lets the isolation test (run as postgres) switch into pico_app
 grant usage on schema public, extensions to pico_app;
-
--- The caller's LINE user id, taken only from the verified JWT. Null when absent → every policy fails.
-create or replace function public.pico_me()
-returns text language sql stable set search_path = '' as $$
-  select nullif(coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb ->> 'line_user_id', '');
-$$;
-revoke all on function public.pico_me() from public, anon, authenticated;
-grant execute on function public.pico_me() to pico_app, service_role;
