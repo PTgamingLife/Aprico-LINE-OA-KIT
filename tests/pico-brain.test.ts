@@ -4,7 +4,7 @@ import { cleanBrain, cleanSources, entityRows, queryTerms, recallInput, usageUsd
 import { brainAsk } from '../supabase/functions/_shared/aprico-sec-brain.ts';
 import { PICO_SCHEMA } from '../supabase/functions/_shared/aprico-sec-pico.ts';
 import { secretaryGateway } from '../supabase/functions/_shared/aprico-secretary.ts';
-import { catchUp } from '../supabase/functions/_shared/pico-brain.ts';
+import { catchUp, EMBED_MODEL, openaiBrain } from '../supabase/functions/_shared/pico-brain.ts';
 
 const U = 'U' + 'a'.repeat(32);
 
@@ -159,4 +159,21 @@ test('補抽：一次一位使用者、標記已抽過、一天有上限', async
   for (let i = 0; i < 60; i++) tables.pico_ai_usage.push({ purpose: 'backfill', at: '2026-12-04T03:00:00.000Z' });
   assert.equal(await catchUp(db, 'k', { embed: async (t) => t.map(() => [1]) }, Date.parse('2026-12-04T05:00:00Z'), fetcher as any), 0);
   assert.equal(tables.pico_events[2].brain_at, null);
+});
+
+test('OpenAI 向量：一次一批、依 index 對回、空字串與失敗回 null、記錄失敗不影響', async () => {
+  const seen: any[] = [];
+  const logged: number[] = [];
+  const fetcher = async (url: any, init: any) => {
+    seen.push([String(url), JSON.parse(init.body), init.headers.Authorization]);
+    return Response.json({ data: [{ index: 1, embedding: [0.2] }, { index: 0, embedding: [0.1] }, { index: 2, embedding: [0.3] }], usage: { total_tokens: 12 } });
+  };
+  const brain = openaiBrain('sk-test', fetcher as any, async (n) => void logged.push(n));
+  assert.deepEqual(await brain.embed(['看牙醫', '開會', '']), [[0.1], [0.2], null]);
+  assert.deepEqual(seen[0], ['https://api.openai.com/v1/embeddings', { model: EMBED_MODEL, input: ['看牙醫', '開會', ' '] }, 'Bearer sk-test']);
+  assert.deepEqual(logged, [12]);
+  const broken = openaiBrain('sk-test', fetcher as any, () => { throw Error('no db'); });
+  assert.deepEqual(await broken.embed(['a']), [[0.1]]);
+  assert.deepEqual(await openaiBrain('', fetcher as any).embed(['a']), [null]);
+  assert.deepEqual(await openaiBrain('k', (async () => new Response('no', { status: 429 })) as any).embed(['a', 'b']), [null, null]);
 });

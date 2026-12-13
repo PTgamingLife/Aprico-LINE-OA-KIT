@@ -1,38 +1,54 @@
-// 皮可大腦（讀寫）：gte-small 向量（Edge Function 內建 Supabase.ai）、pico_recall 三路檢索、
+// 皮可大腦（讀寫）：OpenAI 向量、pico_recall 三路檢索、
 // pico_brain_save 存實體與關係、記錄每次 AI 的 token 用量、補抽還沒抽過的舊資料。
 // 全部「盡力而為」：大腦出錯時秘書照常回覆，只是少了背景。
 import { claudeText } from './metered-text.ts';
 import {
   BRAIN_INSTRUCTIONS, BRAIN_PROP, cleanBrain, embedText, entityRows, queryTerms, type Recall, recallInput,
-  RECALL_LIMIT, type Saved, usageUsd, VEC_WEIGHT,
+  RECALL_LIMIT, type Saved, embedUsd, usageUsd, VEC_WEIGHT,
 } from './pico-brain-model.ts';
 
 export type Embed = (texts: string[]) => Promise<(number[] | null)[]>;
 /** 有這個才啟用大腦（測試與舊流程沒傳就完全不碰）。 */
 export type Brain = { embed: Embed };
 
-let session: any = null;
+/** 向量模型：OpenAI text-embedding-3-small（1536 維）。存檔與查詢必須用同一個模型。 */
+export const EMBED_MODEL = 'text-embedding-3-small';
+
 /**
- * gte-small 384 維（mean pool + normalize）；不在 Edge Runtime、沒開或失敗時回 null。
- * 2026-12-13 實測：在 Edge Function 內載入＋推論會超過 CPU 時間上限（546），且官方標示內建推論
- * 可能停用 → 預設關閉，PICO_GTE=on 才用。關閉時 pico_recall 只走關聯網＋全文。
+ * OpenAI 向量。由 Aprico 伺服器計算（會員自帶 Supabase 時也一樣，會員那邊不需要 key）。
+ * 一次送多段文字；失敗或沒有 key 時回 null（pico_recall 就只走關聯網＋全文）。
+ * log：每次呼叫的 token 數（記到 pico_ai_usage，一個月後回報費用）。
  */
-export const gteEmbed: Embed = async (texts) => {
-  const ai = (globalThis as any).Supabase?.ai;
-  const on = (globalThis as any).Deno?.env?.get?.('PICO_GTE') === 'on';
-  if (!ai || !on) return texts.map(() => null);
-  session ??= new ai.Session('gte-small');
-  const out: (number[] | null)[] = [];
-  for (const t of texts) {
-    try {
-      out.push(t ? Array.from((await session.run(t, { mean_pool: true, normalize: true })) as number[]) : null);
-    } catch {
-      out.push(null);
-    }
-  }
-  return out;
-};
-export const gteBrain: Brain = { embed: gteEmbed };
+export function openaiBrain(key: string, fetcher: typeof fetch = fetch, log?: (tokens: number) => Promise<unknown>): Brain {
+  return {
+    embed: async (texts) => {
+      const none = texts.map(() => null as number[] | null);
+      if (!key || !texts.some((t) => t?.trim())) return none;
+      try {
+        const r = await fetcher('https://api.openai.com/v1/embeddings', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+          redirect: 'error',
+          signal: AbortSignal.timeout(10000),
+          body: JSON.stringify({ model: EMBED_MODEL, input: texts.map((t) => (t?.trim() ? t.slice(0, 2000) : ' ')) }),
+        });
+        if (!r.ok) return none;
+        const j: any = await r.json();
+        await Promise.resolve().then(() => log?.(Number(j?.usage?.total_tokens) || 0)).catch(() => {}); // 記錄失敗不影響向量
+        for (const d of j?.data ?? []) if (texts[d.index]?.trim() && Array.isArray(d.embedding)) none[d.index] = d.embedding;
+        return none;
+      } catch {
+        return none;
+      }
+    },
+  };
+}
+
+/** 向量用量記錄器（系統用，不分使用者）。 */
+export const embedLogger = (db: any) => (tokens: number) =>
+  tokens
+    ? db.from('pico_ai_usage').insert([{ line_user_id: null, purpose: 'embed', model: EMBED_MODEL, input_tokens: tokens, output_tokens: 0, usd: embedUsd(tokens) }])
+    : Promise.resolve();
 const vec = (v: number[] | null) => (v ? `[${v.join(',')}]` : null);
 
 /** 這位使用者最常出現的實體名稱（讓 AI 沿用同一個名字）。 */
@@ -69,7 +85,7 @@ export async function pendingRows(db: any, userId: string, kind: Saved['kind'], 
   return (data ?? []).map((r: any) => ({ kind, id: r.id, title: r[TITLE[kind]] }));
 }
 
-/** 還沒算向量的資料（這位使用者，最多 n 筆）補算 gte-small。 */
+/** 還沒算向量的資料（這位使用者，每張表最多 n 筆）補算向量（一次送一批）。 */
 export async function embedPending(db: any, brain: Brain, userId: string, n = 20) {
   for (const kind of ['event', 'memory', 'message'] as const) {
     const cols = kind === 'event' ? 'id,title,location,note' : kind === 'memory' ? 'id,topic,fact' : 'id,text';

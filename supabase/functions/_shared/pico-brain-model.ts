@@ -4,10 +4,12 @@
 
 export const BRAIN_KINDS = ['person', 'place', 'project', 'topic', 'emotion', 'time'] as const;
 export const RECALL_LIMIT = 20;
-/** 向量在 RRF 的比重（關聯網、全文各 1.0）；gte-small 中文實測後再調。 */
+/** 向量在 RRF 的比重（關聯網、全文各 1.0）；中文實測後再調。 */
 export const VEC_WEIGHT = 0.5;
 /** 與 metered-text.ts 的 QUOTA_MODEL 同價（US$／token）。 */
 export const PRICE = { input: 2e-6, output: 10e-6 };
+/** OpenAI text-embedding-3-small：US$0.02／百萬 token。 */
+export const embedUsd = (tokens: number) => Math.round(tokens * 0.02) / 1e6;
 
 const S = { type: 'string' };
 /** 加進現有 AI 輸出 schema 的「brain」：這次訊息裡的實體與實體之間的關係。 */

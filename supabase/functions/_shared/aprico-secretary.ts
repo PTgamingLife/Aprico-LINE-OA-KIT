@@ -40,7 +40,7 @@ export type Deps = {
   push?: (to: string, messages: any[]) => Promise<unknown>;
   fetcher?: typeof fetch;
   now?: () => number;
-  /** 皮可大腦（gte-small 向量）；沒傳就不查、不存大腦。 */
+  /** 皮可大腦（OpenAI 向量）；沒傳就不查、不存大腦。 */
   brain?: Brain;
 };
 

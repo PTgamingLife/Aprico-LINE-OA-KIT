@@ -3,7 +3,7 @@ import { APRICO_CLOSED_MESSAGE, apricoBuildCenterOpen } from '../_shared/aprico-
 import { runtimeAI } from '../_shared/runtime-ai.ts';
 import { oawApi } from '../_shared/oaw-api.ts';
 import { reportDigest } from '../_shared/aprico-member.ts';
-import { gteBrain } from '../_shared/pico-brain.ts';
+import { embedLogger, openaiBrain } from '../_shared/pico-brain.ts';
 import { secTick } from '../_shared/aprico-sec-tick.ts';
 import { oawConnect } from '../_shared/oaw-connect.ts';
 import { healthScan } from '../_shared/oaw-health.ts';
@@ -64,7 +64,7 @@ Deno.serve((req) => {
       }),
       Date.now(),
       fetch,
-      Deno.env.get('PICO_BRAIN') === 'off' ? undefined : gteBrain,
+      Deno.env.get('PICO_BRAIN') === 'off' ? undefined : openaiBrain(Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '', fetch, embedLogger(db)),
     );
   if (route === 'connect') {
     // Notices go to the owner in the Aprico OA, where the revoke button is handled.
