@@ -67,12 +67,17 @@ begin
   -- 4. As A: B's rows are invisible, unchangeable, undeletable; group g (A not a member) hidden.
   perform set_config('request.jwt.claims', json_build_object('role', 'pico_app', 'line_user_id', a)::text, true);
   foreach t in array personal || array['pico_groups', 'pico_group_msgs'] loop
-    execute format('select count(*) from public.%I where line_user_id is distinct from %L', t, a) into n;
-    if t in ('pico_groups') then execute 'select count(*) from public.pico_groups' into n; end if;
+    if t in ('pico_groups', 'pico_group_msgs') then -- A is not a member of g: nothing at all
+      execute format('select count(*) from public.%I', t) into n;
+    else
+      execute format('select count(*) from public.%I where line_user_id is distinct from %L', t, a) into n;
+    end if;
     if n <> 0 then raise exception 'FAIL % leaks other users to A: % rows', t, n; end if;
     checks := checks + 1;
     continue when t in ('pico_groups', 'pico_group_msgs');
-    execute format('with x as (delete from public.%I where line_user_id = %L returning 1) select count(*) from x', t, b) into n;
+    begin -- no delete grant at all also counts as blocked
+      execute format('with x as (delete from public.%I where line_user_id = %L returning 1) select count(*) from x', t, b) into n;
+    exception when insufficient_privilege then n := 0; end;
     if n <> 0 then raise exception 'FAIL A deleted % rows of B in %', n, t; end if;
     checks := checks + 1;
   end loop;

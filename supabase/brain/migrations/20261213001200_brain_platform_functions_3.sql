@@ -1,7 +1,7 @@
 -- Aprico platform RPCs, copied from heart-cards; cron URLs now point at pcqdwmxlsvfsaofmzcrx.
 
 CREATE OR REPLACE FUNCTION public.line_oa_kit_quota_period(p_subject text)
- RETURNS line_oa_kit_quota_periods
+ RETURNS public.line_oa_kit_quota_periods
  LANGUAGE plpgsql
  SET search_path TO ''
 AS $function$
