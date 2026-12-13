@@ -1,5 +1,6 @@
 name: Deploy Edge Functions
-# Manual only: deploys Aprico's own Edge Functions from main, the same command as on the PC.
+# Manual only: deploys Aprico's own Edge Functions (Agents Brain design) from the branch it is run on.
+# 建置中心已關閉：只部署皮可即用版需要的 4 支（github、menu-setup、trial-webhook、onboarding-probe 不再部署）。
 # Needs the repository secret SUPABASE_ACCESS_TOKEN (a Supabase personal access token).
 on:
   workflow_dispatch:
@@ -13,10 +14,6 @@ on:
           - line-oa-kit-runtime-ai
           - line-assistant
           - line-oa-kit-intro
-          - line-oa-kit-github
-          - line-oa-kit-menu-setup
-          - line-oa-kit-trial-webhook
-          - line-oa-kit-onboarding-probe
           - all
 permissions:
   contents: read
@@ -30,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -53,7 +50,7 @@ jobs:
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "Missing secret SUPABASE_ACCESS_TOKEN"; exit 1; fi
           if [ "$FN" = all ]; then
-            set -- line-oa-kit-studio line-oa-kit-runtime-ai line-assistant line-oa-kit-intro line-oa-kit-github line-oa-kit-menu-setup line-oa-kit-trial-webhook line-oa-kit-onboarding-probe
+            set -- line-oa-kit-studio line-oa-kit-runtime-ai line-assistant line-oa-kit-intro
           else
             set -- "$FN"
           fi
