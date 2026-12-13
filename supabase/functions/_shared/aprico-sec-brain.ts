@@ -1,7 +1,8 @@
 // 秘書 ↔ 皮可大腦的接點：把大腦背景與「順便抽實體」加進現有那一次 AI 呼叫（不多呼叫一次），
 // 回覆後存實體與關係、記錄 token 用量。沒有 brain（測試、舊流程）時完全照舊。
 import { BRAIN_INSTRUCTIONS, cleanSources, RECALL_INSTRUCTIONS, type Recall, type Saved, withBrain } from './pico-brain-model.ts';
-import { type Brain, knownNames, logUsage, pendingRows, saveBrain } from './pico-brain.ts';
+import { type Brain, catchUp, knownNames, logUsage, pendingRows, saveBrain } from './pico-brain.ts';
+import { useTick } from './aprico-member.ts';
 
 export type Ask = { instructions: string; input: Record<string, unknown>; schema: any };
 
@@ -46,4 +47,14 @@ export async function brainAfter(
   } catch {
     // 大腦是加分項，不影響回覆。
   }
+}
+
+/**
+ * POST /pico-brain（pg_cron 每 10 分鐘，一次性 tick）：補抽一批還沒抽過實體的資料。
+ * 從 sec-tick 拆出來：sec-tick 本身工作多，加上補抽會超過 Edge Function 的 CPU 上限。
+ */
+export async function picoBrainTick(req: Request, db: any, aiKey: string, brain: Brain, now = Date.now(), fetcher: typeof fetch = fetch) {
+  if (!(await useTick(req, db))) return Response.json({ error: 'unauthorized' }, { status: 401 });
+  const brained = await catchUp(db, aiKey, brain, now, fetcher, 1).catch(() => 0);
+  return Response.json({ brained });
 }

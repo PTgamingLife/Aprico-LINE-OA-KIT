@@ -17,7 +17,7 @@ import { gcalTick } from './aprico-sec-gcal.ts';
 import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 import { brainAfter, brainAsk, knownFor } from './aprico-sec-brain.ts';
-import { type Brain, catchUp } from './pico-brain.ts';
+import type { Brain } from './pico-brain.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
 const WEEK = '日一二三四五六';
@@ -187,7 +187,5 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
       pushed++;
     }
   }
-  // 皮可大腦補抽：還沒抽過實體的資料，每次排程最多兩批（一天有上限），在提醒之後跑。
-  const brained = brain ? await catchUp(db, aiKey, brain, now, fetcher).catch(() => 0) : 0;
-  return Response.json({ slot: slot.time, organised, pushed, ...(brain ? { brained } : {}) });
+  return Response.json({ slot: slot.time, organised, pushed });
 }

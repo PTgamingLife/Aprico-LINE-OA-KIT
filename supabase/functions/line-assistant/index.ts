@@ -231,7 +231,7 @@ Deno.serve(async (req) => {
               operator: Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '',
               reply,
               // 皮可大腦：每則有 AI 回覆的訊息先查大腦、順便抽實體（PICO_BRAIN=off 可關）。
-              brain: Deno.env.get('PICO_BRAIN') === 'off' ? undefined : openaiBrain(Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '', fetch, embedLogger(trialDb)),
+              brain: Deno.env.get('PICO_BRAIN') === 'off' ? undefined : openaiBrain(Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '', fetch, embedLogger(trialDb)),
               push: (to, messages) =>
                 trialLine(trialToken)('/v2/bot/message/push', 'POST', { to, messages }),
               // 讀圖: the picture a friend sent, fetched from LINE (not stored).
