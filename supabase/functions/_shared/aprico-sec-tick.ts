@@ -15,6 +15,7 @@ import { KM_AUTOPICK_TIME, KM_FETCH_TIME } from './aprico-km-ext-model.ts';
 import { kmIsSunday } from './aprico-km-model.ts';
 import { gcalTick } from './aprico-sec-gcal.ts';
 import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
+import { apricoBuildCenterOpen } from './aprico-closed.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
 const WEEK = '日一二三四五六';
@@ -29,24 +30,24 @@ async function paidMembers(db: any, today: string) {
     .gte('paid_until', today)
     .limit(2000);
   const ids: string[] = (subs ?? []).map((s: any) => s.line_subject).filter((id: string) => /^U[0-9a-f]{32}$/.test(id));
-  if (!ids.length) return { ids, own: new Set<string>() };
+  if (!ids.length || !apricoBuildCenterOpen()) return { ids, own: new Set<string>() }; // 建置中心關閉：沒有自建 OA
   const { data: own } = await db.from('line_oa_kit_runtime_keys').select('line_subject').in('line_subject', ids).is('revoked_at', null);
   return { ids, own: new Set<string>((own ?? []).map((k: any) => k.line_subject)) };
 }
 
 /** Their own OA was just connected: Aprico's reminders go off once, and they are told so. */
 export async function muteForOwnOa(db: any, subject: string) {
-  const { data: u } = await db.from('line_oa_kit_sec_users').select('settings').eq('line_user_id', subject).limit(1).maybeSingle();
+  const { data: u } = await db.from('pico_users').select('settings').eq('line_user_id', subject).limit(1).maybeSingle();
   if (!u) return false; // never used the Aprico secretary: nothing to turn off
   const s = secSettings(u.settings);
   if (s.moved) return false;
-  const { error } = await db.from('line_oa_kit_sec_users').update({ settings: { ...s, remind: false, moved: true } }).eq('line_user_id', subject);
+  const { error } = await db.from('pico_users').update({ settings: { ...s, remind: false, moved: true } }).eq('line_user_id', subject);
   return !error;
 }
 
 async function settingsOf(db: any, ids: string[]) {
   if (!ids.length) return new Map<string, ReturnType<typeof secSettings>>();
-  const { data } = await db.from('line_oa_kit_sec_users').select('line_user_id,settings').in('line_user_id', ids);
+  const { data } = await db.from('pico_users').select('line_user_id,settings').in('line_user_id', ids);
   const map = new Map(ids.map((id) => [id, secSettings(null)]));
   for (const u of data ?? []) map.set(u.line_user_id, secSettings(u.settings));
   return map;
@@ -77,11 +78,11 @@ export async function organizeUser(db: any, aiKey: string, id: string, list: any
   if (!out) return null;
   const rows = digestRows(out, id, new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10));
   if (rows.length) {
-    const { error } = await db.from('line_oa_kit_sec_events').insert(rows);
+    const { error } = await db.from('pico_events').insert(rows);
     if (error) return null;
   }
   await db
-    .from('line_oa_kit_sec_messages')
+    .from('pico_messages')
     .update({ digested_at: new Date(now).toISOString() })
     .in('id', list.map((m) => m.id));
   return rows;
@@ -96,8 +97,9 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
 
   // 整理: kept messages of the people whose 整理時間 is now.
   const { data: waiting } = await db
-    .from('line_oa_kit_sec_messages')
+    .from('pico_messages')
     .select('id,line_user_id,text,created_at')
+    .eq('kind', 'chat')
     .is('digested_at', null)
     .order('created_at', { ascending: true })
     .limit(3000);
@@ -149,15 +151,15 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     const cols = 'line_user_id,kind,day,time,end_time,title,location';
     const eventsOn = (who: string[], day: string) =>
       who.length
-        ? db.from('line_oa_kit_sec_events').select(cols).in('line_user_id', who).eq('kind', 'event').eq('day', day).eq('archived', false).order('time', { ascending: true })
+        ? db.from('pico_events').select(cols).in('line_user_id', who).eq('kind', 'event').eq('day', day).eq('archived', false).order('time', { ascending: true })
         : { data: [] };
     const [{ data: today }, { data: next }, { data: todos }, { data: reminds }] = await Promise.all([
       eventsOn(calMorning, slot.day),
       eventsOn(calNight, tomorrow),
       todoMorning.length
-        ? db.from('line_oa_kit_sec_events').select(cols).in('line_user_id', todoMorning).eq('kind', 'todo').eq('archived', false).order('id', { ascending: true }).limit(2000)
+        ? db.from('pico_events').select(cols).in('line_user_id', todoMorning).eq('kind', 'todo').eq('archived', false).order('id', { ascending: true }).limit(2000)
         : { data: [] },
-      db.from('line_oa_kit_sec_events').select(cols).in('line_user_id', ids).eq('kind', 'remind').eq('archived', false).limit(2000),
+      db.from('pico_events').select(cols).in('line_user_id', ids).eq('kind', 'remind').eq('archived', false).limit(2000),
     ]);
     const of = (rows: any[] | null, id: string) => (rows ?? []).filter((r) => r.line_user_id === id);
     const morning = [...new Set([...calMorning, ...todoMorning])];

@@ -46,10 +46,10 @@ function fakeDb(tables: Record<string, any[]>, take: () => any) {
   };
   const rpc = async (name: string, args: any) => {
     calls.push([name, args]);
-    if (name === 'line_oa_kit_sec_take') return { data: take() };
-    if (name === 'line_oa_kit_sec_user') {
-      if (!tables.line_oa_kit_sec_users.some((u) => u.line_user_id === args.p_user)) tables.line_oa_kit_sec_users.push({ line_user_id: args.p_user, settings: {} });
-      return { data: tables.line_oa_kit_sec_users.find((u) => u.line_user_id === args.p_user) };
+    if (name === 'pico_take') return { data: take() };
+    if (name === 'pico_user') {
+      if (!tables.pico_users.some((u) => u.line_user_id === args.p_user)) tables.pico_users.push({ line_user_id: args.p_user, settings: {} });
+      return { data: tables.pico_users.find((u) => u.line_user_id === args.p_user) };
     }
     return { data: null };
   };
@@ -64,11 +64,11 @@ const pico = (edit: any, type = 'edit', command = 'none') => ({ type, reply: '',
 const postback = (data: string) => ({ type: 'postback', replyToken: 'r', source: { type: 'user', userId: U }, postback: { data } });
 function setup() {
   const tables: Record<string, any[]> = {
-    line_oa_kit_sec_users: [{ line_user_id: U, settings: {}, pico_until: '2026-12-05T11:49:00Z', pico_units: 1 }],
-    line_oa_kit_sec_memories: [],
+    pico_users: [{ line_user_id: U, settings: {}, pico_until: '2026-12-05T11:49:00Z', pico_units: 1 }],
+    pico_memories: [],
     line_oa_kit_runtime_keys: [],
-    line_oa_kit_sec_link: [],
-    line_oa_kit_sec_events: [
+    pico_link: [],
+    pico_events: [
       { id: 1, line_user_id: U, kind: 'event', archived: false, day: '2026-12-01', time: '19:00', end_time: '', title: '醒獅團練習' },
       { id: 2, line_user_id: U, kind: 'event', archived: false, day: '2026-12-07', time: '19:00', end_time: '21:00', title: '醒獅團練習' },
       { id: 3, line_user_id: U, kind: 'event', archived: false, day: '2026-12-14', time: '', end_time: '', title: '醒獅團表演' },
@@ -82,7 +82,7 @@ function setup() {
   const deps = { authenticated: true, db, aiKey: 'k', fetcher: ai(payloads), now: () => NOW, reply: async (_t: string, m: any[]) => void sent.push(...m) };
   return { tables, db, sent, payloads, deps };
 }
-const ev = (t: Record<string, any[]>, id: number) => t.line_oa_kit_sec_events.find((r) => r.id === id);
+const ev = (t: Record<string, any[]>, id: number) => t.pico_events.find((r) => r.id === id);
 const buttons = (card: any) => card.contents.footer.contents.map((b: any) => b.action);
 
 test('皮可改行程: what to change is read, nothing to find it by or nothing to change is refused', () => {
@@ -170,11 +170,11 @@ test('行程的結束時間: shown in lists, the phone calendar and kept by 整�
 
 test('「皮可 ＋ 一句話」: the window opens and the rest is handled by 皮可 at once', async () => {
   const { tables, sent, payloads, deps } = setup();
-  tables.line_oa_kit_sec_users[0].pico_until = null; // the window is closed
+  tables.pico_users[0].pico_until = null; // the window is closed
   payloads.push(pico({ match: '醒獅團', time: '18:00', end: '20:00' }));
   await secretaryGateway(msg('皮可 把所有醒獅團的時間都改到18:00～20:00'), deps);
   assert.match(sent[0].altText, /確認修改 2 筆/);
-  assert.ok(Date.parse(tables.line_oa_kit_sec_users[0].pico_until) > NOW);
+  assert.ok(Date.parse(tables.pico_users[0].pico_until) > NOW);
   // 「皮可，行事曆」 works too; 「皮可」 alone still shows the help card.
   await secretaryGateway(msg('皮可，行事曆'), deps);
   assert.match(JSON.stringify(sent[1]), /接下來 7 天/);
@@ -220,7 +220,7 @@ test('行程的地點: shown in lists and reminders, in the phone calendar, and 
 test('a question sees the 待辦 and 提醒 even with many future 行程; others\' and 庫存 rows are left out', async () => {
   const ev = (i: number) => ({ id: i, line_user_id: U, kind: 'event', day: `2027-0${1 + (i % 9)}-1${i % 10}`, time: '18:00', title: '醒獅團', archived: false });
   const tables: any = {
-    line_oa_kit_sec_events: [
+    pico_events: [
       ...Array.from({ length: 60 }, (_, i) => ev(i + 1)),
       { id: 90, line_user_id: U, kind: 'event', day: '2026-11-01', time: '', title: '很久以前', archived: false },
       { id: 91, line_user_id: U, kind: 'remind', day: '2026-11-20', time: '08:00', title: '喝水', archived: false },

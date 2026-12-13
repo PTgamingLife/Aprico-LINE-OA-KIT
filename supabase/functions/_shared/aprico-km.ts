@@ -67,7 +67,7 @@ async function home(db: any, subject: string, now: number, respond: Respond, ctx
 /** 行程 a week back and ahead, open 待辦. */
 const weekItems = (db: any, subject: string, day: string) =>
   db
-    .from('line_oa_kit_sec_events')
+    .from('pico_events')
     .select('kind,day,time,title')
     .eq('line_user_id', subject)
     .eq('archived', false)

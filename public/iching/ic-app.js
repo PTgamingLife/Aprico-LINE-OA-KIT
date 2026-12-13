@@ -1,7 +1,7 @@
 // 今日一卦（Aprico 秘書・付費會員）：寫下想問的事 → 搖六爻 → 本卦／變爻／變卦＋皮可的白話解讀。一天一卦。
 // 錢由伺服器擲（ic_shake）；?mock=1 用本機假資料測試。
 const IC_LIFF_ID = "2012197506-Vmb4O5iT"; // 與 member.html 相同
-const IC_API_URL = "https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-studio";
+const IC_API_URL = "https://pcqdwmxlsvfsaofmzcrx.supabase.co/functions/v1/line-oa-kit-studio";
 const IC_YAO_NAME = { 6: "老陰", 7: "少陽", 8: "少陰", 9: "老陽" };
 const IC_POS = ["初", "二", "三", "四", "五", "上"];
 

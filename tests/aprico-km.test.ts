@@ -91,7 +91,7 @@ test('專注訓練 is for paid members; the save is only the member\'s own', asy
 test('a conversation: one question at a time, the summary in their own words, once a day', async () => {
   const tables: any = {
     ...paid(),
-    line_oa_kit_sec_events: [{ line_user_id: U, kind: 'todo', day: '2026-12-05', title: '寫企劃', archived: false }],
+    pico_events: [{ line_user_id: U, kind: 'todo', day: '2026-12-05', title: '寫企劃', archived: false }],
     line_oa_kit_km_dialogues: [{ id: 1, line_user_id: U, day: '2026-12-07', theme: 'wealth', item: '記帳', turns: [{ q: 'x', a: '好' }], summary: '原本…', status: 'done' }],
   };
   const db = fakeDb(tables);

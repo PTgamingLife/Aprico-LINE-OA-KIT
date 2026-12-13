@@ -34,7 +34,7 @@ export async function outwardProject(db: any, subject: string): Promise<string |
 export async function ownPaused(db: any, grant: Grant) {
   if (!/^U[0-9a-f]{32}$/.test(String(grant?.line_subject ?? ''))) return false;
   try {
-    const { data } = await db.from('line_oa_kit_sec_users').select('settings').eq('line_user_id', grant.line_subject).maybeSingle();
+    const { data } = await db.from('pico_users').select('settings').eq('line_user_id', grant.line_subject).maybeSingle();
     return data?.settings?.ownPaused === true;
   } catch {
     return false; // cannot tell: keep the secretary working

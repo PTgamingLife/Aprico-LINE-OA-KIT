@@ -7,7 +7,7 @@ export const GROUP_ACTIONS = ['sec_groups', 'sec_group_save', 'sec_group_leave']
 
 async function list(db: any, subject: string, respond: Respond) {
   const { data: mine, error } = await db
-    .from('line_oa_kit_sec_group_members')
+    .from('pico_group_members')
     .select('id,group_id,features,tally,keep7,digested_at')
     .eq('line_user_id', subject)
     .order('id', { ascending: true })
@@ -16,8 +16,8 @@ async function list(db: any, subject: string, respond: Respond) {
   const ids = [...new Set((mine ?? []).map((m: any) => m.group_id))];
   const [{ data: groups }, { data: notes }] = ids.length
     ? await Promise.all([
-        db.from('line_oa_kit_sec_groups').select('group_id,name,active').in('group_id', ids),
-        db.from('line_oa_kit_sec_group_notes').select('id,group_id,title,body,created_at').eq('line_user_id', subject).in('group_id', ids).order('created_at', { ascending: false }).limit(60),
+        db.from('pico_groups').select('group_id,name,active').in('group_id', ids),
+        db.from('pico_group_notes').select('id,group_id,title,body,created_at').eq('line_user_id', subject).in('group_id', ids).order('created_at', { ascending: false }).limit(60),
       ])
     : [{ data: [] }, { data: [] }];
   return respond({
@@ -42,7 +42,7 @@ async function list(db: any, subject: string, respond: Respond) {
 export async function groupAction(b: any, db: any, subject: string, respond: Respond) {
   if (b.action === 'sec_groups') return list(db, subject, respond);
   if (!Number.isSafeInteger(b.id) || b.id < 1) return respond({ error: '資料格式不正確' }, 400);
-  const mine = () => db.from('line_oa_kit_sec_group_members');
+  const mine = () => db.from('pico_group_members');
   if (b.action === 'sec_group_leave') {
     const { error } = await mine().delete().eq('id', b.id).eq('line_user_id', subject);
     if (error) return respond({ error: '暫時無法解除，請稍後再試' }, 503);

@@ -1,3 +1,4 @@
+import { APRICO_STORAGE_HOST } from './aprico-api.js';
 export const BROADCAST_LIFF = 'https://liff.line.me/2012197506-Vmb4O5iT/admin.html';
 export const broadcastThemes = {
   sage: { name: '鼠尾草綠', background: '#C9D2BE', button: '#365743' },
@@ -49,7 +50,7 @@ export function validateBroadcast(v: any): BroadcastConfig {
   if (imageUrl) {
     const u = new URL(imageUrl);
     if (
-      !['ptgaminglife.github.io', 'hhcubvixldieuwdeqnwc.supabase.co'].includes(u.hostname) ||
+      !['ptgaminglife.github.io', APRICO_STORAGE_HOST].includes(u.hostname) ||
       !/\.(png|jpe?g)$/i.test(u.pathname) ||
       u.search ||
       (u.hostname.endsWith('.supabase.co') && !u.pathname.startsWith('/storage/v1/object/public/'))

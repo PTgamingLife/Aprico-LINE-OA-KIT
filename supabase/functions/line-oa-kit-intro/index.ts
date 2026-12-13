@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2.116.0';
+import { apricoServiceClient } from '../_shared/pico-db.ts';
 import { processIntroJob, checkIntro } from '../_shared/intro-delivery.ts';
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return new Response('not found', { status: 404 });
@@ -9,7 +9,7 @@ Deno.serve(async (req: Request) => {
   )
     .map((v) => v.toString(16).padStart(2, '0'))
     .join('');
-  const db = createClient(
+  const db = apricoServiceClient(
     Deno.env.get('SUPABASE_URL') || '',
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '',
     { auth: { persistSession: false, autoRefreshToken: false } },

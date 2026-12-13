@@ -85,7 +85,7 @@ function fakeDb(tables: Record<string, any[]>) {
 test('sync: members only; ids kept, changes updated, removed ones gone; own 行程 untouched; stop removes', async () => {
   const tables: any = {
     line_oa_kit_subscriptions: [{ line_subject: U, status: 'active', paid_until: '2027-12-31' }],
-    line_oa_kit_sec_events: [{ id: 1, line_user_id: U, kind: 'event', day: '2026-12-11', time: '', end_time: '', title: '自己的', location: '', source_kind: 'self' }],
+    pico_events: [{ id: 1, line_user_id: U, kind: 'event', day: '2026-12-11', time: '', end_time: '', title: '自己的', location: '', source_kind: 'self' }],
   };
   const db = fakeDb(tables);
   let feed = cal('UID:a\nDTSTART:20261210T060000Z\nSUMMARY:拍廣告', 'UID:b\nDTSTART;VALUE=DATE:20261211\nSUMMARY:出差');
@@ -96,7 +96,7 @@ test('sync: members only; ids kept, changes updated, removed ones gone; own 行�
   assert.equal(r.status, 200);
   assert.equal(r.data.gcal.count, 2);
   assert.ok(!JSON.stringify(r.data).includes('0123456789abcdef'));
-  const google = () => tables.line_oa_kit_sec_events.filter((e: any) => e.source_kind === 'google');
+  const google = () => tables.pico_events.filter((e: any) => e.source_kind === 'google');
   assert.equal(google().length, 2);
   const idOf = (t: string) => google().find((e: any) => e.title === t)?.id;
   const shoot = idOf('拍廣告');
@@ -107,7 +107,7 @@ test('sync: members only; ids kept, changes updated, removed ones gone; own 行�
   assert.equal(google().length, 1);
   assert.equal(idOf('拍廣告'), shoot);
   assert.equal(google()[0].time, '16:00');
-  assert.equal(tables.line_oa_kit_sec_events.find((e: any) => e.id === 1).title, '自己的');
+  assert.equal(tables.pico_events.find((e: any) => e.id === 1).title, '自己的');
   assert.equal(await gcalTick(db, later + 60_000, fetcher), 0); // not again within the hour
   // The address stops working: the 行程 stay, the error is shown.
   status = 404;
@@ -118,7 +118,7 @@ test('sync: members only; ids kept, changes updated, removed ones gone; own 行�
   r = await gcalAction({ action: 'sec_gcal_set', url: '' }, db, U, respond, later, fetcher);
   assert.equal(r.data.gcal, null);
   assert.equal(google().length, 0);
-  assert.equal(tables.line_oa_kit_sec_events.length, 1);
+  assert.equal(tables.pico_events.length, 1);
   // Not a member.
   tables.line_oa_kit_subscriptions = [];
   assert.equal((await gcalAction({ action: 'sec_gcal_get' }, db, U, respond, NOW, fetcher)).status, 403);

@@ -10,7 +10,8 @@ import { OAW_ACTIONS, oawBuildAction } from '../_shared/oaw-build.ts';
 import { outwardOpen, outwardProject } from '../_shared/oaw-outward.ts';
 import { UPDATE_ACTIONS, oawUpdateAction } from '../_shared/oaw-update.ts';
 import { SECURITY_ACTIONS, oawSecurityAction } from '../_shared/oaw-security.ts';
-import { createClient } from 'npm:@supabase/supabase-js@2.116.0';
+import { apricoServiceClient, picoDbFor } from '../_shared/pico-db.ts';
+import { APRICO_CLOSED_MESSAGE, apricoClosedAction } from '../_shared/aprico-closed.ts';
 import { validateDraft } from '../../../src/model.ts';
 import {
   emptySetup,
@@ -90,7 +91,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   // 同步到手機行事曆: calendar apps GET the member's private feed (the token is the key).
   if (req.method === 'GET' && new URL(req.url).searchParams.has('sec_ics')) {
-    const service = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+    const service = apricoServiceClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
     return await icsFeed(new URL(req.url), service).catch(() => new Response('unavailable', { status: 503 }));
   }
   if (req.method !== 'POST') return response({ error: 'Method not allowed' }, 405);
@@ -122,6 +123,7 @@ Deno.serve(async (req: Request) => {
     } catch {
       return response({ error: '格式錯誤' }, 400);
     }
+    if (apricoClosedAction(b)) return response({ error: APRICO_CLOSED_MESSAGE, closed: true }, 410);
     if (b.action === 'config')
       return response({
         liffId: Deno.env.get('LINE_OA_KIT_LIFF_ID') || '',
@@ -134,7 +136,7 @@ Deno.serve(async (req: Request) => {
       const key = Deno.env.get('LINE_OA_KIT_SV_WORKER_KEY') || '';
       const given = req.headers.get('x-sv-key') || '';
       if (key.length < 32 || !(await sameKey(given, key))) return response({ error: 'forbidden' }, 403);
-      const service = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+      const service = apricoServiceClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
       return await svWorker(b, service, response, svEnv());
     }
     if (b.action === 'trial_info') {
@@ -217,7 +219,7 @@ Deno.serve(async (req: Request) => {
       identity.exp * 1000 <= Date.now()
     )
       return response({ error: '登入憑證不符' }, 401);
-    const db = createClient(
+    const db = apricoServiceClient(
       Deno.env.get('SUPABASE_URL')!,
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
       { auth: { persistSession: false, autoRefreshToken: false } },
@@ -236,15 +238,17 @@ Deno.serve(async (req: Request) => {
       );
     if (BILLING_ACTIONS.includes(b.action))
       return await billingAction(b, db, identity.sub, response, (k) => Deno.env.get(k));
-    if (IC_ACTIONS.includes(b.action)) return await icAction(b, db, identity.sub, response, Deno.env.get('ANTHROPIC_API_KEY') || '');
+    if (IC_ACTIONS.includes(b.action))
+      return await icAction(b, await picoDbFor(db, identity.sub), identity.sub, response, Deno.env.get('ANTHROPIC_API_KEY') || '');
     if (KM_ACTIONS.includes(b.action))
       return await kmAction(b, db, identity.sub, response, Deno.env.get('ANTHROPIC_API_KEY') || '', Date.now(), fetch, {
         owner: Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '',
         name: typeof identity.name === 'string' ? identity.name : '',
       });
-    if (VAULT_ACTIONS.includes(b.action)) return await vaultAction(b, db, identity.sub, response);
+    if (VAULT_ACTIONS.includes(b.action)) return await vaultAction(b, await picoDbFor(db, identity.sub), identity.sub, response);
     if (SV_ACTIONS.includes(b.action)) return await svAction(b, db, identity.sub, response, svEnv());
-    if (MEMBER_ACTIONS.includes(b.action)) return await memberAction(b, db, identity.sub, response, typeof identity.name === 'string' ? identity.name : '');
+    if (MEMBER_ACTIONS.includes(b.action))
+      return await memberAction(b, await picoDbFor(db, identity.sub), identity.sub, response, typeof identity.name === 'string' ? identity.name : '', db);
     if (['learning_list', 'learning_complete', 'learning_quiz'].includes(b.action))
       return await learningAction(b, db, identity.sub, response);
     if (['trial_apply', 'trial_config', 'trial_exit'].includes(b.action))

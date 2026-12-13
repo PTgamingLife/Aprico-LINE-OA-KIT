@@ -102,7 +102,7 @@ function tickDb(tables: Record<string, any[]>, tick: string) {
     return q;
   };
   const hash = createHash('sha256').update(tick).digest('hex');
-  tables.line_oa_kit_sec_ticks = [{ token_hash: hash }];
+  tables.pico_ticks = [{ token_hash: hash }];
   return { db: { from }, log };
 }
 const claude = (payload: unknown) => async () =>
@@ -113,12 +113,12 @@ test('sec-tick: 整理 for everyone at their time; members get the summary, the 
   const tables: Record<string, any[]> = {
     line_oa_kit_subscriptions: [{ line_subject: U, status: 'active', paid_until: '2027-01-01' }],
     line_oa_kit_runtime_keys: [],
-    line_oa_kit_sec_users: [{ line_user_id: U, settings: { organize: '22:00', cal: { morning: { on: false, time: '22:00' }, night: { on: true, time: '22:00' } }, todo: { morning: { on: true, time: '22:00' } } } }, { line_user_id: V, settings: {} }],
-    line_oa_kit_sec_messages: [
-      { id: 1, line_user_id: U, text: '明天九點看牙醫', created_at: '2026-12-03T05:00:00Z', digested_at: null },
-      { id: 2, line_user_id: V, text: '記得繳停車費', created_at: '2026-12-03T06:00:00Z', digested_at: null },
+    pico_users: [{ line_user_id: U, settings: { organize: '22:00', cal: { morning: { on: false, time: '22:00' }, night: { on: true, time: '22:00' } }, todo: { morning: { on: true, time: '22:00' } } } }, { line_user_id: V, settings: {} }],
+    pico_messages: [
+      { id: 1, line_user_id: U, kind: 'chat', text: '明天九點看牙醫', created_at: '2026-12-03T05:00:00Z', digested_at: null },
+      { id: 2, line_user_id: V, kind: 'chat', text: '記得繳停車費', created_at: '2026-12-03T06:00:00Z', digested_at: null },
     ],
-    line_oa_kit_sec_events: [
+    pico_events: [
       { line_user_id: U, kind: 'remind', day: '2026-12-01', time: '22:10', title: '吃藥', archived: false },
       { line_user_id: V, kind: 'remind', day: '2026-12-01', time: '22:00', title: '不是會員', archived: false },
       { line_user_id: U, kind: 'todo', day: '2026-12-01', time: '', title: '收起來了', archived: true },
@@ -131,8 +131,8 @@ test('sec-tick: 整理 for everyone at their time; members get the summary, the 
   const res = await secTick(req, db, 'k', async (to, m) => void pushed.push([to, m[0].text]), now, claude({ events: [{ date: '2026-12-04', time: '09:00', title: '看牙醫' }], todos: [], memos: [], reminds: [] }));
   const out = await res.json();
   assert.equal(out.organised, 2); // both are at 22:00 (V uses the default)
-  assert.ok(tables.line_oa_kit_sec_messages.every((m) => m.digested_at));
-  assert.equal(tables.line_oa_kit_sec_events.filter((e) => e.title === '看牙醫').length, 2);
+  assert.ok(tables.pico_messages.every((m) => m.digested_at));
+  assert.equal(tables.pico_events.filter((e) => e.title === '看牙醫').length, 2);
   const toU = pushed.filter((p) => p[0] === U).map((p) => p[1]).join('\n---\n');
   assert.match(toU, /秘書幫你整理好了[\s\S]*看牙醫/);
   assert.match(toU, /提醒你：吃藥/);
@@ -150,15 +150,15 @@ test('sec-tick: when the AI fails the messages wait for the next 整理時間', 
   const tables: Record<string, any[]> = {
     line_oa_kit_subscriptions: [],
     line_oa_kit_runtime_keys: [],
-    line_oa_kit_sec_users: [],
-    line_oa_kit_sec_messages: [{ id: 1, line_user_id: V, text: 'x', created_at: '2026-12-03T05:00:00Z', digested_at: null }],
-    line_oa_kit_sec_events: [],
+    pico_users: [],
+    pico_messages: [{ id: 1, line_user_id: V, kind: 'chat', text: 'x', created_at: '2026-12-03T05:00:00Z', digested_at: null }],
+    pico_events: [],
   };
   const { db } = tickDb(tables, tick);
   const req = new Request('https://x/sec-tick', { method: 'POST', headers: { 'x-sec-tick': tick } });
   await secTick(req, db, 'k', async () => {}, Date.parse('2026-12-03T14:00:00Z'), async () => new Response('{}', { status: 500 }));
-  assert.equal(tables.line_oa_kit_sec_messages[0].digested_at, null);
-  assert.equal(tables.line_oa_kit_sec_events.length, 0);
+  assert.equal(tables.pico_messages[0].digested_at, null);
+  assert.equal(tables.pico_events.length, 0);
 });
 
 test('member actions: notes and 庫存, a long press moves only the friend’s own note, settings are cleaned', async () => {
@@ -240,8 +240,8 @@ test('同步到手機行事曆: members only; the link is kept until reset; the 
   const now = Date.parse('2026-12-03T04:00:00Z');
   const tables: Record<string, any[]> = {
     line_oa_kit_subscriptions: [{ line_subject: U, status: 'active', paid_until: '2027-01-01' }],
-    line_oa_kit_sec_users: [{ line_user_id: U, ics_token: null }, { line_user_id: V, ics_token: 'c'.repeat(48) }],
-    line_oa_kit_sec_events: [
+    pico_users: [{ line_user_id: U, ics_token: null }, { line_user_id: V, ics_token: 'c'.repeat(48) }],
+    pico_events: [
       { id: 1, line_user_id: U, kind: 'event', day: '2026-12-05', time: '09:00', title: '看牙醫', archived: false },
       { id: 2, line_user_id: U, kind: 'event', day: '2026-12-06', time: '', title: '爬山, 帶水', archived: false },
       { id: 3, line_user_id: U, kind: 'todo', day: '2026-12-05', time: '', title: '不是行程', archived: false },
@@ -252,14 +252,14 @@ test('同步到手機行事曆: members only; the link is kept until reset; the 
   // Not a member: no link.
   assert.equal((await icsAction('sec_ics_link', db, V, respond)).status, 403);
   const a = await (await icsAction('sec_ics_link', db, U, respond)).json();
-  const token = tables.line_oa_kit_sec_users[0].ics_token;
+  const token = tables.pico_users[0].ics_token;
   assert.match(token, /^[0-9a-f]{48}$/);
   assert.equal(a.feed, `https://x.supabase.co/functions/v1/line-oa-kit-studio?sec_ics=${token}`);
   assert.match(a.apple, /^webcal:/);
   assert.match(a.google, /^https:\/\/calendar\.google\.com\/calendar\/r\?cid=webcal/);
   assert.equal((await (await icsAction('sec_ics_link', db, U, respond)).json()).feed, a.feed); // kept
   await icsAction('sec_ics_reset', db, U, respond);
-  const fresh = tables.line_oa_kit_sec_users[0].ics_token;
+  const fresh = tables.pico_users[0].ics_token;
   assert.notEqual(fresh, token);
   // The feed: only this member's events; the old token no longer works.
   const get = (qs: string) => icsFeed(new URL(`https://x/f?${qs}`), db, now);

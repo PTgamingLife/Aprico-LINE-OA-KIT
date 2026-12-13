@@ -9,7 +9,7 @@ const ITER = 1000; // fast in tests; the page uses 600,000
 
 // A fake database whose filters are applied for real.
 function fakeDb() {
-  const tables: Record<string, any[]> = { line_oa_kit_sec_vault_keys: [], line_oa_kit_sec_vault: [], line_oa_kit_sec_vault_log: [] };
+  const tables: Record<string, any[]> = { pico_vault_keys: [], pico_vault: [], pico_vault_log: [] };
   let seq = 0;
   const from = (t: string) => {
     const where: ((r: any) => boolean)[] = [];
@@ -101,5 +101,5 @@ test('the server only ever gets ciphertext; friends never see each other; setup 
   assert.equal((await call(db, A, { action: 'vault_keys_set', repass: true, keys: { salt_pw: 'x', wrap_pw: '{}' } })).status, 400);
   assert.equal((await call(db, A, { action: 'vault_delete', id: put.body.id })).status, 200);
   await call(db, A, { action: 'vault_fail' });
-  assert.deepEqual(db.tables.line_oa_kit_sec_vault_log.map((r) => r.action), ['setup', 'create', 'delete', 'unlock_fail']);
+  assert.deepEqual(db.tables.pico_vault_log.map((r) => r.action), ['setup', 'create', 'delete', 'unlock_fail']);
 });

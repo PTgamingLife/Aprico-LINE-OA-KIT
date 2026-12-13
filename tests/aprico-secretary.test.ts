@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+// 這兩支測試涵蓋「有自建 OA」的行為：以建置中心開放模式執行（關閉模式見 aprico-closed.test.ts）。
+process.env.APRICO_BUILD_CENTER_OPEN = 'true';
 import {
   cleanEvents,
   eventLine,
@@ -26,8 +28,8 @@ function fixture(take: any[], refer: any = { ok: false, error: 'unknown' }, ownO
   const db = {
     rpc: async (name: string, args: any) => {
       calls.push([name, args]);
-      if (name === 'line_oa_kit_sec_take') return { data: take.shift() };
-      if (name === 'line_oa_kit_sec_refer') return { data: refer };
+      if (name === 'pico_take') return { data: take.shift() };
+      if (name === 'pico_refer') return { data: refer };
       return { data: null };
     },
     from: () => {
@@ -93,8 +95,8 @@ test('a message is answered, saved and only then counted; the tour says which st
   assert.equal(ok, true);
   assert.deepEqual(f.saved, [{ line_user_id: U, kind: 'event', day: '2026-11-27', time: '15:00', title: '開會', amount: null }]);
   assert.deepEqual(f.calls.map((c) => [c[0], c[1].p_commit]), [
-    ['line_oa_kit_sec_take', false],
-    ['line_oa_kit_sec_take', true],
+    ['pico_take', false],
+    ['pico_take', true],
   ]);
   const sent = JSON.stringify(f.sent);
   assert.match(sent, /已記下行程/);
@@ -177,6 +179,13 @@ test('「專注」 opens 專注訓練 (it left the menu); free, no AI', async ()
   assert.match(JSON.stringify(f.sent[0]), /專注訓練.*打開專注訓練.*member\.html\?tab=focus/);
 });
 
+test('「小遊戲」 opens 小遊戲專區 (not on the menu); free, no AI', async () => {
+  const f = fixture([]);
+  assert.equal(await secretaryGateway(msg('小遊戲'), f.deps()), true);
+  assert.equal(f.calls.length, 0);
+  assert.match(JSON.stringify(f.sent[0]), /小遊戲專區.*打開小遊戲.*games\.html/);
+});
+
 test('行事曆 is free; a referral code credits the friend and tells them', async () => {
   const f = fixture([], { ok: true, referrer: 'U' + 'b'.repeat(32), refs: 1 });
   await secretaryGateway(msg('行事曆'), f.deps());
@@ -188,7 +197,7 @@ test('行事曆 is free; a referral code credits the friend and tells them', asy
   assert.equal(f.calls.length, 0);
   assert.match(JSON.stringify(f.sent[1]), /待辦備忘.*打開待辦備忘.*view=notes/);
   await secretaryGateway(msg('APR-7K2M'), f.deps());
-  assert.deepEqual(f.calls[0], ['line_oa_kit_sec_refer', { p_user: U, p_code: '7K2M' }]);
+  assert.deepEqual(f.calls[0], ['pico_refer', { p_user: U, p_code: '7K2M' }]);
   assert.equal(f.pushed[0][0], 'U' + 'b'.repeat(32));
   assert.match(JSON.stringify(f.pushed[0][1]), /禮物光球/);
 });
@@ -213,7 +222,7 @@ test('with 「在 Aprico 使用秘書」 on, a member with their own OA uses the
   const f = fixture([{ allowed: true, kind: 'member', left: 19, used: 20 }], undefined, true, true);
   await secretaryGateway(msg('明天開會'), f.deps());
   assert.doesNotMatch(JSON.stringify(f.sent), /你的秘書在你自己的官方帳號/);
-  assert.ok(f.calls.some((c) => c[0] === 'line_oa_kit_sec_take'));
+  assert.ok(f.calls.some((c) => c[0] === 'pico_take'));
 });
 
 test('the operator tries everything as a new friend with 「測試導覽」: 15 simulated messages, own OA not in the way', async () => {
@@ -223,7 +232,7 @@ test('the operator tries everything as a new friend with 「測試導覽」: 15 
   const from = f.db.from;
   (f.db as any).from = (table: string) => {
     const q: any = from();
-    if (table !== 'line_oa_kit_sec_users') return q;
+    if (table !== 'pico_users') return q;
     q.maybeSingle = async () => ({ data: { tour_test: tour, settings: {} } });
     q.update = (v: any) => ((tour = v.tour_test), q);
     return q;
@@ -237,7 +246,7 @@ test('the operator tries everything as a new friend with 「測試導覽」: 15 
   await secretaryGateway(msg('週五下午三點開會'), deps(ai(turn({ events: [{ date: '2026-11-27', time: '15:00', title: '開會' }] }))));
   assert.equal(tour, 14);
   assert.match(JSON.stringify(f.sent), /下一步（2\/5）/);
-  assert.equal(f.calls.filter((c) => c[0] === 'line_oa_kit_sec_take').length, 0);
+  assert.equal(f.calls.filter((c) => c[0] === 'pico_take').length, 0);
   // The fifth tour message ends the tour; the test goes on with the 10 free messages.
   tour = 11;
   f.sent.length = 0;
@@ -349,7 +358,7 @@ test('「整理」 organises the kept messages now, without counting a message',
   const from = f.db.from;
   (f.db as any).from = (table: string) => {
     const q: any = from();
-    if (table === 'line_oa_kit_sec_messages') {
+    if (table === 'pico_messages') {
       q.limit = () => Promise.resolve({ data: waiting });
       q.update = () => ({ in: async () => ({ error: null }) });
     }
@@ -364,7 +373,7 @@ test('「整理」 organises the kept messages now, without counting a message',
   const gf = g.db.from;
   (g.db as any).from = (table: string) => {
     const q: any = gf();
-    if (table === 'line_oa_kit_sec_messages') q.limit = () => Promise.resolve({ data: [] });
+    if (table === 'pico_messages') q.limit = () => Promise.resolve({ data: [] });
     return q;
   };
   let called = false;
@@ -376,7 +385,7 @@ test('「整理」 organises the kept messages now, without counting a message',
 test('「皮可」 lists the commands as buttons; the operator also gets theirs', async () => {
   const f = fixture([]);
   await secretaryGateway(msg('皮可'), f.deps());
-  assert.ok(!f.calls.some((c) => c[0] === 'line_oa_kit_sec_take')); // free
+  assert.ok(!f.calls.some((c) => c[0] === 'pico_take')); // free
   const items = f.sent[0].quickReply.items.map((i: any) => i.action);
   assert.deepEqual(items.slice(0, 3).map((a: any) => a.text), ['行事曆', '整理', '我這週有什麼事？']);
   assert.equal(items[3].text, '待辦');

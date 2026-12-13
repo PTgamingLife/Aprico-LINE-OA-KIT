@@ -4,7 +4,8 @@ import { trialNotice, safeTrialExternal, TRIAL_CHAT, TRIAL_LIFF } from './trial-
 import { actionNames } from './model.ts';
 import './style.css';
 import './trial.css';
-const API = 'https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-studio';
+import { APRICO_STUDIO_API } from './aprico-api.js';
+const API = APRICO_STUDIO_API;
 function Trial() {
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(''),

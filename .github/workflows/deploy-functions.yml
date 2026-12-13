@@ -1,5 +1,6 @@
 name: Deploy Edge Functions
-# Manual only: deploys Aprico's own Edge Functions from main, the same command as on the PC.
+# Manual only: deploys Aprico's own Edge Functions (Agents Brain design) from the branch it is run on.
+# 建置中心已關閉：只部署皮可即用版需要的 4 支（github、menu-setup、trial-webhook、onboarding-probe 不再部署）。
 # Needs the repository secret SUPABASE_ACCESS_TOKEN (a Supabase personal access token).
 on:
   workflow_dispatch:
@@ -13,8 +14,6 @@ on:
           - line-oa-kit-runtime-ai
           - line-assistant
           - line-oa-kit-intro
-          - line-oa-kit-github
-          - line-oa-kit-menu-setup
           - all
 permissions:
   contents: read
@@ -28,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -36,6 +35,11 @@ jobs:
       # Same gate as the Pages build: nothing is deployed if the tests fail.
       - run: npm ci --ignore-scripts
       - run: npm test
+      # 皮可使用者隔離：A 讀不到 B、未帶身分讀不到任何資料；沒過就不部署。
+      - name: Isolation test (Agents Brain design)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/brain-isolation-test.mjs
       - uses: supabase/setup-cli@v1
         with:
           version: latest
@@ -46,10 +50,10 @@ jobs:
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "Missing secret SUPABASE_ACCESS_TOKEN"; exit 1; fi
           if [ "$FN" = all ]; then
-            set -- line-oa-kit-studio line-oa-kit-runtime-ai line-assistant line-oa-kit-intro line-oa-kit-github line-oa-kit-menu-setup
+            set -- line-oa-kit-studio line-oa-kit-runtime-ai line-assistant line-oa-kit-intro
           else
             set -- "$FN"
           fi
           for f in "$@"; do
-            supabase functions deploy "$f" --project-ref hhcubvixldieuwdeqnwc --no-verify-jwt --use-api --yes
+            supabase functions deploy "$f" --project-ref pcqdwmxlsvfsaofmzcrx --no-verify-jwt --use-api --yes
           done

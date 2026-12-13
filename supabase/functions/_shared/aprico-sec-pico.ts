@@ -111,13 +111,13 @@ export function cleanMemories(list: unknown, known: Memory[]) {
 
 /** The chat window of this friend: until when, and how many messages were in it. */
 export async function picoState(db: any, userId: string, now: number) {
-  const { data } = await db.from('line_oa_kit_sec_users').select('pico_until,pico_units').eq('line_user_id', userId).limit(1).maybeSingle();
+  const { data } = await db.from('pico_users').select('pico_until,pico_units').eq('line_user_id', userId).limit(1).maybeSingle();
   const until = data?.pico_until ? Date.parse(data.pico_until) : 0;
   return { open: until > now, units: Math.max(0, Number(data?.pico_units) || 0) };
 }
 /** 「皮可」: a new window (the count starts again). */
 export const picoOpen = (db: any, userId: string, now: number) =>
-  db.from('line_oa_kit_sec_users').update({ pico_until: new Date(now + PICO_MINUTES * 60000).toISOString(), pico_units: 0 }).eq('line_user_id', userId);
+  db.from('pico_users').update({ pico_until: new Date(now + PICO_MINUTES * 60000).toISOString(), pico_units: 0 }).eq('line_user_id', userId);
 /** Does this message in the window count as a whole message? (the 1st, 6th, 11th…) */
 export const picoCounts = (units: number) => units % PICO_PER_MESSAGE === 0;
 /** Count a message in the window: a whole message only when it is due; the window is extended. */
@@ -125,7 +125,7 @@ export function picoCharge(db: any, userId: string, units: number, now: number, 
   return async () => {
     const take = picoCounts(units) ? await commit() : null;
     await db
-      .from('line_oa_kit_sec_users')
+      .from('pico_users')
       .update({ pico_units: units + 1, pico_until: new Date(now + PICO_MINUTES * 60000).toISOString() })
       .eq('line_user_id', userId);
     return take ?? { kind: 'pico' };
@@ -135,7 +135,7 @@ export function picoCharge(db: any, userId: string, units: number, now: number, 
 /** What 皮可 remembers, strongest and newest first (for the chat and for the star map). */
 export async function memoriesOf(db: any, userId: string, limit = 20): Promise<Memory[]> {
   const { data } = await db
-    .from('line_oa_kit_sec_memories')
+    .from('pico_memories')
     .select('id,category,topic,fact,weight')
     .eq('line_user_id', userId)
     .order('weight', { ascending: false })
@@ -151,14 +151,14 @@ export async function keepMemories(db: any, userId: string, list: ReturnType<typ
     const old = m.same ? known.find((k) => k.id === m.same) : null;
     if (old)
       await db
-        .from('line_oa_kit_sec_memories')
+        .from('pico_memories')
         .update({ weight: Math.min(999, (old.weight ?? 1) + 1), updated_at: at })
         .eq('id', old.id)
         .eq('line_user_id', userId);
     else {
-      const { count } = await db.from('line_oa_kit_sec_memories').select('id', { count: 'exact', head: true }).eq('line_user_id', userId);
+      const { count } = await db.from('pico_memories').select('id', { count: 'exact', head: true }).eq('line_user_id', userId);
       if ((count ?? 0) >= MAX_MEMORIES) return;
-      await db.from('line_oa_kit_sec_memories').insert([{ line_user_id: userId, category: m.category, topic: m.topic, fact: m.fact }]);
+      await db.from('pico_memories').insert([{ line_user_id: userId, category: m.category, topic: m.topic, fact: m.fact }]);
     }
   }
 }

@@ -263,7 +263,7 @@ test('領航者版: the status carries the conversion, and buying needs the owne
   );
   assert.equal(res.status, 200);
   // Full price: the referral discount is never looked up for the 領航者版.
-  assert.ok(!db.rpcs.some((r) => r.name === 'line_oa_kit_sec_user'));
+  assert.ok(!db.rpcs.some((r) => r.name === 'pico_user'));
   assert.ok(pay.calls.includes('POST /v4/payments/request'));
 });
 

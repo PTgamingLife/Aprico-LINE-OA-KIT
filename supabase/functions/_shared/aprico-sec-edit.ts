@@ -53,7 +53,7 @@ export function patchOf(r: Row, ask: EditAsk) {
 export async function editTargets(db: any, userId: string, ask: EditAsk, today: string) {
   const from = ask.from || today;
   let q = db
-    .from('line_oa_kit_sec_events')
+    .from('pico_events')
     .select('id,day,time,end_time,title')
     .eq('line_user_id', userId)
     .eq('kind', 'event')
@@ -216,7 +216,7 @@ export async function applyEdit(db: any, userId: string, data: string, now: numb
   if (!(Number(p.x) * 60000 > now)) return '這張確認卡已經過期了，請說「皮可」再講一次要改什麼。';
   const ask: EditAsk = { op: p.o === 'd' ? 'delete' : 'update', match: '', from: '', to: '', day: day(p.d), time: hhmm(p.t), end: hhmm(p.e), title: clip(p.n, 40) };
   const { data: rows } = await db
-    .from('line_oa_kit_sec_events')
+    .from('pico_events')
     .select('id,day,time,end_time,title')
     .eq('line_user_id', userId)
     .eq('kind', 'event')
@@ -225,13 +225,13 @@ export async function applyEdit(db: any, userId: string, data: string, now: numb
   const list = (rows ?? []) as Row[];
   if (!list.length) return '這些行程已經改過或不在了。';
   if (ask.op === 'delete') {
-    const { error } = await db.from('line_oa_kit_sec_events').delete().eq('line_user_id', userId).eq('kind', 'event').in('id', list.map((r) => r.id));
+    const { error } = await db.from('pico_events').delete().eq('line_user_id', userId).eq('kind', 'event').in('id', list.map((r) => r.id));
     return error ? '暫時刪不了，請稍後再按一次。' : `🗑️ 已刪除 ${list.length} 筆行程。`;
   }
   if (!ask.day && !ask.time && !ask.end && !ask.title) return '這張確認卡看不懂，請再跟皮可說一次。';
   let done = 0;
   for (const r of list) {
-    const { error } = await db.from('line_oa_kit_sec_events').update(patchOf(r, ask)).eq('id', r.id).eq('line_user_id', userId);
+    const { error } = await db.from('pico_events').update(patchOf(r, ask)).eq('id', r.id).eq('line_user_id', userId);
     if (!error) done++;
   }
   return done ? `✅ 已修改 ${done} 筆行程，打開行事曆就能看到。` : '暫時改不了，請稍後再按一次。';

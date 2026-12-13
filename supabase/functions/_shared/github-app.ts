@@ -1,6 +1,6 @@
+import { APRICO_FUNCTIONS } from './aprico-host.ts';
 // Fixed GitHub endpoints only. No tokens or private keys are returned to clients.
-export const githubCallback =
-  'https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-github';
+export const githubCallback = `${APRICO_FUNCTIONS}/line-oa-kit-github`;
 export const githubReturn = 'https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/build.html';
 export const appPermissions = { contents: 'write', pages: 'write', administration: 'write' };
 export type GithubSettings = {

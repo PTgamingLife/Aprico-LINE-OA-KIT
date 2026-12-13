@@ -178,7 +178,7 @@ test('LINE receives 503 rather than a success acknowledgement if follow persiste
   let handler: any;
   new Function(
     'Deno',
-    'createClient',
+    'apricoServiceClient',
     'validLineSignature',
     'trialLine',
     'exitTrial',

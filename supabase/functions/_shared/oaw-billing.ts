@@ -132,7 +132,7 @@ export async function billingAction(
     // Membership prices carry the referral discount (3 friends 10% off, 5 friends 20% off).
     let product = listed;
     if (b.product === 'month' || b.product === 'year') {
-      const { data: me } = await db.rpc('line_oa_kit_sec_user', { p_user: subject });
+      const { data: me } = await db.rpc('pico_user', { p_user: subject });
       product = { ...listed, amount: priceFor(b.product, Number(me?.refs) || 0) };
     }
     if (b.product.startsWith('topup') && !status.paid)

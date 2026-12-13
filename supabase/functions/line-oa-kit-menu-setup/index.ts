@@ -3,7 +3,7 @@
 // Creates both menus from the images on GitHub Pages, points the aliases at them, makes the
 // showcase every new friend's default, links the build menu for people who already have a
 // design or a subscription, then removes the older Aprico menus.
-import { createClient } from 'npm:@supabase/supabase-js@2.116.0';
+import { apricoServiceClient } from '../_shared/pico-db.ts';
 import {
   BUILD_ALIAS,
   centerMenu,
@@ -25,7 +25,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('not found', { status: 404 });
   const tick = req.headers.get('x-menu-tick') ?? '';
   if (!/^[0-9a-f]{64}$/.test(tick)) return new Response('forbidden', { status: 403 });
-  const db = createClient(
+  const db = apricoServiceClient(
     Deno.env.get('SUPABASE_URL') ?? '',
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
     { auth: { persistSession: false, autoRefreshToken: false } },

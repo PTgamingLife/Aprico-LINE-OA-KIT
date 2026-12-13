@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+// 這兩支測試涵蓋「有自建 OA」的行為：以建置中心開放模式執行（關閉模式見 aprico-closed.test.ts）。
+process.env.APRICO_BUILD_CENTER_OPEN = 'true';
 import {
   discountFor,
   memberAction,
@@ -22,9 +24,9 @@ function fake(user: any, opts: { gift?: any; reports?: number; key?: boolean } =
   const inserted: any[] = [];
   const db = {
     rpc: async (name: string) => {
-      if (name === 'line_oa_kit_sec_user') return { data: user, error: null };
-      if (name === 'line_oa_kit_sec_take') return { data: { allowed: true, kind: 'free', left: 3 } };
-      if (name === 'line_oa_kit_sec_gift') return { data: opts.gift ?? { ok: false }, error: null };
+      if (name === 'pico_user') return { data: user, error: null };
+      if (name === 'pico_take') return { data: { allowed: true, kind: 'free', left: 3 } };
+      if (name === 'pico_gift') return { data: opts.gift ?? { ok: false }, error: null };
       return { data: { paid: false } };
     },
     from: (table: string) => {
@@ -32,7 +34,7 @@ function fake(user: any, opts: { gift?: any; reports?: number; key?: boolean } =
         select: () => q,
         eq: () => q,
         is: () => q,
-        gte: () => (table === 'line_oa_kit_sec_reports' ? Promise.resolve({ count: opts.reports ?? 0 }) : q),
+        gte: () => (table === 'pico_messages' ? Promise.resolve({ count: opts.reports ?? 0 }) : q),
         order: () => q,
         limit: () => q,
         maybeSingle: async () => ({ data: table === 'line_oa_kit_runtime_keys' && opts.key ? { project_id: 'p' } : null }),
@@ -65,7 +67,7 @@ test('the gift orb cannot be opened before a referral; reports are limited to 5 
   const r = fake({ ref_code: 'AAAA', refs: 0 });
   assert.equal((await memberAction({ action: 'sec_report', text: ' ' }, r.db, U, respond)).status, 400);
   assert.equal((await memberAction({ action: 'sec_report', text: '提醒想改 8 點' }, r.db, U, respond)).status, 200);
-  assert.deepEqual(r.inserted, [{ line_user_id: U, text: '提醒想改 8 點' }]);
+  assert.deepEqual(r.inserted, [{ line_user_id: U, kind: 'report', text: '提醒想改 8 點' }]);
   const full = fake({ ref_code: 'AAAA', refs: 0 }, { reports: 5 });
   assert.equal((await memberAction({ action: 'sec_report', text: 'x' }, full.db, U, respond)).status, 429);
 });
@@ -87,7 +89,7 @@ test('the nightly report digest needs a one-use tick and marks reports as sent',
         limit: async () => ({ data: [{ id: 1, text: '提醒沒有響' }, { id: 2, text: '想改提醒時間' }] }),
         update: () => q,
         in: async (_k: string, ids: number[]) => ((marked = ids), { error: null }),
-        then: (ok: any) => ok({ data: table === 'line_oa_kit_sec_ticks' && ticks.delete(hash) ? [{ token_hash: hash }] : [] }),
+        then: (ok: any) => ok({ data: table === 'pico_ticks' && ticks.delete(hash) ? [{ token_hash: hash }] : [] }),
       };
       return q;
     },

@@ -30,7 +30,7 @@ export function cleanEvent(b: any) {
 
 export async function eventAction(b: any, db: any, subject: string, respond: Respond) {
   if (!Number.isSafeInteger(b.id) || b.id < 1) return respond({ error: '資料格式不正確' }, 400);
-  const mine = () => db.from('line_oa_kit_sec_events');
+  const mine = () => db.from('pico_events');
   if (b.action === 'sec_event_delete') {
     const { error } = await mine().delete().eq('id', b.id).eq('line_user_id', subject).eq('kind', 'event').neq('source_kind', 'google');
     if (error) return respond({ error: '暫時無法刪除，請稍後再試' }, 503);

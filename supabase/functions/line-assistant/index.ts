@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2.116.0';
+import { apricoServiceClient } from '../_shared/pico-db.ts';
 import { validLineSignature, trialLine } from '../_shared/trial-line.ts';
 import { exitTrial } from '../_shared/trial-handler.ts';
 import { routeAssistantEvent } from '../_shared/assistant-trial.ts';
@@ -133,7 +133,7 @@ Deno.serve(async (req) => {
   if (!Array.isArray(payload.events) || payload.events.length > 100)
     return new Response('bad events', { status: 400 });
   const trialDb = trialAuthenticated
-    ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+    ? apricoServiceClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
         auth: { persistSession: false, autoRefreshToken: false },
       })
     : null;
@@ -189,12 +189,13 @@ Deno.serve(async (req) => {
             }))
           )
             return;
-          if (await lockGateway(e, { authenticated: trialAuthenticated, db: trialDb, reply }))
+          // 建置中心關閉：自建 OA 的鎖定／連結指令不再處理（secret APRICO_BUILD_CENTER_OPEN=true 才開）。
+          if (Deno.env.get('APRICO_BUILD_CENTER_OPEN') === 'true' && await lockGateway(e, { authenticated: trialAuthenticated, db: trialDb, reply }))
             return;
           // 秘書版 has one fixed menu: the old 展示中心／建置中心 switch is not offered.
           if (Deno.env.get('APRICO_SECRETARY_ENABLED') !== 'true' && await menuGateway(e, { authenticated: trialAuthenticated, token: trialToken, reply }))
             return;
-          if (await connectGateway(e, { authenticated: trialAuthenticated, db: trialDb, reply }))
+          if (Deno.env.get('APRICO_BUILD_CENTER_OPEN') === 'true' && await connectGateway(e, { authenticated: trialAuthenticated, db: trialDb, reply }))
             return;
           // Operator only: 「通知更新」 (a new version is out) and 「加值碼」 (a 15-minute code).
           if (
@@ -265,6 +266,7 @@ Deno.serve(async (req) => {
           )
             return;
           if (
+            Deno.env.get('APRICO_BUILD_CENTER_OPEN') === 'true' &&
             await chatDesignGateway(e, {
               authenticated: trialAuthenticated,
               db: trialDb,

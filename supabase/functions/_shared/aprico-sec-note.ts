@@ -31,7 +31,7 @@ export async function noteAction(b: any, db: any, subject: string, respond: Resp
   const patch = cleanNote(b);
   if (typeof patch === 'string') return respond({ error: patch }, 400);
   const { data, error } = await db
-    .from('line_oa_kit_sec_events')
+    .from('pico_events')
     .update(patch)
     .eq('id', b.id)
     .eq('line_user_id', subject)

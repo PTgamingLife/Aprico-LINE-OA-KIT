@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { courses, emptyProgress } from './learning/model.ts';
 import './learning.css';
-const API = 'https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-studio';
+import { APRICO_STUDIO_API } from './aprico-api.js';
+const API = APRICO_STUDIO_API;
 const LIFF = 'https://liff.line.me/2012197506-Vmb4O5iT';
 const asset = (p) => import.meta.env.BASE_URL + 'learning-images/' + p.split('/').pop();
 async function api(body) {
