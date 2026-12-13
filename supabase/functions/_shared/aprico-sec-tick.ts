@@ -16,6 +16,8 @@ import { kmIsSunday } from './aprico-km-model.ts';
 import { gcalTick } from './aprico-sec-gcal.ts';
 import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
+import { brainAfter, brainAsk, knownFor } from './aprico-sec-brain.ts';
+import { type Brain, catchUp } from './pico-brain.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
 const WEEK = '日一二三四五六';
@@ -59,7 +61,7 @@ const taipei = (iso: string) => new Date(Date.parse(iso) + 8 * 3600 * 1000).toIS
  * Organise one friend's kept messages now: rows saved, messages marked. Returns the rows,
  * or null when the AI could not do it (the messages wait for the next try).
  */
-export async function organizeUser(db: any, aiKey: string, id: string, list: any[], now = Date.now(), fetcher: typeof fetch = fetch) {
+export async function organizeUser(db: any, aiKey: string, id: string, list: any[], now = Date.now(), fetcher: typeof fetch = fetch, brain?: Brain) {
   const slot = secSlot(now);
   const today = `${slot.day}（週${WEEK[new Date(slot.day + 'T00:00:00Z').getUTCDay()]}）`;
   // A week back to three weeks ahead, spelled out, so 禮拜三・下週三 land on the right date.
@@ -67,8 +69,9 @@ export async function organizeUser(db: any, aiKey: string, id: string, list: any
     const d = new Date(Date.parse(slot.day + 'T00:00:00Z') + (i - 7) * 86400000);
     return `${d.toISOString().slice(0, 10)}（週${WEEK[d.getUTCDay()]}）`;
   });
-  const input = JSON.stringify({ today, calendar, messages: list.slice(-60).map((m) => ({ sent: taipei(m.created_at), text: m.text })) });
-  const r: any = await claudeText(aiKey, { instructions: DIGEST_INSTRUCTIONS, input, schema: DIGEST_SCHEMA }, 1500, fetcher).catch(() => null);
+  const input = { today, calendar, messages: list.slice(-60).map((m) => ({ sent: taipei(m.created_at), text: m.text })) };
+  const ask = brainAsk({ instructions: DIGEST_INSTRUCTIONS, input, schema: DIGEST_SCHEMA }, !!brain, null, await knownFor(db, brain, id));
+  const r: any = await claudeText(aiKey, ask, brain ? 2500 : 1500, fetcher).catch(() => null);
   let out: any = null;
   try {
     out = r?.text ? JSON.parse(r.text) : null;
@@ -85,10 +88,13 @@ export async function organizeUser(db: any, aiKey: string, id: string, list: any
     .from('pico_messages')
     .update({ digested_at: new Date(now).toISOString() })
     .in('id', list.map((m) => m.id));
+  // 皮可大腦：整理出的行程連上實體；整理過的訊息也算抽過（實體名稱出現在訊息裡就連上）。
+  await brainAfter(db, brain, id, 'organize', r, out, null, [{ kind: 'event', titles: rows.map((x) => x.title) }], now,
+    list.slice(-60).map((m) => ({ kind: 'message' as const, id: m.id, title: m.text })));
   return rows;
 }
 
-export async function secTick(req: Request, db: any, aiKey: string, push: Push, now = Date.now(), fetcher: typeof fetch = fetch) {
+export async function secTick(req: Request, db: any, aiKey: string, push: Push, now = Date.now(), fetcher: typeof fetch = fetch, brain?: Brain) {
   if (!(await useTick(req, db))) return Response.json({ error: 'unauthorized' }, { status: 401 });
   const slot = secSlot(now);
   const paid = await paidMembers(db, slot.day);
@@ -112,7 +118,7 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
   for (let i = 0; i < due.length; i += 4) {
     await Promise.all(
       due.slice(i, i + 4).map(async (id) => {
-        const rows = await organizeUser(db, aiKey, id, byUser.get(id)!, now, fetcher);
+        const rows = await organizeUser(db, aiKey, id, byUser.get(id)!, now, fetcher, brain);
         if (!rows) return;
         organised++;
         if (pushTo.has(id) && rows.length) {
@@ -181,5 +187,7 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
       pushed++;
     }
   }
-  return Response.json({ slot: slot.time, organised, pushed });
+  // 皮可大腦補抽：還沒抽過實體的資料，每次排程最多兩批（一天有上限），在提醒之後跑。
+  const brained = brain ? await catchUp(db, aiKey, brain, now, fetcher).catch(() => 0) : 0;
+  return Response.json({ slot: slot.time, organised, pushed, ...(brain ? { brained } : {}) });
 }

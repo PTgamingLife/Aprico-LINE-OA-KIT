@@ -4,6 +4,7 @@
 // picture is data, never an instruction.
 import { claudeText } from './metered-text.ts';
 import { VISION_INSTRUCTIONS, cleanEvents } from './oaw-vision.ts';
+import { brainAsk } from './aprico-sec-brain.ts';
 
 export const SEC_IMAGE_SCHEMA = {
   type: 'object',
@@ -53,22 +54,15 @@ export function imageRows(out: any, userId: string, today: string) {
 }
 
 /** Read one picture. Returns the rows and a one-line summary, or null when it could not be read. */
-export async function readPicture(aiKey: string, picture: { type: string; data: string }, userId: string, today: string, fetcher: typeof fetch = fetch) {
-  const r: any = await claudeText(
-    aiKey,
-    {
-      instructions: VISION_INSTRUCTIONS + ' Leave expenses out: this secretary keeps no accounts.',
-      input: `今天是 ${today}。\n請讀這張圖。`,
-      images: [picture],
-      schema: SEC_IMAGE_SCHEMA,
-    },
-    5000,
-    fetcher,
-  ).catch(() => null);
+export async function readPicture(aiKey: string, picture: { type: string; data: string }, userId: string, today: string, fetcher: typeof fetch = fetch, brain = false, known: string[] = []) {
+  const base = { instructions: VISION_INSTRUCTIONS + ' Leave expenses out: this secretary keeps no accounts.', input: {}, schema: SEC_IMAGE_SCHEMA };
+  // 皮可大腦：順便抽實體（不多呼叫一次）。沒有大腦時照舊用純文字提示。
+  const ask = brain ? { ...brainAsk(base, true, null, known), input: `今天是 ${today}。\n請讀這張圖。\n${JSON.stringify({ brain: { known } })}` } : { ...base, input: `今天是 ${today}。\n請讀這張圖。` };
+  const r: any = await claudeText(aiKey, { ...ask, images: [picture] }, 5000, fetcher).catch(() => null);
   try {
     const out = r?.text ? JSON.parse(r.text) : null;
     if (!out) return null;
-    return { rows: imageRows(out, userId, today), summary: String(out.summary ?? '').trim().slice(0, 40) };
+    return { rows: imageRows(out, userId, today), summary: String(out.summary ?? '').trim().slice(0, 40), out, r };
   } catch {
     return null;
   }

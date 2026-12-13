@@ -8,6 +8,8 @@
 import { claudeText } from './metered-text.ts';
 import { type ShareAsk, shareFriends } from './aprico-sec-share.ts';
 import { cleanEdit, type EditAsk } from './aprico-sec-edit.ts';
+import { brainAsk } from './aprico-sec-brain.ts';
+import type { Recall } from './pico-brain-model.ts';
 
 export const PICO_MINUTES = 5;
 export const PICO_PER_MESSAGE = 5; // 5 messages in the window = 1 message
@@ -173,24 +175,27 @@ export async function picoTurn(
   text: string,
   today: string,
   now: number,
+  /** 皮可大腦：on = 順便抽實體；rec = 大腦背景。AI 的原始回覆與用量放回 brain.r / brain.out。 */
+  brain?: { on: boolean; rec: Recall | null; r?: any; out?: any },
 ): Promise<{ type: 'record' | 'question' } | { type: 'share'; share: ShareAsk } | { type: 'edit'; edit: EditAsk | null } | { type: 'command'; command: string } | { type: 'chat'; reply: string; memories: ReturnType<typeof cleanMemories>; known: Memory[] } | null> {
   const [known, friends] = await Promise.all([memoriesOf(deps.db, userId), shareFriends(deps.db, userId).catch(() => [])]);
-  const r: any = await claudeText(
-    deps.aiKey,
+  const ask = brainAsk(
     {
       instructions: PICO_INSTRUCTIONS,
-      input: JSON.stringify({ today, message: text.slice(0, 500), remembered: known.map(({ id, category, topic, fact }) => ({ id, category, topic, fact })), friends: friends.map((f) => f.name) }),
+      input: { today, message: text.slice(0, 500), remembered: known.map(({ id, category, topic, fact }) => ({ id, category, topic, fact })), friends: friends.map((f) => f.name) },
       schema: PICO_SCHEMA,
     },
-    500,
-    deps.fetcher ?? fetch,
-  ).catch(() => null);
+    !!brain?.on,
+    brain?.rec ?? null,
+  );
+  const r: any = await claudeText(deps.aiKey, ask, brain?.on ? 900 : 500, deps.fetcher ?? fetch).catch(() => null);
   let out: any = null;
   try {
     out = r?.text ? JSON.parse(r.text) : null;
   } catch {
     out = null;
   }
+  if (brain) Object.assign(brain, { r, out });
   if (!out || !['record', 'question', 'chat', 'share', 'edit', 'command'].includes(out.type)) return null;
   if (out.type === 'edit') return { type: 'edit', edit: cleanEdit(out.edit) };
   if (out.type === 'command') {

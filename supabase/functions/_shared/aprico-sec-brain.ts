@@ -1,0 +1,49 @@
+// 秘書 ↔ 皮可大腦的接點：把大腦背景與「順便抽實體」加進現有那一次 AI 呼叫（不多呼叫一次），
+// 回覆後存實體與關係、記錄 token 用量。沒有 brain（測試、舊流程）時完全照舊。
+import { BRAIN_INSTRUCTIONS, cleanSources, RECALL_INSTRUCTIONS, type Recall, type Saved, withBrain } from './pico-brain-model.ts';
+import { type Brain, knownNames, logUsage, pendingRows, saveBrain } from './pico-brain.ts';
+
+export type Ask = { instructions: string; input: Record<string, unknown>; schema: any };
+
+/**
+ * 要送給 AI 的請求。on：要抽實體；rec：有大腦背景（提問、皮可聊天）就帶上，並要 AI 回 sources。
+ */
+export function brainAsk(base: Ask, on: boolean, rec: Recall | null, known: string[] = []) {
+  if (!on) return { instructions: base.instructions, input: JSON.stringify(base.input), schema: base.schema };
+  return {
+    instructions: base.instructions + BRAIN_INSTRUCTIONS + (rec ? RECALL_INSTRUCTIONS : ''),
+    input: JSON.stringify({ ...base.input, brain: rec ? { known: rec.known, items: rec.items, profile: rec.profile } : { known } }),
+    schema: withBrain(base.schema, !!rec),
+  };
+}
+
+/** 抽實體但沒有大腦背景時，先拿已知實體名稱（讓 AI 沿用）。 */
+export const knownFor = (db: any, brain: Brain | undefined, userId: string) =>
+  brain ? knownNames(db, userId).catch(() => [] as string[]) : Promise.resolve([] as string[]);
+
+/**
+ * AI 回覆後：記錄用量；把這一輪新存的資料（以標題找回）連上抽出的實體。
+ * rows：[{kind, titles}] 新存的行程／記憶；extra：已知 id 的資料（例如整理過的訊息）。
+ */
+export async function brainAfter(
+  db: any,
+  brain: Brain | undefined,
+  userId: string,
+  purpose: string,
+  r: any,
+  out: any,
+  rec: Recall | null,
+  rows: { kind: Saved['kind']; titles: string[] }[],
+  now: number,
+  extra: Saved[] = [],
+) {
+  if (!brain) return;
+  try {
+    await logUsage(db, userId, purpose, r, rec?.items.length ?? 0, rec ? cleanSources(out?.sources, rec.items) : []);
+    if (!out) return;
+    const saved = (await Promise.all(rows.map((x) => pendingRows(db, userId, x.kind, x.titles)))).flat();
+    await saveBrain(db, brain, userId, out.brain, [...saved, ...extra], now);
+  } catch {
+    // 大腦是加分項，不影響回覆。
+  }
+}

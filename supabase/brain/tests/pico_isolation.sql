@@ -8,8 +8,8 @@ declare
   g constant text := 'C' || repeat('c', 32);
   personal text[] := array['pico_users','pico_events','pico_messages','pico_memories','pico_iching',
     'pico_gcal','pico_vault','pico_vault_keys','pico_vault_log','pico_inbox','pico_links','pico_invites',
-    'pico_group_members','pico_group_notes'];
-  t text; n bigint; checks int := 0; bad text;
+    'pico_group_members','pico_group_notes','pico_entities','pico_relations','pico_profile'];
+  t text; n bigint; checks int := 0; bad text; ea bigint; eb bigint; evb bigint;
 begin
   -- 1. Structure: every pico_* table except system ones has line_user_id, forced RLS and a policy.
   for t in select c.relname from pg_class c join pg_namespace s on s.oid = c.relnamespace
@@ -17,7 +17,8 @@ begin
     if not (select relrowsecurity and relforcerowsecurity from pg_class where oid = ('pico.' || t)::regclass) then
       raise exception 'FAIL %: RLS not enabled+forced', t; end if;
     checks := checks + 1;
-    continue when t in ('pico_budget', 'pico_ticks', 'pico_groups', 'pico_group_msgs');
+    -- 系統表與全體共用表：pico_rules 沒有個人資料（唯讀），pico_ai_usage 只給 service_role。
+    continue when t in ('pico_budget', 'pico_ticks', 'pico_groups', 'pico_group_msgs', 'pico_rules', 'pico_ai_usage');
     if not exists (select 1 from information_schema.columns where table_schema = 'pico' and table_name = t and column_name = 'line_user_id') then
       raise exception 'FAIL %: no line_user_id', t; end if;
     if not exists (select 1 from pg_policies where schemaname = 'pico' and tablename = t) then
@@ -56,6 +57,13 @@ begin
   insert into pico.pico_group_msgs (group_id, message_id, text) values (g, 'm1', 'hi');
   insert into pico.pico_group_notes (group_id, line_user_id, title, body) values (g, b, 't', 'b');
   insert into pico.pico_budget (day) values (current_date);
+  insert into pico.pico_entities (line_user_id, kind, name) values (a, 'person', '小A') returning id into ea;
+  insert into pico.pico_entities (line_user_id, kind, name) values (b, 'person', '小B') returning id into eb;
+  select id into evb from pico.pico_events where line_user_id = b;
+  insert into pico.pico_relations (line_user_id, src_entity, dst_kind, dst_id) values
+    (a, ea, 'event', (select id from pico.pico_events where line_user_id = a)), (b, eb, 'event', evb);
+  insert into pico.pico_profile (line_user_id) values (a), (b);
+  insert into pico.pico_ai_usage (line_user_id, purpose, model) values (a, 'chat', 'm'), (b, 'chat', 'm');
 
   -- 3. No identity → zero rows everywhere.
   perform set_config('request.jwt.claims', '', true);
@@ -96,6 +104,44 @@ begin
     raise exception 'FAIL pico_app can read pico_budget';
   exception when insufficient_privilege then null; end;
   checks := checks + 4;
+
+  -- 4b. 皮可大腦：系統表讀不到、規則唯讀、畫像不能改、函式不能代別人查或寫、不能連到別人的資料。
+  begin
+    perform count(*) from pico.pico_ai_usage;
+    raise exception 'FAIL pico_app can read pico_ai_usage';
+  exception when insufficient_privilege then null; end;
+  select count(*) into n from pico.pico_rules;
+  if n < 1 then raise exception 'FAIL pico_app cannot read pico_rules'; end if;
+  begin
+    insert into pico.pico_rules (version, body) values (999, 'x');
+    raise exception 'FAIL pico_app wrote pico_rules';
+  exception when insufficient_privilege then null; end;
+  begin
+    update pico.pico_profile set people = '[]' where line_user_id = a;
+    raise exception 'FAIL pico_app updated pico_profile';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform * from pico.pico_recall(b, '小B', array['小B'], null);
+    raise exception 'FAIL A recalled as B';
+  exception when raise_exception then
+    if sqlerrm <> 'pico_not_you' then raise; end if;
+  end;
+  begin
+    perform pico.pico_brain_save(b, '[{"kind":"person","name":"x"}]'::jsonb);
+    raise exception 'FAIL A saved brain as B';
+  exception when raise_exception then
+    if sqlerrm <> 'pico_not_you' then raise; end if;
+  end;
+  select count(*) into n from pico.pico_recall(a, '小A 小B a b', array['a', 'b'], null) r
+    where (r.kind = 'event' and r.id = evb);
+  if n <> 0 then raise exception 'FAIL pico_recall returned B rows to A'; end if;
+  perform pico.pico_brain_save(a, jsonb_build_array(jsonb_build_object('kind', 'person', 'name', '小A',
+    'refs', jsonb_build_array(jsonb_build_object('kind', 'event', 'id', evb)))));
+  select count(*) into n from pico.pico_relations where dst_kind = 'event' and dst_id = evb;
+  if n <> 0 then raise exception 'FAIL A linked an entity to B event'; end if;
+  select count(*) into n from pico.pico_guide() g where g ->> 'rules_version' is not null;
+  if n <> 1 then raise exception 'FAIL pico_guide has no rules'; end if;
+  checks := checks + 9;
 
   -- 5. As A, own rows are visible (policies are not simply deny-all).
   select count(*) into n from pico.pico_events;
