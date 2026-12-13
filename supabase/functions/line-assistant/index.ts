@@ -164,12 +164,11 @@ Deno.serve(async (req) => {
   } catch {
     return new Response('event persistence unavailable', { status: 503 });
   }
+  const pending = (payload.events ?? []).filter((e) => !introHandled.has(e));
   const work = Promise.all(
     [
       ...introFirstJobs.map((id) => processIntroJob(trialDb, trialToken, id)),
-      ...(payload.events ?? [])
-        .filter((e) => !introHandled.has(e))
-        .map(async (e) => {
+      ...pending.map(async (e) => {
           const reply = (token: string, messages: any[]) =>
             trialLine(trialToken)('/v2/bot/message/reply', 'POST', {
               replyToken: token,
@@ -298,7 +297,13 @@ Deno.serve(async (req) => {
             assistant: handleEvent,
           });
         }),
-    ].map((p) => p.catch(() => console.error('LINE event routing failed'))),
+    ].map((p, i) =>
+      // 記下原因（錯誤訊息＋事件類型，不含使用者內容），下次發生才查得到。
+      p.catch((err) => {
+        const e = pending[i - introFirstJobs.length];
+        console.error('LINE event routing failed', `${e?.type ?? 'intro'}/${e?.message?.type ?? e?.source?.type ?? ''}`, String(err?.stack ?? err?.message ?? err).slice(0, 400));
+      }),
+    ),
   );
   if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(work);
   else await work; // 本機 serve 沒有 EdgeRuntime 時的退路
