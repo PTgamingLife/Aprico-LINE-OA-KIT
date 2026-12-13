@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+// 這兩支測試涵蓋「有自建 OA」的行為：以建置中心開放模式執行（關閉模式見 aprico-closed.test.ts）。
+process.env.APRICO_BUILD_CENTER_OPEN = 'true';
 import {
   discountFor,
   memberAction,

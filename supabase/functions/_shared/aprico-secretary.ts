@@ -20,6 +20,7 @@ import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
 import { picoAct } from './aprico-sec-pico-act.ts';
 import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
+import { apricoBuildCenterOpen } from './aprico-closed.ts';
 
 type Deps = {
   authenticated: boolean;
@@ -146,6 +147,8 @@ const WEEK = '日一二三四五六';
 
 export const CAL_WORD = '行事曆';
 export const FOCUS_WORD = '專注';
+export const GAME_WORD = '小遊戲';
+export const GAMES_URL = 'https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/games.html';
 export const TODO_WORD = '待辦';
 const MAX_LINES = 12;
 const more = (lines: string[]) =>
@@ -228,6 +231,8 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   // 「專注」: 專注訓練 left the menu (its card is now 常用個人資料); the word opens it.
   if (text === FOCUS_WORD) return (await reply(card('🎯 專注訓練', '點下面的按鈕開始專注訓練。', { button: { label: '打開專注訓練', uri: `${MEMBER_URL}?tab=focus` } })), true);
+  // 「小遊戲」: 小遊戲專區 is not on the menu; the word opens it.
+  if (text === GAME_WORD) return (await reply(card('🎮 小遊戲專區', '休息一下，點下面的按鈕開始玩。', { button: { label: '打開小遊戲', uri: GAMES_URL } })), true);
   // 「行事曆」 / 「待辦」: like the same words in the friend's own OA — the next 7 days or the
   // open to-dos and memos, with a button to the page.
   if (text === CAL_WORD) {
@@ -318,7 +323,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
 
   // Someone whose own OA is connected: their secretary lives there now.
-  const { data: own } = testing
+  const { data: own } = testing || !apricoBuildCenterOpen() // 建置中心關閉：沒有自建 OA
     ? { data: null }
     : await deps.db
     .from('line_oa_kit_runtime_keys')

@@ -8,7 +8,7 @@ import { RECORD_VIEWS, secretaryTab } from './member-secretary.js';
 import { groupView } from './member-group.js';
 import { svView } from './member-sv.js';
 import { vaultView } from './member-vault.js';
-import { APRICO_STUDIO_API } from './aprico-api.js';
+import { APRICO_BUILD_CENTER_OPEN, APRICO_STUDIO_API } from './aprico-api.js';
 const LIFF_ID = '2012197506-Vmb4O5iT';
 const API = APRICO_STUDIO_API;
 const OA_ADD = 'https://line.me/R/ti/p/@228srwlt';
@@ -137,12 +137,13 @@ function memberInfo() {
       h('h2', {}, '我的狀態'),
       row('秘書則數', left, me.left > 0 || me.tour ? 'ok' : 'no'),
       row('付費狀態', me.paid ? `會員${me.paidUntil ? '・到 ' + me.paidUntil : ''}` : me.trialUntil ? '試用中' : '尚未付費', me.paid ? 'ok' : me.trialUntil ? 'wait' : 'no'),
-      row('GitHub 專案', me.github ? '已建立' : '尚未建立', me.github ? 'ok' : 'no'),
-      row('資料庫與官方帳號', me.connected ? '已連結' : '尚未連結', me.connected ? 'ok' : 'no'),
-      row('版本', me.connected ? `最新版 ${me.latestVersion}` : '建立後顯示', 'wait'),
+      APRICO_BUILD_CENTER_OPEN && row('GitHub 專案', me.github ? '已建立' : '尚未建立', me.github ? 'ok' : 'no'),
+      APRICO_BUILD_CENTER_OPEN && row('資料庫與官方帳號', me.connected ? '已連結' : '尚未連結', me.connected ? 'ok' : 'no'),
+      APRICO_BUILD_CENTER_OPEN && row('版本', me.connected ? `最新版 ${me.latestVersion}` : '建立後顯示', 'wait'),
     ),
   ];
-  if (!me.paid) {
+  // 建置中心關閉時，付費會員也在這裡續訂即用版（月繳／年繳從目前到期日往後延）。
+  if (!me.paid || !APRICO_BUILD_CENTER_OPEN) {
     const plans = h('div', { class: 'plans' });
     for (const k of ['month', 'year']) {
       const b = h('button', { class: 'plan' + (plan === k ? ' on' : ''), type: 'button', 'aria-pressed': String(plan === k) },
@@ -167,7 +168,7 @@ function memberInfo() {
     });
     out.push(
       panel(
-        h('h2', {}, '成為會員'),
+        h('h2', {}, me.paid ? '續訂皮可即用版' : '成為會員'),
         h('p', { class: 'muted' }, me.discount < 1 ? `已套用推薦折扣 ${me.discount === 0.8 ? '8' : '9'} 折。` : '推薦 3 位朋友 9 折、5 位 8 折。'),
         plans,
         pay,
@@ -175,7 +176,7 @@ function memberInfo() {
         promo(),
       ),
     );
-  } else if (!me.connected) {
+  } else if (!me.connected) { // 以下為建置中心（APRICO_BUILD_CENTER_OPEN）
     out.push(
       panel(
         h('h2', {}, '下一步：打造你的專屬秘書'),
@@ -194,13 +195,14 @@ function memberInfo() {
       ),
     );
   }
-  out.push(
-    panel(
-      h('h2', {}, '🧭 領航者版'),
-      h('p', { class: 'muted' }, '再打造一個給顧客加入的事業官方帳號，和你的 AI 秘書連動。'),
-      h('a', { class: 'btn3d navigator', href: './navigator.html' }, '前往領航者建置中心'),
-    ),
-  );
+  if (APRICO_BUILD_CENTER_OPEN)
+    out.push(
+      panel(
+        h('h2', {}, '🧭 領航者版'),
+        h('p', { class: 'muted' }, '再打造一個給顧客加入的事業官方帳號，和你的 AI 秘書連動。'),
+        h('a', { class: 'btn3d navigator', href: './navigator.html' }, '前往領航者建置中心'),
+      ),
+    );
   return out;
 }
 

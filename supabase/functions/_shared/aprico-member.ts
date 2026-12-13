@@ -14,6 +14,7 @@ import { MEMORY_CATEGORIES, memoriesOf } from './aprico-sec-pico.ts';
 import { SHARE_ACTIONS, shareAction } from './aprico-sec-share.ts';
 
 import { NOTE_ACTIONS, noteAction } from './aprico-sec-note.ts';
+import { apricoBuildCenterOpen } from './aprico-closed.ts';
 export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings', 'sec_ics_link', 'sec_ics_reset', 'sec_memories', 'sec_forget', ...SHARE_ACTIONS, ...EVENT_ACTIONS, ...GROUP_ACTIONS, ...NOTE_ACTIONS, ...GCAL_ACTIONS, ...INVITE_ACTIONS];
 const NOTE_KINDS = ['todo', 'memo', 'remind'];
 export const BASE_PRICE = { month: 180, year: 1800 };
@@ -132,13 +133,13 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
       db.rpc('pico_user', { p_user: subject }),
       db.rpc('line_oa_kit_quota_status', { p_subject: subject }),
       db.rpc('pico_take', { p_user: subject, p_commit: false }),
-      db
+      !apricoBuildCenterOpen() ? { data: null } : db // 建置中心關閉：不查 GitHub／自建 OA
         .from('line_oa_kit_github_connections')
         .select('full_name') // the App is removed after each build, so any row means a repo was linked
         .eq('line_subject', subject)
         .limit(1)
         .maybeSingle(),
-      db
+      !apricoBuildCenterOpen() ? { data: null } : db
         .from('line_oa_kit_runtime_keys')
         .select('project_id')
         .eq('line_subject', subject)

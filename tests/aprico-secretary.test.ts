@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+// 這兩支測試涵蓋「有自建 OA」的行為：以建置中心開放模式執行（關閉模式見 aprico-closed.test.ts）。
+process.env.APRICO_BUILD_CENTER_OPEN = 'true';
 import {
   cleanEvents,
   eventLine,
@@ -175,6 +177,13 @@ test('「專注」 opens 專注訓練 (it left the menu); free, no AI', async ()
   assert.equal(await secretaryGateway(msg('專注'), f.deps()), true);
   assert.equal(f.calls.length, 0);
   assert.match(JSON.stringify(f.sent[0]), /專注訓練.*打開專注訓練.*member\.html\?tab=focus/);
+});
+
+test('「小遊戲」 opens 小遊戲專區 (not on the menu); free, no AI', async () => {
+  const f = fixture([]);
+  assert.equal(await secretaryGateway(msg('小遊戲'), f.deps()), true);
+  assert.equal(f.calls.length, 0);
+  assert.match(JSON.stringify(f.sent[0]), /小遊戲專區.*打開小遊戲.*games\.html/);
 });
 
 test('行事曆 is free; a referral code credits the friend and tells them', async () => {

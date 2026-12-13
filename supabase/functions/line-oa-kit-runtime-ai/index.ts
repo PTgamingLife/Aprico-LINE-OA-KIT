@@ -1,4 +1,5 @@
 import { apricoServiceClient } from '../_shared/pico-db.ts';
+import { APRICO_CLOSED_MESSAGE, apricoBuildCenterOpen } from '../_shared/aprico-closed.ts';
 import { runtimeAI } from '../_shared/runtime-ai.ts';
 import { oawApi } from '../_shared/oaw-api.ts';
 import { reportDigest } from '../_shared/aprico-member.ts';
@@ -20,6 +21,11 @@ Deno.serve((req) => {
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
   const route = new URL(req.url).pathname.split('/').pop() ?? '';
+  // 建置中心關閉：客戶自建 OA 的 AI 通道（範本路徑、connect、health-scan、vision、runtime）全部停用，
+  // 只留 Aprico 自己的三個排程（續費提醒、問題回報摘要、整理時間）。
+  const systemRoute = route === 'billing-reminders' || route === 'report-digest' || route === 'sec-tick';
+  if (!apricoBuildCenterOpen() && !systemRoute)
+    return Response.json({ error: 'aprico_runtime_closed', message: APRICO_CLOSED_MESSAGE }, { status: 410 });
   if (route === 'health-scan') return healthScan(req, db, key);
   if (route === 'vision') return visionScan(req, db, key); // 讀圖: one picture → events, expenses, todos
   if (route === 'billing-reminders')

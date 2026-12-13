@@ -11,6 +11,7 @@ import { outwardOpen, outwardProject } from '../_shared/oaw-outward.ts';
 import { UPDATE_ACTIONS, oawUpdateAction } from '../_shared/oaw-update.ts';
 import { SECURITY_ACTIONS, oawSecurityAction } from '../_shared/oaw-security.ts';
 import { apricoServiceClient, picoDbFor } from '../_shared/pico-db.ts';
+import { APRICO_CLOSED_MESSAGE, apricoClosedAction } from '../_shared/aprico-closed.ts';
 import { validateDraft } from '../../../src/model.ts';
 import {
   emptySetup,
@@ -122,6 +123,7 @@ Deno.serve(async (req: Request) => {
     } catch {
       return response({ error: '格式錯誤' }, 400);
     }
+    if (apricoClosedAction(b)) return response({ error: APRICO_CLOSED_MESSAGE, closed: true }, 410);
     if (b.action === 'config')
       return response({
         liffId: Deno.env.get('LINE_OA_KIT_LIFF_ID') || '',

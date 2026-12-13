@@ -15,6 +15,7 @@ import { KM_AUTOPICK_TIME, KM_FETCH_TIME } from './aprico-km-ext-model.ts';
 import { kmIsSunday } from './aprico-km-model.ts';
 import { gcalTick } from './aprico-sec-gcal.ts';
 import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
+import { apricoBuildCenterOpen } from './aprico-closed.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
 const WEEK = '日一二三四五六';
@@ -29,7 +30,7 @@ async function paidMembers(db: any, today: string) {
     .gte('paid_until', today)
     .limit(2000);
   const ids: string[] = (subs ?? []).map((s: any) => s.line_subject).filter((id: string) => /^U[0-9a-f]{32}$/.test(id));
-  if (!ids.length) return { ids, own: new Set<string>() };
+  if (!ids.length || !apricoBuildCenterOpen()) return { ids, own: new Set<string>() }; // 建置中心關閉：沒有自建 OA
   const { data: own } = await db.from('line_oa_kit_runtime_keys').select('line_subject').in('line_subject', ids).is('revoked_at', null);
   return { ids, own: new Set<string>((own ?? []).map((k: any) => k.line_subject)) };
 }
