@@ -12,10 +12,15 @@ export type Embed = (texts: string[]) => Promise<(number[] | null)[]>;
 export type Brain = { embed: Embed };
 
 let session: any = null;
-/** gte-small 384 維（mean pool + normalize）；不在 Edge Runtime 或失敗時回 null。 */
+/**
+ * gte-small 384 維（mean pool + normalize）；不在 Edge Runtime、沒開或失敗時回 null。
+ * 2026-12-13 實測：在 Edge Function 內載入＋推論會超過 CPU 時間上限（546），且官方標示內建推論
+ * 可能停用 → 預設關閉，PICO_GTE=on 才用。關閉時 pico_recall 只走關聯網＋全文。
+ */
 export const gteEmbed: Embed = async (texts) => {
   const ai = (globalThis as any).Supabase?.ai;
-  if (!ai) return texts.map(() => null);
+  const on = (globalThis as any).Deno?.env?.get?.('PICO_GTE') === 'on';
+  if (!ai || !on) return texts.map(() => null);
   session ??= new ai.Session('gte-small');
   const out: (number[] | null)[] = [];
   for (const t of texts) {
@@ -71,6 +76,7 @@ export async function embedPending(db: any, brain: Brain, userId: string, n = 20
     const { data } = await db.from(TABLE[kind]).select(cols).eq('line_user_id', userId).is('embedding', null).order('id', { ascending: false }).limit(n);
     if (!data?.length) continue;
     const vs = await brain.embed(data.map((r: any) => embedText(kind, r)));
+    if (vs.every((v) => !v)) return; // 向量關閉或失敗：不再試其他表
     for (let i = 0; i < data.length; i++)
       if (vs[i]) await db.from(TABLE[kind]).update({ embedding: vec(vs[i]) }).eq('id', data[i].id).eq('line_user_id', userId);
   }
