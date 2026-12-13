@@ -4,8 +4,11 @@
 
 export const BRAIN_KINDS = ['person', 'place', 'project', 'topic', 'emotion', 'time'] as const;
 export const RECALL_LIMIT = 20;
-/** 向量在 RRF 的比重（關聯網、全文各 1.0）；中文實測後再調。 */
-export const VEC_WEIGHT = 0.5;
+/**
+ * 向量在 RRF 的比重（關聯網、全文各 1.0）。2026-12-14 用真實行程 20 題實測（OpenAI
+ * text-embedding-3-small）：前 5 命中 只用全文 10/20、只用向量 19/20，合併 19/20 → 與其他兩路同等。
+ */
+export const VEC_WEIGHT = 1.0;
 /** 與 metered-text.ts 的 QUOTA_MODEL 同價（US$／token）。 */
 export const PRICE = { input: 2e-6, output: 10e-6 };
 /** OpenAI text-embedding-3-small：US$0.02／百萬 token。 */
