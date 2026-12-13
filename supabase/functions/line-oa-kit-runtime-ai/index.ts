@@ -3,6 +3,8 @@ import { APRICO_CLOSED_MESSAGE, apricoBuildCenterOpen } from '../_shared/aprico-
 import { runtimeAI } from '../_shared/runtime-ai.ts';
 import { oawApi } from '../_shared/oaw-api.ts';
 import { reportDigest } from '../_shared/aprico-member.ts';
+import { embedLogger, openaiBrain } from '../_shared/pico-brain.ts';
+import { picoBrainTick } from '../_shared/aprico-sec-brain.ts';
 import { secTick } from '../_shared/aprico-sec-tick.ts';
 import { oawConnect } from '../_shared/oaw-connect.ts';
 import { healthScan } from '../_shared/oaw-health.ts';
@@ -23,7 +25,7 @@ Deno.serve((req) => {
   const route = new URL(req.url).pathname.split('/').pop() ?? '';
   // 建置中心關閉：客戶自建 OA 的 AI 通道（範本路徑、connect、health-scan、vision、runtime）全部停用，
   // 只留 Aprico 自己的三個排程（續費提醒、問題回報摘要、整理時間）。
-  const systemRoute = route === 'billing-reminders' || route === 'report-digest' || route === 'sec-tick';
+  const systemRoute = route === 'billing-reminders' || route === 'report-digest' || route === 'sec-tick' || route === 'pico-brain';
   if (!apricoBuildCenterOpen() && !systemRoute)
     return Response.json({ error: 'aprico_runtime_closed', message: APRICO_CLOSED_MESSAGE }, { status: 410 });
   if (route === 'health-scan') return healthScan(req, db, key);
@@ -50,6 +52,9 @@ Deno.serve((req) => {
         body: JSON.stringify({ to, messages }),
       }),
     );
+  // 皮可大腦補抽：自己的排程（每 10 分鐘一批），和 sec-tick 分開，各有自己的 CPU 額度。
+  if (route === 'pico-brain')
+    return picoBrainTick(req, db, key, openaiBrain(Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '', fetch, embedLogger(db)));
   if (route === 'sec-tick')
     // The Aprico OA secretary's half-hour clock: 整理 for everyone, reminders for members.
     return secTick(req, db, key, (to, messages) =>
@@ -61,6 +66,9 @@ Deno.serve((req) => {
         },
         body: JSON.stringify({ to, messages }),
       }),
+      Date.now(),
+      fetch,
+      Deno.env.get('PICO_BRAIN') === 'off' ? undefined : openaiBrain(Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '', fetch, embedLogger(db)),
     );
   if (route === 'connect') {
     // Notices go to the owner in the Aprico OA, where the revoke button is handled.

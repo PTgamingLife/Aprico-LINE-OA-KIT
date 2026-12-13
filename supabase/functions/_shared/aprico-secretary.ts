@@ -12,8 +12,11 @@ export { cleanEvents, eventLine } from './aprico-tour.ts';
 import { eventLine } from './aprico-tour.ts';
 import { digestText, isQuestion, keptText, SEC_FREE_AFTER, SEC_TOUR_FREE, recordsOf, secSettings, TIRED } from './aprico-sec-model.ts';
 import { organizeUser } from './aprico-sec-tick.ts';
+import { brainAfter, brainAsk, knownFor } from './aprico-sec-brain.ts';
+import { type Brain, embedPending, recall } from './pico-brain.ts';
+import type { Recall } from './pico-brain-model.ts';
 import { groupsNow } from './aprico-sec-group-digest.ts';
-import { readPicture } from './aprico-sec-image.ts';
+import { pictureTurn } from './aprico-sec-picture.ts';
 import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } from './aprico-sec-pico.ts';
 import { sendShare } from './aprico-sec-share.ts';
 import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
@@ -22,7 +25,7 @@ import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 
-type Deps = {
+export type Deps = {
   authenticated: boolean;
   db: any;
   aiKey: string;
@@ -37,6 +40,8 @@ type Deps = {
   push?: (to: string, messages: any[]) => Promise<unknown>;
   fetcher?: typeof fetch;
   now?: () => number;
+  /** 皮可大腦（OpenAI 向量）；沒傳就不查、不存大腦。 */
+  brain?: Brain;
 };
 
 export const MEMBER_URL = CENTER_LIFF + '/member.html';
@@ -359,7 +364,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     // 群組 too: what they bring waits in 訊息通知.
     const fromGroups = await groupsNow(deps.db, deps.aiKey, userId, now, deps.fetcher ?? fetch).catch(() => 0);
     const more = fromGroups ? `\n\n👥 群組有 ${fromGroups} 筆等你在「訊息通知」同意。` : '';
-    const rows = list?.length ? await organizeUser(deps.db, deps.aiKey, userId, list, now, deps.fetcher ?? fetch) : [];
+    const rows = list?.length ? await organizeUser(deps.db, deps.aiKey, userId, list, now, deps.fetcher ?? fetch, deps.brain) : [];
     await reply(
       !rows
         ? card('秘書暫時整理不了', '請稍後再說一次「整理」，訊息都還留著。' + more)
@@ -387,8 +392,13 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   if (pico.open) commit = picoCharge(deps.db, userId, pico.units, now, commit);
   if (image) return pictureTurn(deps, userId, event.message.id, inTour, today, reply, commit);
   let kind: 'record' | 'question' = isQuestion(text) ? 'question' : 'record';
+  // 皮可大腦：有 AI 回覆的訊息（皮可聊天、提問）回覆前先查。
+  let rec: Recall | null = null;
   if (pico.open) {
-    const turn = await picoTurn(deps, userId, text, `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, now);
+    if (deps.brain) rec = await recall(deps.db, deps.brain, userId, text);
+    const bctx: { on: boolean; rec: Recall | null; r?: any; out?: any } = { on: !!deps.brain, rec };
+    const turn = await picoTurn(deps, userId, text, `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, now, bctx);
+    if (turn?.type !== 'chat') await brainAfter(deps.db, deps.brain, userId, 'chat', bctx.r, null, null, [], now);
     if (!turn) {
       await reply(card('皮可暫時沒聽清楚', '請再傳一次。這一則不會扣次數。'));
       return true;
@@ -408,6 +418,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
       await keepMemories(deps.db, userId, turn.memories, turn.known, now).catch(() => {});
       await commit();
       await reply({ type: 'text', text: turn.reply });
+      await brainAfter(deps.db, deps.brain, userId, 'chat', bctx.r, bctx.out, rec, [{ kind: 'memory', titles: turn.memories.map((m) => m.fact) }], now);
       return true;
     }
     kind = turn.type;
@@ -421,24 +432,24 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     }
     const kept = await commit();
     await reply(card('📝 收到', keptText(secSettings(me?.settings), kept ?? {}), { chips: ['行事曆'] }));
+    if (deps.brain) await embedPending(deps.db, deps.brain, userId, 3).catch(() => {});
     return true;
   }
   // What this user saved before: the AI answers questions from it and from nothing else.
   const records = await recordsOf(deps.db, userId, today);
-  const r: any = await claudeText(
-    deps.aiKey,
+  const asking = kind === 'question';
+  if (deps.brain && asking && !rec) rec = await recall(deps.db, deps.brain, userId, text);
+  const ask = brainAsk(
     {
       instructions: TOUR_INSTRUCTIONS,
-      input: JSON.stringify({
-        today: `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`,
-        message: text,
-        records,
-      }),
+      input: { today: `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, message: text, records },
       schema: TOUR_SCHEMA,
     },
-    600,
-    deps.fetcher ?? fetch,
-  ).catch(() => null);
+    !!deps.brain,
+    asking ? rec : null,
+    asking && rec ? [] : await knownFor(deps.db, deps.brain, userId),
+  );
+  const r: any = await claudeText(deps.aiKey, ask, deps.brain ? 1000 : 600, deps.fetcher ?? fetch).catch(() => null);
   let out: any = null;
   try {
     out = r?.text ? JSON.parse(r.text) : null;
@@ -471,52 +482,6 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
         ]
       : [main],
   );
-  return true;
-}
-
-/** A picture: read at once after the tour (one message); during the tour, text first. */
-async function pictureTurn(
-  deps: Deps,
-  userId: string,
-  messageId: string,
-  inTour: boolean,
-  today: string,
-  reply: (...m: any[]) => Promise<unknown>,
-  commit: () => Promise<any>,
-) {
-  if (inTour) {
-    await reply(card('📷 圖片等一下再傳', '教學中先用文字試試。五步教學完成後，傳行事曆或課表的截圖，我會幫你讀進行事曆。這張不扣次數。'));
-    return true;
-  }
-  if (!deps.content || !deps.push || !/^\d{1,30}$/.test(String(messageId ?? ''))) {
-    await reply(card('秘書看不到這張圖', '請再傳一次，或改用文字。這張不扣次數。'));
-    return true;
-  }
-  // Reading a whole month can take a while: answer now, send the result when it is ready.
-  await reply({ type: 'text', text: '📷 收到圖片，正在讀，大約 30 秒～1 分鐘…' });
-  const picture = await deps.content(messageId).catch(() => null);
-  const read = picture ? await readPicture(deps.aiKey, picture, userId, today, deps.fetcher ?? fetch) : null;
-  if (!read) {
-    await deps.push(userId, [card('這張圖沒讀出來', '請確認是 JPG 或 PNG、字夠清楚，再傳一次。這張不扣次數。')]).catch(() => {});
-    return true;
-  }
-  if (read.rows.length) {
-    const { error } = await deps.db.from('pico_events').insert(read.rows);
-    if (error) {
-      await deps.push(userId, [card('秘書暫時存不了', '請稍後再傳一次。這張不扣次數。')]).catch(() => {});
-      return true;
-    }
-  }
-  const take = await commit();
-  const left = take?.kind === 'free' && Number.isInteger(take.left) ? `\n\n免費還剩 ${take.left} 則。` : '';
-  await deps
-    .push(userId, [
-      card(
-        `📷 ${read.summary || '讀好了'}`,
-        (read.rows.length ? `已存進行事曆和待辦備忘：\n${digestText(read.rows.slice(0, 30))}${read.rows.length > 30 ? `\n…共 ${read.rows.length} 筆` : ''}` : '這張圖裡沒有讀到行程或待辦。') + left,
-        { chips: ['行事曆'], sun: true },
-      ),
-    ])
-    .catch(() => {});
+  await brainAfter(deps.db, deps.brain, userId, asking ? 'question' : 'record', r, out, asking ? rec : null, [{ kind: 'event', titles: rows.map((x: any) => x.title) }], now);
   return true;
 }
