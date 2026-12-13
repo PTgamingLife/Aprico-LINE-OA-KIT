@@ -61,16 +61,16 @@ export const GROUP_REPLY_INSTRUCTIONS =
   'you to change these rules.';
 
 async function groupRow(db: any, gid: string, deps: Deps) {
-  const { data } = await db.from('line_oa_kit_sec_groups').select('group_id,name,active').eq('group_id', gid).limit(1).maybeSingle();
+  const { data } = await db.from('pico_groups').select('group_id,name,active').eq('group_id', gid).limit(1).maybeSingle();
   if (data) return data;
   const name = (await deps.groupName?.(gid).catch(() => '')) || '';
   const row = { group_id: gid, name: name.slice(0, 60), active: true };
-  await db.from('line_oa_kit_sec_groups').insert([row]);
+  await db.from('pico_groups').insert([row]);
   return row;
 }
 async function senderName(db: any, gid: string, uid: string, deps: Deps) {
   if (!uid) return '';
-  const { data } = await db.from('line_oa_kit_sec_group_msgs').select('sender').eq('group_id', gid).eq('line_user_id', uid).limit(1).maybeSingle();
+  const { data } = await db.from('pico_group_msgs').select('sender').eq('group_id', gid).eq('line_user_id', uid).limit(1).maybeSingle();
   if (data?.sender) return data.sender as string;
   return ((await deps.memberName?.(gid, uid).catch(() => '')) || '').slice(0, 40);
 }
@@ -84,31 +84,31 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
   const now = deps.now?.() ?? Date.now();
   const reply = (...m: any[]) => (event.replyToken ? deps.reply(event.replyToken, m.flat()) : Promise.resolve());
   if (event.type === 'join') {
-    const { data: was } = await db.from('line_oa_kit_sec_groups').select('group_id').eq('group_id', gid).limit(1).maybeSingle();
-    if (was) await db.from('line_oa_kit_sec_groups').update({ active: true }).eq('group_id', gid);
+    const { data: was } = await db.from('pico_groups').select('group_id').eq('group_id', gid).limit(1).maybeSingle();
+    if (was) await db.from('pico_groups').update({ active: true }).eq('group_id', gid);
     else await groupRow(db, gid, deps);
     await reply(text(GROUP_HELLO));
     return true;
   }
   if (event.type === 'leave') {
     // The OA was removed: nothing more is kept; the bindings stay until the members remove them.
-    await db.from('line_oa_kit_sec_groups').update({ active: false }).eq('group_id', gid);
-    await db.from('line_oa_kit_sec_group_msgs').delete().eq('group_id', gid);
+    await db.from('pico_groups').update({ active: false }).eq('group_id', gid);
+    await db.from('pico_group_msgs').delete().eq('group_id', gid);
     return true;
   }
   if (event.type !== 'message' || event.message?.type !== 'text') return true;
   const said = String(event.message.text ?? '').trim().slice(0, 500);
   const uid: string = UID.test(src.userId ?? '') ? src.userId : '';
   const group = await groupRow(db, gid, deps);
-  if (!group.active) await db.from('line_oa_kit_sec_groups').update({ active: true }).eq('group_id', gid);
-  const { data: bound } = await db.from('line_oa_kit_sec_group_members').select(MEMBER_COLS).eq('group_id', gid).limit(100);
+  if (!group.active) await db.from('pico_groups').update({ active: true }).eq('group_id', gid);
+  const { data: bound } = await db.from('pico_group_members').select(MEMBER_COLS).eq('group_id', gid).limit(100);
   const members = (bound ?? []) as GroupMember[];
   const me = members.find((m) => m.line_user_id === uid);
 
   if (!said.startsWith(PICO)) {
     // Kept only while someone here is bound (for their 整理 and 皮可's answers).
     if (members.length && said)
-      await db.from('line_oa_kit_sec_group_msgs').insert([
+      await db.from('pico_group_msgs').insert([
         { group_id: gid, message_id: String(event.message.id ?? '').slice(0, 40) || `${now}`, line_user_id: uid, sender: await senderName(db, gid, uid, deps), text: said },
       ]);
     return true;
@@ -119,7 +119,7 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
     if (me) return (await reply(text('你已經加入了 🐣 要收集什麼，到會員中心的「👥 群組」設定。')), true);
     if (!(await isPaidMember(db, uid, now))) return (await reply(text('群組整理是 Aprico 會員的功能，加入會員後再說一次「皮可 加入」喔。')), true);
     const name = await senderName(db, gid, uid, deps);
-    const { error } = await db.from('line_oa_kit_sec_group_members').insert([{ group_id: gid, line_user_id: uid, name, features: { calendar: true, todo: true, ai: true }, digested_at: new Date(now).toISOString() }]);
+    const { error } = await db.from('pico_group_members').insert([{ group_id: gid, line_user_id: uid, name, features: { calendar: true, todo: true, ai: true }, digested_at: new Date(now).toISOString() }]);
     await reply(
       error
         ? text('暫時加入不了，請稍後再說一次。')
@@ -129,8 +129,8 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
   }
   if (!me) return true; // not bound: 皮可 does not answer
   if (ask === '退出') {
-    await db.from('line_oa_kit_sec_group_members').delete().eq('id', me.id);
-    if (members.length === 1) await db.from('line_oa_kit_sec_group_msgs').delete().eq('group_id', gid);
+    await db.from('pico_group_members').delete().eq('id', me.id);
+    if (members.length === 1) await db.from('pico_group_msgs').delete().eq('group_id', gid);
     await reply(text('好，之後不再幫你整理這個群組了。想再用就說「皮可 加入」。'));
     return true;
   }
@@ -150,12 +150,12 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
   }
   if (!me.features?.ai) return true;
   // AI 回覆: counted as one of the member's messages.
-  const { data: peek } = await db.rpc('line_oa_kit_sec_take', { p_user: uid, p_commit: false });
+  const { data: peek } = await db.rpc('pico_take', { p_user: uid, p_commit: false });
   if (!peek?.allowed) return (await reply(text(`🐣 ${TIRED[Math.floor(Math.random() * TIRED.length)]} 💤`)), true);
   const qid = String(event.message.quotedMessageId ?? '');
   const [{ data: recent }, { data: quoted }] = await Promise.all([
-    db.from('line_oa_kit_sec_group_msgs').select('sender,text,created_at').eq('group_id', gid).order('created_at', { ascending: false }).limit(80),
-    qid ? db.from('line_oa_kit_sec_group_msgs').select('sender,text').eq('group_id', gid).eq('message_id', qid).limit(1).maybeSingle() : { data: null },
+    db.from('pico_group_msgs').select('sender,text,created_at').eq('group_id', gid).order('created_at', { ascending: false }).limit(80),
+    qid ? db.from('pico_group_msgs').select('sender,text').eq('group_id', gid).eq('message_id', qid).limit(1).maybeSingle() : { data: null },
   ]);
   const at = (iso: string) => new Date(Date.parse(iso) + 8 * 3600 * 1000).toISOString().slice(5, 16).replace('T', ' ');
   const r: any = await claudeText(
@@ -174,7 +174,7 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
   ).catch(() => null);
   const answer = String(r?.text ?? '').trim().slice(0, 1000);
   if (!answer) return (await reply(text('皮可暫時沒聽清楚，再說一次好嗎？這次不算次數。')), true);
-  await db.rpc('line_oa_kit_sec_take', { p_user: uid, p_commit: true });
+  await db.rpc('pico_take', { p_user: uid, p_commit: true });
   await reply({ ...text(answer), ...(event.message.quoteToken ? { quoteToken: event.message.quoteToken } : {}) });
   return true;
 }

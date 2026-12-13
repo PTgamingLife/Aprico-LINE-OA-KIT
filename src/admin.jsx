@@ -8,9 +8,10 @@ import {
 } from './broadcast-model.ts';
 import { oaWelcomeCard, oaValueCard } from './onboarding-cards.ts';
 import './admin.css';
-const API = 'https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-studio';
+import { APRICO_STUDIO_API, APRICO_SECRET_PAGE } from './aprico-api.js';
+const API = APRICO_STUDIO_API;
 const SECRET = 'LINE_OA_KIT_OWNER_LINE_USER_ID';
-const SECRET_PAGE = 'https://supabase.com/dashboard/project/hhcubvixldieuwdeqnwc/functions/secrets';
+const SECRET_PAGE = APRICO_SECRET_PAGE;
 const statusNames = {
   draft: '草稿',
   prepared: '已檢查，待確認',

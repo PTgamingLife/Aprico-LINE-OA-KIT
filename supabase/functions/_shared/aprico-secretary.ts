@@ -182,7 +182,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   if (!/^U[0-9a-f]{32}$/.test(userId) || !event.replyToken) return false;
   const reply = (...m: any[]) => deps.reply(event.replyToken, m.flat());
   if (event.type === 'follow') {
-    await deps.db.rpc('line_oa_kit_sec_user', { p_user: userId });
+    await deps.db.rpc('pico_user', { p_user: userId });
     // On a course day the five-step tour waits: new friends follow the class instead.
     await reply(courseDay(deps.now?.() ?? Date.now()) ? COURSE_HINT() : greeting());
     return true;
@@ -217,7 +217,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // 「皮可」: what can be said here, as buttons (free, works for everyone), and 皮可聊天模式 opens
   // for 5 minutes (aprico-sec-pico.ts). 「皮可 把醒獅團改到 18:00」: the rest is 皮可's first message.
   if (text.startsWith(PICO_WORD)) {
-    await deps.db.rpc('line_oa_kit_sec_user', { p_user: userId });
+    await deps.db.rpc('pico_user', { p_user: userId });
     await picoOpen(deps.db, userId, now);
     const said = text.slice(PICO_WORD.length).replace(/^[\s,，:：、!！~～]+/, '');
     if (!said) {
@@ -233,7 +233,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   if (text === CAL_WORD) {
     const week = new Date(now + 8 * 3600 * 1000 + 7 * 86400000).toISOString().slice(0, 10);
     const { data } = await deps.db
-      .from('line_oa_kit_sec_events')
+      .from('pico_events')
       .select('day,time,end_time,title,location')
       .eq('line_user_id', userId)
       .eq('kind', 'event')
@@ -248,7 +248,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   if (text === TODO_WORD) {
     const { data } = await deps.db
-      .from('line_oa_kit_sec_events')
+      .from('pico_events')
       .select('kind,title')
       .eq('line_user_id', userId)
       .in('kind', ['todo', 'memo'])
@@ -263,9 +263,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // subscription or the allowance, and without being sent to their own OA. 「結束測試」 stops it.
   const operator = !!deps.operator && userId === deps.operator;
   if (operator && (text === '測試導覽' || text === '結束測試')) {
-    await deps.db.rpc('line_oa_kit_sec_user', { p_user: userId });
+    await deps.db.rpc('pico_user', { p_user: userId });
     const start = text === '測試導覽';
-    await deps.db.from('line_oa_kit_sec_users').update({ tour_test: start ? TEST_TOTAL : 0 }).eq('line_user_id', userId);
+    await deps.db.from('pico_users').update({ tour_test: start ? TEST_TOTAL : 0 }).eq('line_user_id', userId);
     await reply(
       start
         ? [{ type: 'text', text: `🧪 測試模式：接下來 ${TEST_TOTAL} 則（教學 ${SEC_TOUR_FREE} 則＋免費 ${SEC_FREE_AFTER} 則）你會被當成新朋友。說「結束測試」可以提前結束。` }, ...greeting()]
@@ -275,19 +275,19 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   let testing = 0;
   if (operator) {
-    const { data: me } = await deps.db.from('line_oa_kit_sec_users').select('tour_test').eq('line_user_id', userId).limit(1).maybeSingle();
+    const { data: me } = await deps.db.from('pico_users').select('tour_test').eq('line_user_id', userId).limit(1).maybeSingle();
     testing = Math.max(0, Math.min(TEST_TOTAL, Number(me?.tour_test) || 0));
   }
   // The allowance: real, or simulated in test mode (`used` counts the tour too).
   const simulated = (n: number) => ({ allowed: n > 0, kind: 'free', left: n, used: TEST_TOTAL - n });
   let commit = async () => {
-    if (!testing) return (await deps.db.rpc('line_oa_kit_sec_take', { p_user: userId, p_commit: true })).data;
-    await deps.db.from('line_oa_kit_sec_users').update({ tour_test: testing - 1 }).eq('line_user_id', userId);
+    if (!testing) return (await deps.db.rpc('pico_take', { p_user: userId, p_commit: true })).data;
+    await deps.db.from('pico_users').update({ tour_test: testing - 1 }).eq('line_user_id', userId);
     return simulated(testing - 1);
   };
   const code = image ? '' : refCode(text);
   if (code) {
-    const { data } = await deps.db.rpc('line_oa_kit_sec_refer', { p_user: userId, p_code: code });
+    const { data } = await deps.db.rpc('pico_refer', { p_user: userId, p_code: code });
     if (data?.ok) {
       await reply(card('🎁 推薦已登記', '謝謝！你的朋友會收到通知。你也可以把自己的會員碼分享出去。', { chips: SUGGESTIONS }));
       // Tell the friend who referred them (one push); the gift orb waits in the member center.
@@ -329,7 +329,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     .maybeSingle();
   // ...unless they switched on 「在 Aprico 使用秘書」 in 我的秘書.
   const { data: mine } = own
-    ? await deps.db.from('line_oa_kit_sec_users').select('settings').eq('line_user_id', userId).limit(1).maybeSingle()
+    ? await deps.db.from('pico_users').select('settings').eq('line_user_id', userId).limit(1).maybeSingle()
     : { data: null };
   if (own && !secSettings(mine?.settings).here) {
     await reply(
@@ -344,8 +344,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // 「整理」: organise the kept messages now instead of at 整理時間 (not counted).
   if (text === '整理') {
     const { data: list } = await deps.db
-      .from('line_oa_kit_sec_messages')
+      .from('pico_messages')
       .select('id,line_user_id,text,created_at')
+      .eq('kind', 'chat')
       .eq('line_user_id', userId)
       .is('digested_at', null)
       .order('created_at', { ascending: true })
@@ -364,7 +365,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     return true;
   }
   // Check the allowance first, call the AI, and only count the message once it was answered.
-  const peek = testing ? simulated(testing) : (await deps.db.rpc('line_oa_kit_sec_take', { p_user: userId, p_commit: false })).data;
+  const peek = testing ? simulated(testing) : (await deps.db.rpc('pico_take', { p_user: userId, p_commit: false })).data;
   // Course day: the free five messages are paused (nothing is counted, no AI is called).
   if (!testing && peek?.kind === 'free' && courseDay(now)) {
     await reply(COURSE_HINT());
@@ -407,8 +408,8 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     kind = turn.type;
   }
   if (!inTour && kind === 'record') {
-    const { data: me } = await deps.db.from('line_oa_kit_sec_users').select('settings').eq('line_user_id', userId).limit(1).maybeSingle();
-    const { error } = await deps.db.from('line_oa_kit_sec_messages').insert([{ line_user_id: userId, text }]);
+    const { data: me } = await deps.db.from('pico_users').select('settings').eq('line_user_id', userId).limit(1).maybeSingle();
+    const { error } = await deps.db.from('pico_messages').insert([{ line_user_id: userId, text }]);
     if (error) {
       await reply(card('秘書暫時沒聽清楚', '請再傳一次。這一則不會扣次數。'));
       return true;
@@ -446,7 +447,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   const take: any = await commit();
   const turn = cleanTurn(out);
   const rows = rowsOf(turn, userId, today);
-  if (rows.length) await deps.db.from('line_oa_kit_sec_events').insert(rows);
+  if (rows.length) await deps.db.from('pico_events').insert(rows);
   const result = resultText(turn);
   // The tour's messages: `used` after this one tells which of the five it was.
   const step = !inTour || take?.kind !== 'free' ? 0 : Number.isInteger(take.used) ? take.used : TOUR.length - take.left;
@@ -495,7 +496,7 @@ async function pictureTurn(
     return true;
   }
   if (read.rows.length) {
-    const { error } = await deps.db.from('line_oa_kit_sec_events').insert(read.rows);
+    const { error } = await deps.db.from('pico_events').insert(read.rows);
     if (error) {
       await deps.push(userId, [card('秘書暫時存不了', '請稍後再傳一次。這張不扣次數。')]).catch(() => {});
       return true;

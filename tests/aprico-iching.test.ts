@@ -68,14 +68,14 @@ test('卜卦 in the secretary: members only; 6 shakes make one hexagram a day, k
   assert.equal(await secretaryGateway(msg('卜卦'), free.deps), true);
   assert.match(JSON.stringify(free.sent), /會員功能/);
   assert.equal(await secretaryGateway(shake, free.deps), true);
-  assert.equal(free.tables.line_oa_kit_sec_iching?.length ?? 0, 0);
+  assert.equal(free.tables.pico_iching?.length ?? 0, 0);
 
   const m = setup(true);
   await secretaryGateway(msg('卜卦'), m.deps);
   assert.match(m.sent[0].altText, /寫下想問的事/);
   assert.match(m.sent[0].contents.footer.contents[0].action.uri, /\/iching\/index\.html$/);
   for (let i = 0; i < 6; i++) await secretaryGateway(shake, m.deps);
-  const row = m.tables.line_oa_kit_sec_iching[0];
+  const row = m.tables.pico_iching[0];
   assert.equal(row.day, '2026-12-07');
   assert.equal(row.record.sec_ic_lines.length, 6);
   const result = m.sent.at(-1);
@@ -86,7 +86,7 @@ test('卜卦 in the secretary: members only; 6 shakes make one hexagram a day, k
   await secretaryGateway(msg('卜卦'), m.deps);
   assert.deepEqual(m.sent.map((x: any) => x.altText), [result.altText, result.altText]);
   assert.equal(m.sent[1].contents.footer.contents[0].action.label, '看解讀');
-  assert.equal(m.tables.line_oa_kit_sec_iching[0].record.sec_ic_lines.length, 6);
+  assert.equal(m.tables.pico_iching[0].record.sec_ic_lines.length, 6);
   // The next day starts again.
   m.later(86400000);
   m.sent.length = 0;
@@ -125,5 +125,5 @@ test('卜卦頁: members only; the question is kept with the first line; six lin
   // One a day: shaking again changes nothing.
   r = await act({ action: 'ic_shake' });
   assert.equal(r.data.lines.length, 6);
-  assert.equal(m.tables.line_oa_kit_sec_iching[0].record.sec_ic_reading, '本卦說你現在要先站穩。');
+  assert.equal(m.tables.pico_iching[0].record.sec_ic_reading, '本卦說你現在要先站穩。');
 });

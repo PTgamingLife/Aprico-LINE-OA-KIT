@@ -119,7 +119,7 @@ test('a valid code is claimed once for a key and the owner is notified', async (
   assert.equal(cards.at(-1).contents.footer.contents[0].action.data, 'oaw-revoke:' + projectId);
   // A friend of the Aprico secretary: its reminders go off once, and they are told how to turn them back on.
   assert.match(cards[0].altText, /Aprico 的提醒已關閉/);
-  const mute = db.log.find((c) => c.table === 'line_oa_kit_sec_users' && c.update);
+  const mute = db.log.find((c) => c.table === 'pico_users' && c.update);
   assert.deepEqual([mute.update.settings.remind, mute.update.settings.moved, mute.update.settings.here], [false, true, false]);
 });
 
@@ -129,12 +129,12 @@ test('connecting again does not turn the reminders off a second time', async () 
   const from = db.from;
   (db as any).from = (table: string) => {
     const c = from(table);
-    if (table === 'line_oa_kit_sec_users') c.maybeSingle = async () => ({ data: { settings: { remind: true, moved: true } } });
+    if (table === 'pico_users') c.maybeSingle = async () => ({ data: { settings: { remind: true, moved: true } } });
     return c;
   };
   await oawConnect(claim('abcdefghjk'), db, async (to, m) => pushed.push([to, m]));
   assert.equal(pushed[0][1].length, 1);
-  assert.ok(!db.log.some((c) => c.table === 'line_oa_kit_sec_users' && c.update));
+  assert.ok(!db.log.some((c) => c.table === 'pico_users' && c.update));
 });
 
 test('unknown, used or malformed codes get no key', async () => {

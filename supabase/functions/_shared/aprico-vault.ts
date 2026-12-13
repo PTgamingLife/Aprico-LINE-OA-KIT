@@ -20,13 +20,13 @@ function wrapOk(v: unknown) {
 const KEY_COLS = 'kdf,iterations,salt_pw,wrap_pw,salt_rc,wrap_rc';
 
 async function log(db: any, user: string, action: string, item: number | null = null) {
-  await db.from('line_oa_kit_sec_vault_log').insert({ line_user_id: user, action, item_id: item });
+  await db.from('pico_vault_log').insert({ line_user_id: user, action, item_id: item });
 }
 
 export async function vaultAction(b: any, db: any, user: string, respond: Respond, now = Date.now()) {
   const at = new Date(now).toISOString();
   if (b.action === 'vault_keys_get') {
-    const { data, error } = await db.from('line_oa_kit_sec_vault_keys').select(KEY_COLS).eq('line_user_id', user).maybeSingle();
+    const { data, error } = await db.from('pico_vault_keys').select(KEY_COLS).eq('line_user_id', user).maybeSingle();
     if (error) throw error;
     return respond({ keys: data ?? null });
   }
@@ -35,10 +35,10 @@ export async function vaultAction(b: any, db: any, user: string, respond: Respon
     const k = b.keys ?? {};
     const repass = b.repass === true;
     if (!b64ok(k.salt_pw, 32, 20) || !wrapOk(k.wrap_pw)) return respond({ error: '保險箱資料格式不對' }, 400);
-    const { data: have } = await db.from('line_oa_kit_sec_vault_keys').select('line_user_id').eq('line_user_id', user).maybeSingle();
+    const { data: have } = await db.from('pico_vault_keys').select('line_user_id').eq('line_user_id', user).maybeSingle();
     if (repass) {
       if (!have) return respond({ error: '還沒有設定保險箱' }, 409);
-      const { error } = await db.from('line_oa_kit_sec_vault_keys').update({ salt_pw: k.salt_pw, wrap_pw: k.wrap_pw, updated_at: at }).eq('line_user_id', user);
+      const { error } = await db.from('pico_vault_keys').update({ salt_pw: k.salt_pw, wrap_pw: k.wrap_pw, updated_at: at }).eq('line_user_id', user);
       if (error) throw error;
       await log(db, user, 'repass');
       return respond({ ok: true });
@@ -47,7 +47,7 @@ export async function vaultAction(b: any, db: any, user: string, respond: Respon
     if (have) return respond({ error: '保險箱已經設定過了' }, 409);
     if (!b64ok(k.salt_rc, 32, 20) || !wrapOk(k.wrap_rc) || k.kdf !== 'pbkdf2-sha256' || !Number.isInteger(k.iterations) || k.iterations < 100000 || k.iterations > 5000000)
       return respond({ error: '保險箱資料格式不對' }, 400);
-    const { error } = await db.from('line_oa_kit_sec_vault_keys').insert({
+    const { error } = await db.from('pico_vault_keys').insert({
       line_user_id: user, kdf: k.kdf, iterations: k.iterations, salt_pw: k.salt_pw, wrap_pw: k.wrap_pw, salt_rc: k.salt_rc, wrap_rc: k.wrap_rc,
     });
     if (error) throw error;
@@ -55,32 +55,32 @@ export async function vaultAction(b: any, db: any, user: string, respond: Respon
     return respond({ ok: true });
   }
   if (b.action === 'vault_list') {
-    const { data, error } = await db.from('line_oa_kit_sec_vault').select('id,enc,iv,updated_at').eq('line_user_id', user).order('updated_at', { ascending: false }).limit(VAULT_MAX_ITEMS);
+    const { data, error } = await db.from('pico_vault').select('id,enc,iv,updated_at').eq('line_user_id', user).order('updated_at', { ascending: false }).limit(VAULT_MAX_ITEMS);
     if (error) throw error;
     return respond({ items: data ?? [] });
   }
   if (b.action === 'vault_put') {
     if (!b64ok(b.enc, 12000) || !b64ok(b.iv, 24, 16)) return respond({ error: '資料格式不對' }, 400);
-    const { data: keys } = await db.from('line_oa_kit_sec_vault_keys').select('line_user_id').eq('line_user_id', user).maybeSingle();
+    const { data: keys } = await db.from('pico_vault_keys').select('line_user_id').eq('line_user_id', user).maybeSingle();
     if (!keys) return respond({ error: '請先設定保險箱' }, 409);
     if (b.id !== undefined && b.id !== null) {
       if (!Number.isSafeInteger(b.id)) return respond({ error: '找不到這筆資料' }, 404);
-      const { data, error } = await db.from('line_oa_kit_sec_vault').update({ enc: b.enc, iv: b.iv, updated_at: at }).eq('id', b.id).eq('line_user_id', user).select('id');
+      const { data, error } = await db.from('pico_vault').update({ enc: b.enc, iv: b.iv, updated_at: at }).eq('id', b.id).eq('line_user_id', user).select('id');
       if (error) throw error;
       if (!data?.length) return respond({ error: '找不到這筆資料' }, 404);
       await log(db, user, 'update', b.id);
       return respond({ id: b.id, updated_at: at });
     }
-    const { count } = await db.from('line_oa_kit_sec_vault').select('id', { count: 'exact', head: true }).eq('line_user_id', user);
+    const { count } = await db.from('pico_vault').select('id', { count: 'exact', head: true }).eq('line_user_id', user);
     if ((count ?? 0) >= VAULT_MAX_ITEMS) return respond({ error: `最多存 ${VAULT_MAX_ITEMS} 筆` }, 409);
-    const { data, error } = await db.from('line_oa_kit_sec_vault').insert({ line_user_id: user, enc: b.enc, iv: b.iv }).select('id,updated_at').single();
+    const { data, error } = await db.from('pico_vault').insert({ line_user_id: user, enc: b.enc, iv: b.iv }).select('id,updated_at').single();
     if (error) throw error;
     await log(db, user, 'create', data.id);
     return respond({ id: data.id, updated_at: data.updated_at });
   }
   if (b.action === 'vault_delete') {
     if (!Number.isSafeInteger(b.id)) return respond({ error: '找不到這筆資料' }, 404);
-    const { data, error } = await db.from('line_oa_kit_sec_vault').delete().eq('id', b.id).eq('line_user_id', user).select('id');
+    const { data, error } = await db.from('pico_vault').delete().eq('id', b.id).eq('line_user_id', user).select('id');
     if (error) throw error;
     if (!data?.length) return respond({ error: '找不到這筆資料' }, 404);
     await log(db, user, 'delete', b.id);

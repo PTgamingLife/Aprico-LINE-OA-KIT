@@ -6,7 +6,7 @@
 //   if (ichingIsCommand(text))            → reply(await ichingOnCommand(uid, store))
 //   if (ichingIsPostback(postback.data))  → reply(await ichingOnPostback(uid, store))
 // store:由秘書版自己實作(見 README 的 SQL),只需 get / set 兩個方法。
-// 參數前綴 sec_ic_(秘書版程式代號);存檔表 line_oa_kit_sec_iching;付費會員才能用(接法見 aprico-secretary.ts)。
+// 參數前綴 sec_ic_(秘書版程式代號);存檔表 pico_iching;付費會員才能用(接法見 aprico-secretary.ts)。
 
 import SEC_IC_DATA from "./aprico-iching-data.json" with { type: "json" };
 import { isPaidMember } from "./aprico-sec-ics.ts";
@@ -162,12 +162,12 @@ export async function ichingOnPostback(uid: string, store: IcStore, today = icTo
 export function secIcStore(db: any): IcStore {
   return {
     async get(uid, date) {
-      const { data } = await db.from("line_oa_kit_sec_iching").select("record").eq("line_user_id", uid).eq("day", date).limit(1).maybeSingle();
+      const { data } = await db.from("pico_iching").select("record").eq("line_user_id", uid).eq("day", date).limit(1).maybeSingle();
       return (data?.record as IcRecord) ?? null;
     },
     async set(uid, date, rec) {
       const { error } = await db
-        .from("line_oa_kit_sec_iching")
+        .from("pico_iching")
         .upsert([{ line_user_id: uid, day: date, record: rec, updated_at: new Date().toISOString() }], { onConflict: "line_user_id,day" });
       if (error) throw new Error("iching save failed");
     },

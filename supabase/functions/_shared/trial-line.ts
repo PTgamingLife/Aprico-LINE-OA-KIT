@@ -1,5 +1,6 @@
-const WEBHOOK = 'https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-trial-webhook';
-const ASSISTANT = 'https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-assistant';
+import { APRICO_FUNCTIONS } from './aprico-host.ts';
+const WEBHOOK = `${APRICO_FUNCTIONS}/line-oa-kit-trial-webhook`;
+const ASSISTANT = `${APRICO_FUNCTIONS}/line-assistant`;
 export function trialLine(token: string, fetcher: typeof fetch = fetch) {
   return async (
     path: string,

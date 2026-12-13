@@ -28,7 +28,7 @@ function fakeDb(tables: Record<string, any[]>, take: (user: string) => any) {
       delete: () => ((mode = 'delete'), q),
       insert: async (v: any[]) => {
         for (const r of v) {
-          if (table === 'line_oa_kit_sec_group_msgs' && tables[table].some((x) => x.message_id === r.message_id)) return { error: { code: '23505' } };
+          if (table === 'pico_group_msgs' && tables[table].some((x) => x.message_id === r.message_id)) return { error: { code: '23505' } };
           tables[table].push({ id: nextId++, created_at: new Date(NOW).toISOString(), ...r });
         }
         return { error: null };
@@ -56,7 +56,7 @@ function fakeDb(tables: Record<string, any[]>, take: (user: string) => any) {
   };
   const rpc = async (name: string, args: any) => {
     calls.push([name, args]);
-    if (name === 'line_oa_kit_sec_take') return { data: take(args.p_user) };
+    if (name === 'pico_take') return { data: take(args.p_user) };
     return { data: null };
   };
   return { db: { from, rpc }, calls };
@@ -73,13 +73,13 @@ const paid = (u: string) => ({ line_subject: u, status: 'active', paid_until: '2
 function setup() {
   const tables: Record<string, any[]> = {
     line_oa_kit_subscriptions: [paid(U), paid(V)],
-    line_oa_kit_sec_groups: [],
-    line_oa_kit_sec_group_members: [],
-    line_oa_kit_sec_group_msgs: [],
-    line_oa_kit_sec_group_notes: [],
-    line_oa_kit_sec_inbox: [],
-    line_oa_kit_sec_events: [],
-    line_oa_kit_sec_links: [],
+    pico_groups: [],
+    pico_group_members: [],
+    pico_group_msgs: [],
+    pico_group_notes: [],
+    pico_inbox: [],
+    pico_events: [],
+    pico_links: [],
   };
   const allowed: Record<string, boolean> = { [U]: true, [V]: true };
   const { db, calls } = fakeDb(tables, (u) => ({ allowed: allowed[u] ?? false, kind: 'member' }));
@@ -106,9 +106,9 @@ test('群組: joining says hello; nothing is kept until a paid member binds with
   const { tables, sent, deps } = setup();
   await groupGateway({ type: 'join', replyToken: 'r', source: { type: 'group', groupId: G } }, deps);
   assert.deepEqual(texts(sent), [GROUP_HELLO]);
-  assert.deepEqual(tables.line_oa_kit_sec_groups.map((g) => [g.group_id, g.name, g.active]), [[G, '醒獅團', true]]);
+  assert.deepEqual(tables.pico_groups.map((g) => [g.group_id, g.name, g.active]), [[G, '醒獅團', true]]);
   assert.equal(await groupGateway(said(U, '明天練習改七點'), deps), true);
-  assert.equal(tables.line_oa_kit_sec_group_msgs.length, 0);
+  assert.equal(tables.pico_group_msgs.length, 0);
   // Not a member: told so; a stranger asking 皮可 gets no answer at all.
   sent.length = 0;
   await groupGateway(said(W, '皮可 加入'), deps);
@@ -118,10 +118,10 @@ test('群組: joining says hello; nothing is kept until a paid member binds with
   await groupGateway(said(U, '皮可 加入'), deps);
   assert.match(sent[1].altText, /阿寶加入了/);
   assert.equal(sent[1].contents.footer.contents[0].action.uri, deps.pageUrl);
-  assert.deepEqual(tables.line_oa_kit_sec_group_members.map((m) => [m.line_user_id, m.name]), [[U, '阿寶']]);
+  assert.deepEqual(tables.pico_group_members.map((m) => [m.line_user_id, m.name]), [[U, '阿寶']]);
   await groupGateway(said(V, '週六晚上六點到八點在活動中心練習'), deps);
   await groupGateway(said(U, '皮可 說明'), deps); // commands are not kept
-  assert.deepEqual(tables.line_oa_kit_sec_group_msgs.map((m) => [m.sender, m.text]), [['小華', '週六晚上六點到八點在活動中心練習']]);
+  assert.deepEqual(tables.pico_group_msgs.map((m) => [m.sender, m.text]), [['小華', '週六晚上六點到八點在活動中心練習']]);
   // A 1:1 event is not a group event.
   assert.equal(await groupGateway({ ...said(U, 'hi'), source: { type: 'user', userId: U } }, deps), false);
 });
@@ -129,9 +129,9 @@ test('群組: joining says hello; nothing is kept until a paid member binds with
 test('群組整理: what the member turned on goes to their 訊息通知; a 自訂整理 is kept as a result', async () => {
   const { tables, sent, payloads, seen, deps, db } = setup();
   await groupGateway(said(U, '皮可 加入'), deps);
-  tables.line_oa_kit_sec_group_members[0].features = { calendar: true, todo: false, ai: true };
-  tables.line_oa_kit_sec_group_members[0].tally = '統計便當';
-  tables.line_oa_kit_sec_group_members[0].digested_at = '2026-12-05T00:00:00Z';
+  tables.pico_group_members[0].features = { calendar: true, todo: false, ai: true };
+  tables.pico_group_members[0].tally = '統計便當';
+  tables.pico_group_members[0].digested_at = '2026-12-05T00:00:00Z';
   await groupGateway(said(V, '週六 18:00-20:00 活動中心練習'), deps);
   await groupGateway(said(V, '我要雞腿便當'), deps);
   payloads.push({
@@ -144,15 +144,15 @@ test('群組整理: what the member turned on goes to their 訊息通知; a 自�
   await groupGateway(said(U, '皮可 整理'), deps);
   assert.match(sent[0].text, /1 筆等你同意，統計結果也存好了/);
   assert.match(JSON.stringify(seen[0]), /統計便當/);
-  assert.deepEqual(tables.line_oa_kit_sec_inbox.map((r) => [r.from_user, r.to_user, r.kind, r.day, r.time, r.end_time, r.location, r.title]), [[G, U, 'event', '2026-12-12', '18:00', '20:00', '活動中心', '醒獅團練習']]);
-  assert.deepEqual(tables.line_oa_kit_sec_group_notes.map((n) => [n.title, n.body]), [['便當統計', '雞腿便當 x1（小華）\n共 1 個']]);
+  assert.deepEqual(tables.pico_inbox.map((r) => [r.from_user, r.to_user, r.kind, r.day, r.time, r.end_time, r.location, r.title]), [[G, U, 'event', '2026-12-12', '18:00', '20:00', '活動中心', '醒獅團練習']]);
+  assert.deepEqual(tables.pico_group_notes.map((n) => [n.title, n.body]), [['便當統計', '雞腿便當 x1（小華）\n共 1 個']]);
   // In 訊息通知 it says which group; agreed, it becomes the member's own 行程 with the group as 來源 (on the test's clock).
   const call = async (b: any) => (await shareAction(b, db, U, '', (d: unknown, status = 200) => Response.json(d, { status }), NOW)).json();
   const box = await call({ action: 'sec_inbox' });
   assert.equal(box.received[0].who, '👥 醒獅團');
   assert.equal(box.received[0].place, '活動中心');
   await call({ action: 'sec_inbox_decide', ids: [box.received[0].id], accept: true });
-  assert.deepEqual(tables.line_oa_kit_sec_events.map((e) => [e.title, e.end_time, e.location, e.source_kind, e.source_name]), [['醒獅團練習', '20:00', '活動中心', 'group', '醒獅團']]);
+  assert.deepEqual(tables.pico_events.map((e) => [e.title, e.end_time, e.location, e.source_kind, e.source_name]), [['醒獅團練習', '20:00', '活動中心', 'group', '醒獅團']]);
   // Nothing new since: no AI call.
   await groupGateway(said(U, '皮可 整理'), deps);
   assert.match(sent[1].text, /沒有要記下的事/);
@@ -171,13 +171,13 @@ test('群組 AI 回覆: only for bound members with it on, from the group\'s mes
   await groupGateway(said(U, '皮可 幫我回答', { quotedMessageId: asked.message.id, quoteToken: 'qt' }), deps);
   assert.deepEqual(sent, [{ type: 'text', text: '六點在活動中心集合喔 🦁', quoteToken: 'qt' }]);
   assert.match(JSON.stringify(seen[0]), /\\"quoted\\":\{\\"who\\":\\"小華\\",\\"text\\":\\"星期六幾點集合？\\"\}/);
-  assert.equal(calls.filter((c) => c[0] === 'line_oa_kit_sec_take' && c[1].p_commit).length, 1);
+  assert.equal(calls.filter((c) => c[0] === 'pico_take' && c[1].p_commit).length, 1);
   // The 20 are used up: 皮可 rests (no AI call).
   allowed[U] = false;
   await groupGateway(said(U, '皮可 幾點？'), deps);
   assert.ok(TIRED.some((t) => sent[1].text.includes(t)));
   // AI 回覆 off: no answer.
-  tables.line_oa_kit_sec_group_members[0].features = { calendar: true, todo: true, ai: false };
+  tables.pico_group_members[0].features = { calendar: true, todo: true, ai: false };
   allowed[U] = true;
   await groupGateway(said(U, '皮可 幾點？'), deps);
   assert.equal(sent.length, 2);
@@ -196,21 +196,21 @@ test('會員中心 👥 群組: own bindings only; save, leave; messages kept 24
   assert.equal(list.body.groups.length, 1);
   assert.equal(list.body.groups[0].name, '醒獅團');
   const id = list.body.groups[0].id;
-  const vid = tables.line_oa_kit_sec_group_members.find((m) => m.line_user_id === V).id;
+  const vid = tables.pico_group_members.find((m) => m.line_user_id === V).id;
   const saved = await call({ action: 'sec_group_save', id, calendar: true, todo: false, ai: false, keep7: true, tally: '  統計飲料  ' });
   assert.deepEqual([saved.body.groups[0].todo, saved.body.groups[0].ai, saved.body.groups[0].keep7, saved.body.groups[0].tally], [false, false, true, '統計飲料']);
   assert.equal((await call({ action: 'sec_group_save', id: vid, calendar: false })).status, 404);
   // Cleanup: kept 7 days here (a member asked); 24 hours elsewhere.
   const H = 'C' + '2'.repeat(32);
   const old = (g: string, h: number) => ({ group_id: g, message_id: `${g}${h}`, text: 'x', created_at: new Date(NOW - h * 3600000).toISOString() });
-  tables.line_oa_kit_sec_group_msgs.push(old(G, 30), old(G, 200), old(H, 30), old(H, 2));
+  tables.pico_group_msgs.push(old(G, 30), old(G, 200), old(H, 30), old(H, 2));
   await groupCleanup(db, NOW);
-  assert.deepEqual(tables.line_oa_kit_sec_group_msgs.map((m) => m.message_id).sort(), [`${G}30`, `${H}2`]);
+  assert.deepEqual(tables.pico_group_msgs.map((m) => m.message_id).sort(), [`${G}30`, `${H}2`]);
   // 整理時間: only the members due now.
-  tables.line_oa_kit_sec_group_members.forEach((m) => (m.digested_at = '2026-12-01T00:00:00Z'));
+  tables.pico_group_members.forEach((m) => (m.digested_at = '2026-12-01T00:00:00Z'));
   payloads.push({ events: [{ date: '2026-12-12', time: '', end: '', title: '演出', location: '' }], todos: [], memos: [], tally: { title: '', body: '' } });
   assert.equal(await groupTick(db, 'k', [U], NOW, deps.fetcher), 1);
-  assert.deepEqual(tables.line_oa_kit_sec_inbox.map((r) => r.to_user), [U]);
+  assert.deepEqual(tables.pico_inbox.map((r) => r.to_user), [U]);
   await call({ action: 'sec_group_leave', id });
-  assert.deepEqual(tables.line_oa_kit_sec_group_members.map((m) => m.line_user_id), [V]);
+  assert.deepEqual(tables.pico_group_members.map((m) => m.line_user_id), [V]);
 });

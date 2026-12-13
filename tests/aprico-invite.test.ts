@@ -36,7 +36,7 @@ function fakeDb(tables: Record<string, any[]>) {
 
 test('a 串接連結: shared, opened by two friends, a non-member asked to join, stopped, expired', async () => {
   const sub = (s: string) => ({ line_subject: s, status: 'active', paid_until: '2027-12-31' });
-  const tables: any = { line_oa_kit_subscriptions: [sub(A), sub(B), sub(C)], line_oa_kit_sec_links: [] };
+  const tables: any = { line_oa_kit_subscriptions: [sub(A), sub(B), sub(C)], pico_links: [] };
   const db = fakeDb(tables);
   const act = (who: string, b: any, name = '', now = NOW) => inviteAction(b, db, who, name, respond, now);
   assert.equal((await act(D, { action: 'sec_invite_make' })).status, 403); // members only
@@ -47,11 +47,11 @@ test('a 串接連結: shared, opened by two friends, a non-member asked to join,
   const view = (await act(B, { action: 'sec_invite_view', token: made.token })).data;
   assert.deepEqual([view.from, view.paid, view.linked], ['阿安', true, false]);
   assert.equal((await act(B, { action: 'sec_invite_accept', token: made.token, nickname: '安安' }, '小白')).data.linked, true);
-  const link = (o: string, f: string) => tables.line_oa_kit_sec_links.find((l: any) => l.owner === o && l.friend === f);
+  const link = (o: string, f: string) => tables.pico_links.find((l: any) => l.owner === o && l.friend === f);
   assert.deepEqual([link(B, A).status, link(B, A).nickname, link(A, B).status, link(A, B).their_name], ['active', '安安', 'active', '小白']);
   // Again: nothing doubles.
   await act(B, { action: 'sec_invite_accept', token: made.token, nickname: '安安' }, '小白');
-  assert.equal(tables.line_oa_kit_sec_links.length, 2);
+  assert.equal(tables.pico_links.length, 2);
   // The same link works for C too (any number of friends within 5 minutes).
   assert.equal((await act(C, { action: 'sec_invite_accept', token: made.token }, '小陳', NOW + 60_000)).data.linked, true);
   assert.equal(link(C, A).nickname, '阿安'); // no name given: their LINE name

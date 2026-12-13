@@ -43,10 +43,10 @@ function fakeDb(tables: Record<string, any[]>, take: () => any) {
   };
   const rpc = async (name: string, args: any) => {
     calls.push([name, args]);
-    if (name === 'line_oa_kit_sec_take') return { data: take() };
-    if (name === 'line_oa_kit_sec_user') {
-      if (!tables.line_oa_kit_sec_users.some((u) => u.line_user_id === args.p_user)) tables.line_oa_kit_sec_users.push({ line_user_id: args.p_user, settings: {} });
-      return { data: tables.line_oa_kit_sec_users.find((u) => u.line_user_id === args.p_user) };
+    if (name === 'pico_take') return { data: take() };
+    if (name === 'pico_user') {
+      if (!tables.pico_users.some((u) => u.line_user_id === args.p_user)) tables.pico_users.push({ line_user_id: args.p_user, settings: {} });
+      return { data: tables.pico_users.find((u) => u.line_user_id === args.p_user) };
     }
     return { data: null };
   };
@@ -56,10 +56,10 @@ function fakeDb(tables: Record<string, any[]>, take: () => any) {
 function world(paid = [A, B]) {
   const tables: Record<string, any[]> = {
     line_oa_kit_subscriptions: paid.map((s) => ({ line_subject: s, status: 'active', paid_until: '2027-01-01' })),
-    line_oa_kit_sec_users: [{ line_user_id: A, ref_code: 'AAAA' }, { line_user_id: B, ref_code: 'BBBB' }, { line_user_id: C, ref_code: 'CCCC' }],
-    line_oa_kit_sec_links: [],
-    line_oa_kit_sec_inbox: [],
-    line_oa_kit_sec_events: [
+    pico_users: [{ line_user_id: A, ref_code: 'AAAA' }, { line_user_id: B, ref_code: 'BBBB' }, { line_user_id: C, ref_code: 'CCCC' }],
+    pico_links: [],
+    pico_inbox: [],
+    pico_events: [
       { id: 1, line_user_id: A, kind: 'event', day: '2026-12-19', time: '10:00', title: '開會', archived: false },
       { id: 2, line_user_id: A, kind: 'event', day: '2026-12-19', time: '19:00', title: '聚餐', archived: false },
       { id: 3, line_user_id: A, kind: 'event', day: '2026-12-20', time: '', title: '別天', archived: false },
@@ -82,11 +82,11 @@ test('串接: by 會員碼, the other side agrees, then both ways with their own
   const id = inv.body.invites[0].id;
   const ok = await act(B, { action: 'sec_link_accept', id, nickname: '小華' });
   assert.deepEqual(ok.body.links.map((l: any) => [l.status, l.name]), [['active', '小華']]);
-  assert.deepEqual(tables.line_oa_kit_sec_links.map((l) => l.status), ['active', 'active']);
+  assert.deepEqual(tables.pico_links.map((l) => l.status), ['active', 'active']);
   // Removing on one side removes both.
   const mine = (await act(A, { action: 'sec_links' })).body.links[0];
   await act(A, { action: 'sec_link_remove', id: mine.id });
-  assert.equal(tables.line_oa_kit_sec_links.length, 0);
+  assert.equal(tables.pico_links.length, 0);
 });
 
 test('串接 is for members on both sides; a wrong code or one\'s own is refused', async () => {
@@ -108,16 +108,16 @@ test('皮可 sends to a linked friend; it waits in 收到的訊息 until they ag
   assert.match(await sendShare(db, A, { to: '小張', what: 'copy_day', day: '2026-12-19', time: '', title: '' }, NOW), /2 筆行程傳給小張/);
   assert.match(await sendShare(db, A, { to: '小張', what: 'event', day: '2026-12-11', time: '', title: '一起去看電影' }, NOW), /1 筆行程/);
   assert.match(await sendShare(db, A, { to: '張', what: 'todo', day: '', time: '', title: '幫我買個雞腿便當' }, NOW), /1 筆待辦傳給小張/);
-  assert.equal(tables.line_oa_kit_sec_inbox.length, 4);
+  assert.equal(tables.pico_inbox.length, 4);
   // Nothing is in B's own records before they agree.
-  assert.equal(tables.line_oa_kit_sec_events.filter((e) => e.line_user_id === B).length, 0);
+  assert.equal(tables.pico_events.filter((e) => e.line_user_id === B).length, 0);
   const got = (await act(B, { action: 'sec_inbox' })).body.received;
   assert.deepEqual(got.map((r: any) => [r.who, r.kind, r.status]).sort(), [['小華', 'event', 'pending'], ['小華', 'event', 'pending'], ['小華', 'event', 'pending'], ['小華', 'todo', 'pending']]);
   const todo = got.find((r: any) => r.kind === 'todo');
   const ev = got.filter((r: any) => r.kind === 'event').map((r: any) => r.id);
   await act(B, { action: 'sec_inbox_decide', ids: ev, accept: true });
   await act(B, { action: 'sec_inbox_decide', ids: [todo.id], accept: false });
-  const mineB = tables.line_oa_kit_sec_events.filter((e) => e.line_user_id === B);
+  const mineB = tables.pico_events.filter((e) => e.line_user_id === B);
   assert.deepEqual(mineB.map((e) => [e.day, e.time, e.title, e.source_kind, e.source_name]).sort(), [['2026-12-11', '', '一起去看電影', 'friend', '小華'], ['2026-12-19', '10:00', '開會', 'friend', '小華'], ['2026-12-19', '19:00', '聚餐', 'friend', '小華']]);
   // The morning reminder tells A about the answers once; the page shows them too.
   const news = await inboxNews(db, [A, B], NOW);
@@ -132,9 +132,9 @@ test('皮可 sends to a linked friend; it waits in 收到的訊息 until they ag
 
 test('收到的訊息: a waiting item older than 7 days expires and cannot be accepted', async () => {
   const { tables, act } = world();
-  tables.line_oa_kit_sec_inbox.push({ id: 9, from_user: A, to_user: B, kind: 'memo', day: null, time: '', title: '舊的', status: 'pending', created_at: '2026-11-20T00:00:00Z' });
+  tables.pico_inbox.push({ id: 9, from_user: A, to_user: B, kind: 'memo', day: null, time: '', title: '舊的', status: 'pending', created_at: '2026-11-20T00:00:00Z' });
   const got = (await act(B, { action: 'sec_inbox' })).body.received;
   assert.equal(got[0].status, 'expired');
   await act(B, { action: 'sec_inbox_decide', ids: [9], accept: true });
-  assert.equal(tables.line_oa_kit_sec_events.filter((e) => e.line_user_id === B).length, 0);
+  assert.equal(tables.pico_events.filter((e) => e.line_user_id === B).length, 0);
 });

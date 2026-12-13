@@ -291,7 +291,7 @@ test('platform metadata rejects wrong channel and never returns credentials', as
 });
 test('chat preview is enabled only for the exact approved assistant endpoint with readiness', async () => {
   const seen: string[] = [];
-  const endpoint = 'https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-assistant';
+  const endpoint = 'https://pcqdwmxlsvfsaofmzcrx.supabase.co/functions/v1/line-assistant';
   const fetcher: typeof fetch = async (url) => {
     const u = String(url);
     seen.push(u);

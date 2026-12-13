@@ -79,10 +79,10 @@ export function groupRows(out: any, m: GroupMember) {
 export async function digestMember(db: any, aiKey: string, m: GroupMember, now = Date.now(), fetcher: typeof fetch = fetch) {
   const done = { items: 0, notes: 0 };
   const wants = [m.features?.calendar && 'calendar', m.features?.todo && 'todo', m.tally && `tally: ${m.tally}`].filter(Boolean);
-  const mark = () => db.from('line_oa_kit_sec_group_members').update({ digested_at: new Date(now).toISOString() }).eq('id', m.id);
+  const mark = () => db.from('pico_group_members').update({ digested_at: new Date(now).toISOString() }).eq('id', m.id);
   if (!wants.length) return (await mark(), done);
   const { data: msgs } = await db
-    .from('line_oa_kit_sec_group_msgs')
+    .from('pico_group_msgs')
     .select('sender,text,created_at')
     .eq('group_id', m.group_id)
     .gt('created_at', m.digested_at)
@@ -106,13 +106,13 @@ export async function digestMember(db: any, aiKey: string, m: GroupMember, now =
   if (!out) return null;
   const rows = groupRows(out, m);
   if (rows.length) {
-    const { error } = await db.from('line_oa_kit_sec_inbox').insert(rows);
+    const { error } = await db.from('pico_inbox').insert(rows);
     if (error) return null;
     done.items = rows.length;
   }
   const body = String(out?.tally?.body ?? '').trim().slice(0, 1500);
   if (m.tally && body) {
-    await db.from('line_oa_kit_sec_group_notes').insert([{ group_id: m.group_id, line_user_id: m.line_user_id, title: clip(out.tally.title, 60) || m.tally, body }]);
+    await db.from('pico_group_notes').insert([{ group_id: m.group_id, line_user_id: m.line_user_id, title: clip(out.tally.title, 60) || m.tally, body }]);
     done.notes = 1;
   }
   await mark();
@@ -122,7 +122,7 @@ export async function digestMember(db: any, aiKey: string, m: GroupMember, now =
 /** 整理時間: every group of the members whose time it is (paid members only). */
 export async function groupTick(db: any, aiKey: string, due: string[], now = Date.now(), fetcher: typeof fetch = fetch) {
   if (!due.length) return 0;
-  const { data } = await db.from('line_oa_kit_sec_group_members').select(MEMBER_COLS).in('line_user_id', due).limit(200);
+  const { data } = await db.from('pico_group_members').select(MEMBER_COLS).in('line_user_id', due).limit(200);
   const list = (data ?? []) as GroupMember[];
   let n = 0;
   for (let i = 0; i < list.length; i += 4)
@@ -133,18 +133,18 @@ export async function groupTick(db: any, aiKey: string, due: string[], now = Dat
 /** Group messages: 24 hours, or 7 days in a group where a bound member keeps them; 整理結果 30 days. */
 export async function groupCleanup(db: any, now = Date.now()) {
   const ago = (h: number) => new Date(now - h * 3600000).toISOString();
-  const { data: keep } = await db.from('line_oa_kit_sec_group_members').select('group_id').eq('keep7', true).limit(2000);
+  const { data: keep } = await db.from('pico_group_members').select('group_id').eq('keep7', true).limit(2000);
   const kept = [...new Set((keep ?? []).map((k: any) => k.group_id as string))];
-  await db.from('line_oa_kit_sec_group_msgs').delete().lt('created_at', ago(7 * 24));
-  let q = db.from('line_oa_kit_sec_group_msgs').delete().lt('created_at', ago(24));
+  await db.from('pico_group_msgs').delete().lt('created_at', ago(7 * 24));
+  let q = db.from('pico_group_msgs').delete().lt('created_at', ago(24));
   if (kept.length) q = q.not('group_id', 'in', `(${kept.map((g) => `"${g}"`).join(',')})`);
   await q;
-  await db.from('line_oa_kit_sec_group_notes').delete().lt('created_at', ago(30 * 24));
+  await db.from('pico_group_notes').delete().lt('created_at', ago(30 * 24));
 }
 
 /** 「整理」 in the friend's own chat: their groups too (paid members' bindings only exist). */
 export async function groupsNow(db: any, aiKey: string, userId: string, now = Date.now(), fetcher: typeof fetch = fetch) {
-  const { data } = await db.from('line_oa_kit_sec_group_members').select(MEMBER_COLS).eq('line_user_id', userId).limit(20);
+  const { data } = await db.from('pico_group_members').select(MEMBER_COLS).eq('line_user_id', userId).limit(20);
   let items = 0;
   for (const m of (data ?? []) as GroupMember[]) items += (await digestMember(db, aiKey, m, now, fetcher))?.items ?? 0;
   return items;

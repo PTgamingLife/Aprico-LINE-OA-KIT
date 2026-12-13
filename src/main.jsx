@@ -16,7 +16,8 @@ import { menuCellStyle } from './backgrounds.ts';
 import { renderTrialMenu } from './trial-canvas.js';
 import { TRIAL_CHAT } from './trial-model.ts';
 import './trial.css';
-const API = 'https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-studio';
+import { APRICO_STUDIO_API } from './aprico-api.js';
+const API = APRICO_STUDIO_API;
 // The 版本更新 card opens build.html?update=1; the flag survives the GitHub sign-in round trip.
 const isUpdate = () => {
   try {

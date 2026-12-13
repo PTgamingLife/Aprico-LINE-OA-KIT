@@ -1,6 +1,6 @@
 // Aprico 專注訓練 — LINE 登入(Aprico LIFF)與雲端(line-oa-kit-studio:fq_load / fq_save / km_*)
 const FQ_LIFF_ID = "2012197506-Vmb4O5iT"; // 與 member.html 相同
-const FQ_API_URL = "https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-studio";
+const FQ_API_URL = "https://pcqdwmxlsvfsaofmzcrx.supabase.co/functions/v1/line-oa-kit-studio";
 
 let fq_liff = null;
 let fq_sync_timer = 0;

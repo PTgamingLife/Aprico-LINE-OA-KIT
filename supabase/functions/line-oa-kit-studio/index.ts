@@ -3,6 +3,7 @@ import { MEMBER_ACTIONS, memberAction } from '../_shared/aprico-member.ts';
 import { KM_ACTIONS, kmAction } from '../_shared/aprico-km.ts';
 import { SV_ACTIONS, svAction, svWorker, type SvEnv } from '../_shared/aprico-sv.ts';
 import { VAULT_ACTIONS, vaultAction } from '../_shared/aprico-vault.ts';
+import { picoDbFor } from '../_shared/pico-db.ts';
 import { CENTER_LIFF } from '../../../src/center-menu.ts';
 import { IC_ACTIONS, icAction } from '../_shared/aprico-iching-liff.ts';
 import { icsFeed } from '../_shared/aprico-sec-ics.ts';
@@ -236,15 +237,17 @@ Deno.serve(async (req: Request) => {
       );
     if (BILLING_ACTIONS.includes(b.action))
       return await billingAction(b, db, identity.sub, response, (k) => Deno.env.get(k));
-    if (IC_ACTIONS.includes(b.action)) return await icAction(b, db, identity.sub, response, Deno.env.get('ANTHROPIC_API_KEY') || '');
+    if (IC_ACTIONS.includes(b.action))
+      return await icAction(b, await picoDbFor(db, identity.sub), identity.sub, response, Deno.env.get('ANTHROPIC_API_KEY') || '');
     if (KM_ACTIONS.includes(b.action))
       return await kmAction(b, db, identity.sub, response, Deno.env.get('ANTHROPIC_API_KEY') || '', Date.now(), fetch, {
         owner: Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '',
         name: typeof identity.name === 'string' ? identity.name : '',
       });
-    if (VAULT_ACTIONS.includes(b.action)) return await vaultAction(b, db, identity.sub, response);
+    if (VAULT_ACTIONS.includes(b.action)) return await vaultAction(b, await picoDbFor(db, identity.sub), identity.sub, response);
     if (SV_ACTIONS.includes(b.action)) return await svAction(b, db, identity.sub, response, svEnv());
-    if (MEMBER_ACTIONS.includes(b.action)) return await memberAction(b, db, identity.sub, response, typeof identity.name === 'string' ? identity.name : '');
+    if (MEMBER_ACTIONS.includes(b.action))
+      return await memberAction(b, await picoDbFor(db, identity.sub), identity.sub, response, typeof identity.name === 'string' ? identity.name : '', db);
     if (['learning_list', 'learning_complete', 'learning_quiz'].includes(b.action))
       return await learningAction(b, db, identity.sub, response);
     if (['trial_apply', 'trial_config', 'trial_exit'].includes(b.action))

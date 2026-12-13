@@ -8,8 +8,9 @@ import { RECORD_VIEWS, secretaryTab } from './member-secretary.js';
 import { groupView } from './member-group.js';
 import { svView } from './member-sv.js';
 import { vaultView } from './member-vault.js';
+import { APRICO_STUDIO_API } from './aprico-api.js';
 const LIFF_ID = '2012197506-Vmb4O5iT';
-const API = 'https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-studio';
+const API = APRICO_STUDIO_API;
 const OA_ADD = 'https://line.me/R/ti/p/@228srwlt';
 const TABS = [
   ['member', '會員中心'],

@@ -32,7 +32,7 @@ const sha256 = async (text: string) =>
 /** 待辦備忘: to-dos, memos and 定時提醒; `stash` = the 庫存 (archived) ones. */
 async function notes(db: any, subject: string, stash: boolean, respond: Respond) {
   const { data, error } = await db
-    .from('line_oa_kit_sec_events')
+    .from('pico_events')
     .select('id,kind,day,time,title,created_at')
     .eq('line_user_id', subject)
     .in('kind', NOTE_KINDS)
@@ -47,17 +47,21 @@ async function notes(db: any, subject: string, stash: boolean, respond: Respond)
 const memories = async (db: any, subject: string, respond: Respond) =>
   respond({ memories: await memoriesOf(db, subject, 300) });
 
-export async function memberAction(b: any, db: any, subject: string, respond: Respond, name = '') {
-  if (SHARE_ACTIONS.includes(b.action)) return shareAction(b, db, subject, name, respond);
-  if (INVITE_ACTIONS.includes(b.action)) return inviteAction(b, db, subject, name, respond);
+/**
+ * `db` is the caller's isolated handle (pico_* tables limited to `subject` by RLS). `shared` is the
+ * server handle, used only where one action must touch two people's rows (friends, invites, groups).
+ */
+export async function memberAction(b: any, db: any, subject: string, respond: Respond, name = '', shared: any = db) {
+  if (SHARE_ACTIONS.includes(b.action)) return shareAction(b, shared, subject, name, respond);
+  if (INVITE_ACTIONS.includes(b.action)) return inviteAction(b, shared, subject, name, respond);
   if (EVENT_ACTIONS.includes(b.action)) return eventAction(b, db, subject, respond);
-  if (NOTE_ACTIONS.includes(b.action)) return noteAction(b, db, subject, respond);
+  if (NOTE_ACTIONS.includes(b.action)) return noteAction(b, shared, subject, respond);
   if (GCAL_ACTIONS.includes(b.action)) return gcalAction(b, db, subject, respond);
-  if (GROUP_ACTIONS.includes(b.action)) return groupAction(b, db, subject, respond);
+  if (GROUP_ACTIONS.includes(b.action)) return groupAction(b, shared, subject, respond);
   if (b.action === 'sec_memories') return memories(db, subject, respond);
   if (b.action === 'sec_forget') {
     // Forget one fact, or a whole 主題 of a 類別; only the friend's own.
-    let q = db.from('line_oa_kit_sec_memories').delete().eq('line_user_id', subject);
+    let q = db.from('pico_memories').delete().eq('line_user_id', subject);
     if (Number.isSafeInteger(b.id) && b.id > 0) q = q.eq('id', b.id);
     else if ((MEMORY_CATEGORIES as readonly string[]).includes(b.category) && typeof b.topic === 'string' && b.topic.length > 0 && b.topic.length <= 12)
       q = q.eq('category', b.category).eq('topic', b.topic);
@@ -71,7 +75,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
     // A long press moves one item to 庫存 or back; only the friend's own notes.
     if (!Number.isSafeInteger(b.id) || b.id < 1 || typeof b.archived !== 'boolean') return respond({ error: '資料格式不正確' }, 400);
     const { error } = await db
-      .from('line_oa_kit_sec_events')
+      .from('pico_events')
       .update({ archived: b.archived })
       .eq('id', b.id)
       .eq('line_user_id', subject)
@@ -84,7 +88,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
     // A piece's 設定 (整理時間, 行事曆 / 待辦備忘 reminders and 版型), whether Aprico sends
     // reminders and whether to use it with their own OA. Only what is sent changes; the three
     // features themselves are fixed.
-    const { data: user } = await db.rpc('line_oa_kit_sec_user', { p_user: subject });
+    const { data: user } = await db.rpc('pico_user', { p_user: subject });
     const old = secSettings(user?.settings);
     const b2 = b.settings && typeof b.settings === 'object' ? b.settings : {};
     const pick = (k: 'remind' | 'here' | 'ownPaused') => (typeof b2[k] === 'boolean' ? b2[k] : old[k]);
@@ -99,12 +103,12 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
       ownPaused: pick('ownPaused'),
       moved: old.moved,
     };
-    const { error } = await db.from('line_oa_kit_sec_users').update({ settings }).eq('line_user_id', subject);
+    const { error } = await db.from('pico_users').update({ settings }).eq('line_user_id', subject);
     if (error) return respond({ error: '暫時無法儲存，請稍後再試' }, 503);
     return respond({ settings });
   }
   if (b.action === 'sec_gift') {
-    const { data, error } = await db.rpc('line_oa_kit_sec_gift', { p_user: subject });
+    const { data, error } = await db.rpc('pico_gift', { p_user: subject });
     if (error) return respond({ error: '暫時無法打開，請稍後再試' }, 503);
     if (!data?.ok) return respond({ error: '禮物光球還不能打開：先推薦 1 位朋友，而且只能打開一次。' }, 409);
   }
@@ -113,20 +117,21 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
     if (!text || text.length > 500) return respond({ error: '請輸入 1 到 500 個字' }, 400);
     const since = new Date(Date.now() - 86400000).toISOString();
     const { count } = await db
-      .from('line_oa_kit_sec_reports')
+      .from('pico_messages')
       .select('id', { count: 'exact', head: true })
+      .eq('kind', 'report')
       .eq('line_user_id', subject)
       .gte('created_at', since);
     if ((count ?? 0) >= 5) return respond({ error: '今天已經回報 5 則了，明天再告訴我們。' }, 429);
-    const { error } = await db.from('line_oa_kit_sec_reports').insert({ line_user_id: subject, text });
+    const { error } = await db.from('pico_messages').insert({ line_user_id: subject, kind: 'report', text });
     if (error) return respond({ error: '暫時無法送出，請稍後再試' }, 503);
     return respond({ ok: true });
   }
   const [{ data: user, error }, { data: quota }, { data: take }, github, key, { data: events }, waiting] =
     await Promise.all([
-      db.rpc('line_oa_kit_sec_user', { p_user: subject }),
+      db.rpc('pico_user', { p_user: subject }),
       db.rpc('line_oa_kit_quota_status', { p_subject: subject }),
-      db.rpc('line_oa_kit_sec_take', { p_user: subject, p_commit: false }),
+      db.rpc('pico_take', { p_user: subject, p_commit: false }),
       db
         .from('line_oa_kit_github_connections')
         .select('full_name') // the App is removed after each build, so any row means a repo was linked
@@ -141,7 +146,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
         .limit(1)
         .maybeSingle(),
       db
-        .from('line_oa_kit_sec_events')
+        .from('pico_events')
         .select(EVENT_COLS)
         .eq('line_user_id', subject)
         .eq('kind', 'event')
@@ -151,7 +156,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
         .order('time', { ascending: true })
         .limit(300),
       db
-        .from('line_oa_kit_sec_inbox')
+        .from('pico_inbox')
         .select('id', { count: 'exact', head: true })
         .eq('to_user', subject)
         .eq('status', 'pending')
@@ -195,7 +200,7 @@ export async function useTick(req: Request, db: any) {
   const tick = req.headers.get('x-sec-tick') ?? '';
   if (!/^[a-f0-9]{64}$/.test(tick)) return false;
   const { data: used } = await db
-    .from('line_oa_kit_sec_ticks')
+    .from('pico_ticks')
     .delete()
     .eq('token_hash', await sha256(tick))
     .gt('expires_at', new Date().toISOString())
@@ -214,8 +219,9 @@ export async function reportDigest(
 ) {
   if (!(await useTick(req, db))) return Response.json({ error: 'unauthorized' }, { status: 401 });
   const { data: rows } = await db
-    .from('line_oa_kit_sec_reports')
+    .from('pico_messages')
     .select('id,text')
+    .eq('kind', 'report')
     .is('digested_at', null)
     .order('created_at', { ascending: true })
     .limit(100);
@@ -230,7 +236,7 @@ export async function reportDigest(
     { type: 'text', text: `📮 今日問題回報（${rows.length} 則）\n\n${summary}`.slice(0, 4900) },
   ]);
   await db
-    .from('line_oa_kit_sec_reports')
+    .from('pico_messages')
     .update({ digested_at: new Date().toISOString() })
     .in('id', rows.map((x: any) => x.id));
   return Response.json({ reports: rows.length });

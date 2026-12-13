@@ -29,7 +29,7 @@ export async function gcalSync(db: any, subject: string, url: string, now = Date
   const feed = read ?? (await readFeed(url, fetcher));
   const stamp = new Date(now).toISOString();
   if ('error' in feed) {
-    await db.from('line_oa_kit_sec_gcal').update({ synced_at: stamp, error: feed.error }).eq('line_user_id', subject);
+    await db.from('pico_gcal').update({ synced_at: stamp, error: feed.error }).eq('line_user_id', subject);
     return { error: feed.error };
   }
   const today = dayOf(now);
@@ -37,7 +37,7 @@ export async function gcalSync(db: any, subject: string, url: string, now = Date
   const from = addDays(today, -GCAL_PAST_DAYS);
   const to = addDays(today, GCAL_AHEAD_DAYS);
   const { data: had } = await db
-    .from('line_oa_kit_sec_events')
+    .from('pico_events')
     .select('id,ext_uid,day,time,end_time,title,location')
     .eq('line_user_id', subject)
     .eq('source_kind', 'google')
@@ -55,23 +55,23 @@ export async function gcalSync(db: any, subject: string, url: string, now = Date
     old.delete(r.ext_uid);
     if (FIELDS.some((k) => (o[k] ?? '') !== r[k as keyof GcalRow])) {
       const patch = Object.fromEntries(FIELDS.map((k) => [k, r[k as keyof GcalRow]]));
-      const { error } = await db.from('line_oa_kit_sec_events').update(patch).eq('id', o.id).eq('line_user_id', subject);
+      const { error } = await db.from('pico_events').update(patch).eq('id', o.id).eq('line_user_id', subject);
       failed ||= Boolean(error);
     }
   }
-  if (add.length) failed ||= Boolean((await db.from('line_oa_kit_sec_events').insert(add)).error);
+  if (add.length) failed ||= Boolean((await db.from('pico_events').insert(add)).error);
   // Gone from Google (within the window): gone here too.
   const gone = [...old.values()].filter((o) => o.day <= to).map((o) => o.id);
-  if (gone.length) failed ||= Boolean((await db.from('line_oa_kit_sec_events').delete().eq('line_user_id', subject).eq('source_kind', 'google').in('id', gone)).error);
+  if (gone.length) failed ||= Boolean((await db.from('pico_events').delete().eq('line_user_id', subject).eq('source_kind', 'google').in('id', gone)).error);
   const error = failed ? '有些行程暫時沒存進來，下一次同步會再補上。' : '';
-  await db.from('line_oa_kit_sec_gcal').update({ synced_at: stamp, error, count: rows.length }).eq('line_user_id', subject);
+  await db.from('pico_gcal').update({ synced_at: stamp, error, count: rows.length }).eq('line_user_id', subject);
   return failed ? { error } : { count: rows.length };
 }
 
 /** The tick: the links not read for an hour, a few at a time (members only). */
 export async function gcalTick(db: any, now = Date.now(), fetcher: typeof fetch = fetch) {
   const { data } = await db
-    .from('line_oa_kit_sec_gcal')
+    .from('pico_gcal')
     .select('line_user_id,url,synced_at')
     .lt('synced_at', new Date(now - GCAL_EVERY_MS).toISOString())
     .order('synced_at', { ascending: true })
@@ -79,7 +79,7 @@ export async function gcalTick(db: any, now = Date.now(), fetcher: typeof fetch 
   let done = 0;
   for (const g of (data ?? []) as any[]) {
     if (!(await isPaidMember(db, g.line_user_id, now))) {
-      await db.from('line_oa_kit_sec_gcal').update({ synced_at: new Date(now).toISOString(), error: '會員到期，暫停同步。' }).eq('line_user_id', g.line_user_id);
+      await db.from('pico_gcal').update({ synced_at: new Date(now).toISOString(), error: '會員到期，暫停同步。' }).eq('line_user_id', g.line_user_id);
       continue;
     }
     await gcalSync(db, g.line_user_id, g.url, now, fetcher).catch(() => null);
@@ -93,7 +93,7 @@ const view = (g: any) => (g ? { url: gcalMask(g.url), syncedAt: g.synced_at, err
 /** sec_gcal_get / sec_gcal_set (url, or '' to stop and remove the Google 行程) / sec_gcal_sync. */
 export async function gcalAction(b: any, db: any, subject: string, respond: Respond, now = Date.now(), fetcher: typeof fetch = fetch) {
   if (!(await isPaidMember(db, subject, now))) return respond({ error: '讀入 Google 行事曆是會員功能。' }, 403);
-  const table = () => db.from('line_oa_kit_sec_gcal');
+  const table = () => db.from('pico_gcal');
   const { data: g } = await table().select('url,synced_at,error,count').eq('line_user_id', subject).limit(1).maybeSingle();
   if (b.action === 'sec_gcal_get') return respond({ gcal: view(g) });
   if (b.action === 'sec_gcal_sync') {
@@ -105,7 +105,7 @@ export async function gcalAction(b: any, db: any, subject: string, respond: Resp
   }
   // sec_gcal_set
   if (b.url === '') {
-    await db.from('line_oa_kit_sec_events').delete().eq('line_user_id', subject).eq('source_kind', 'google').gte('day', addDays(dayOf(now), -GCAL_PAST_DAYS));
+    await db.from('pico_events').delete().eq('line_user_id', subject).eq('source_kind', 'google').gte('day', addDays(dayOf(now), -GCAL_PAST_DAYS));
     const { error } = await table().delete().eq('line_user_id', subject);
     return error ? respond({ error: '暫時無法取消，請稍後再試' }, 503) : respond({ gcal: null });
   }

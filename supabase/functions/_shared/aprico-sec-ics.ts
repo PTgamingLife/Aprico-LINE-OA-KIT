@@ -54,12 +54,12 @@ export async function isPaidMember(db: any, subject: string, now = Date.now()) {
 /** Member action sec_ics_link / sec_ics_reset: the friend's links (a new token on reset). */
 export async function icsAction(action: string, db: any, subject: string, respond: (d: unknown, s?: number) => Response) {
   if (!(await isPaidMember(db, subject))) return respond({ error: '同步到手機行事曆是會員功能。' }, 403);
-  await db.rpc('line_oa_kit_sec_user', { p_user: subject });
-  const { data: u } = await db.from('line_oa_kit_sec_users').select('ics_token').eq('line_user_id', subject).limit(1).maybeSingle();
+  await db.rpc('pico_user', { p_user: subject });
+  const { data: u } = await db.from('pico_users').select('ics_token').eq('line_user_id', subject).limit(1).maybeSingle();
   let token: string = TOKEN.test(u?.ics_token ?? '') ? u.ics_token : '';
   if (!token || action === 'sec_ics_reset') {
     token = newToken();
-    const { error } = await db.from('line_oa_kit_sec_users').update({ ics_token: token }).eq('line_user_id', subject);
+    const { error } = await db.from('pico_users').update({ ics_token: token }).eq('line_user_id', subject);
     if (error) return respond({ error: '暫時無法產生連結，請稍後再試' }, 503);
   }
   return respond(icsLinks(feedUrl(token)));
@@ -74,11 +74,11 @@ export async function icsFeed(url: URL, db: any, now = Date.now()) {
   const one = url.searchParams.get('event');
   const notFound = new Response('not found', { status: 404 });
   if (!TOKEN.test(token) || (one !== null && !/^\d{1,15}$/.test(one))) return notFound;
-  const { data: u } = await db.from('line_oa_kit_sec_users').select('line_user_id').eq('ics_token', token).limit(1).maybeSingle();
+  const { data: u } = await db.from('pico_users').select('line_user_id').eq('ics_token', token).limit(1).maybeSingle();
   if (!u?.line_user_id) return notFound;
   let events: Event[] = [];
   if (await isPaidMember(db, u.line_user_id, now)) {
-    let q = db.from('line_oa_kit_sec_events').select('id,day,time,end_time,title,location,note').eq('line_user_id', u.line_user_id).eq('kind', 'event').neq('source_kind', 'google').eq('archived', false);
+    let q = db.from('pico_events').select('id,day,time,end_time,title,location,note').eq('line_user_id', u.line_user_id).eq('kind', 'event').neq('source_kind', 'google').eq('archived', false);
     q = one !== null ? q.eq('id', Number(one)) : q.gte('day', new Date(now - 31 * 86400000).toISOString().slice(0, 10)).order('day', { ascending: true });
     const { data } = await q.limit(500);
     events = data ?? [];

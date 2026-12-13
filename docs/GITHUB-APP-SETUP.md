@@ -10,13 +10,13 @@
 | --- | --- |
 | GitHub App name | `Aprico AI Studio Builder`（全球名稱若已使用，增加品牌後綴） |
 | Homepage URL | `https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/` |
-| Callback URL | `https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-github` |
+| Callback URL | `https://pcqdwmxlsvfsaofmzcrx.supabase.co/functions/v1/line-oa-kit-github` |
 | Expire user authorization tokens | 保持啟用；後端會拒絕沒有到期時間的 OAuth Token |
 | Request user authorization during installation | 本版先不勾；使用者安裝後回建置中心按「連接我的 GitHub 帳號」 |
 | Device flow | 不啟用 |
 | Setup URL | 留空 |
 | Webhook Active | 勾選 |
-| Webhook URL | `https://hhcubvixldieuwdeqnwc.supabase.co/functions/v1/line-oa-kit-github/webhook` |
+| Webhook URL | `https://pcqdwmxlsvfsaofmzcrx.supabase.co/functions/v1/line-oa-kit-github/webhook` |
 | Webhook Secret | 產生一組隨機高強度密碼；僅存 GitHub 與 Edge Secrets，不貼聊天 |
 | Where can this GitHub App be installed? | Any account（讓顧客可以安裝） |
 
@@ -39,7 +39,7 @@ Installation、Installation repositories 與 GitHub App authorization 由 GitHub
 
 ## 2. 儲存伺服器設定
 
-到 <https://supabase.com/dashboard/project/hhcubvixldieuwdeqnwc/functions/secrets> 新增：
+到 <https://supabase.com/dashboard/project/pcqdwmxlsvfsaofmzcrx/functions/secrets> 新增：
 
 | Secret 名稱 | 來源 |
 | --- | --- |
