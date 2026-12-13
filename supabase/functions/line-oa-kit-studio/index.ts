@@ -3,7 +3,6 @@ import { MEMBER_ACTIONS, memberAction } from '../_shared/aprico-member.ts';
 import { KM_ACTIONS, kmAction } from '../_shared/aprico-km.ts';
 import { SV_ACTIONS, svAction, svWorker, type SvEnv } from '../_shared/aprico-sv.ts';
 import { VAULT_ACTIONS, vaultAction } from '../_shared/aprico-vault.ts';
-import { picoDbFor } from '../_shared/pico-db.ts';
 import { CENTER_LIFF } from '../../../src/center-menu.ts';
 import { IC_ACTIONS, icAction } from '../_shared/aprico-iching-liff.ts';
 import { icsFeed } from '../_shared/aprico-sec-ics.ts';
@@ -11,7 +10,7 @@ import { OAW_ACTIONS, oawBuildAction } from '../_shared/oaw-build.ts';
 import { outwardOpen, outwardProject } from '../_shared/oaw-outward.ts';
 import { UPDATE_ACTIONS, oawUpdateAction } from '../_shared/oaw-update.ts';
 import { SECURITY_ACTIONS, oawSecurityAction } from '../_shared/oaw-security.ts';
-import { createClient } from 'npm:@supabase/supabase-js@2.116.0';
+import { apricoServiceClient, picoDbFor } from '../_shared/pico-db.ts';
 import { validateDraft } from '../../../src/model.ts';
 import {
   emptySetup,
@@ -91,7 +90,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   // 同步到手機行事曆: calendar apps GET the member's private feed (the token is the key).
   if (req.method === 'GET' && new URL(req.url).searchParams.has('sec_ics')) {
-    const service = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+    const service = apricoServiceClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
     return await icsFeed(new URL(req.url), service).catch(() => new Response('unavailable', { status: 503 }));
   }
   if (req.method !== 'POST') return response({ error: 'Method not allowed' }, 405);
@@ -135,7 +134,7 @@ Deno.serve(async (req: Request) => {
       const key = Deno.env.get('LINE_OA_KIT_SV_WORKER_KEY') || '';
       const given = req.headers.get('x-sv-key') || '';
       if (key.length < 32 || !(await sameKey(given, key))) return response({ error: 'forbidden' }, 403);
-      const service = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+      const service = apricoServiceClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
       return await svWorker(b, service, response, svEnv());
     }
     if (b.action === 'trial_info') {
@@ -218,7 +217,7 @@ Deno.serve(async (req: Request) => {
       identity.exp * 1000 <= Date.now()
     )
       return response({ error: '登入憑證不符' }, 401);
-    const db = createClient(
+    const db = apricoServiceClient(
       Deno.env.get('SUPABASE_URL')!,
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
       { auth: { persistSession: false, autoRefreshToken: false } },

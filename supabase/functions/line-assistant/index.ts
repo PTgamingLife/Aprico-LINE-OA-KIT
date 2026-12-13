@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2.116.0';
+import { apricoServiceClient } from '../_shared/pico-db.ts';
 import { validLineSignature, trialLine } from '../_shared/trial-line.ts';
 import { exitTrial } from '../_shared/trial-handler.ts';
 import { routeAssistantEvent } from '../_shared/assistant-trial.ts';
@@ -133,7 +133,7 @@ Deno.serve(async (req) => {
   if (!Array.isArray(payload.events) || payload.events.length > 100)
     return new Response('bad events', { status: 400 });
   const trialDb = trialAuthenticated
-    ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+    ? apricoServiceClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
         auth: { persistSession: false, autoRefreshToken: false },
       })
     : null;

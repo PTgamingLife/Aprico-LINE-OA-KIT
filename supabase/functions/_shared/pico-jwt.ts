@@ -18,13 +18,27 @@ export async function signPicoJwt(secret: string, lineUserId: string, now = Date
   return `${head}.${body}.${b64url(sig)}`;
 }
 
-/** One database handle: pico_* user tables go through `pico`, everything else through `service`. */
+/**
+ * One database handle. pico_* tables and pico_* RPCs live in the `pico` schema; pico_* user tables
+ * go through `pico` (the caller's pico_app client), system pico tables and everything else through
+ * `service`. Pass the same client twice for a server-only handle (see apricoDb).
+ */
 export function scopedDb(service: any, pico: any) {
+  const raw = service?.raw ?? service;
+  const picoRaw = pico?.raw ?? pico;
   return {
-    from: (table: string) => (isPicoUserTable(table) ? pico : service).from(table),
-    rpc: (...args: any[]) => service.rpc(...args),
+    raw,
+    from: (table: string) =>
+      table.startsWith('pico_')
+        ? (isPicoUserTable(table) ? picoRaw : raw).schema('pico').from(table)
+        : raw.from(table),
+    rpc: (name: string, ...args: any[]) =>
+      name.startsWith('pico_') ? raw.schema('pico').rpc(name, ...args) : raw.rpc(name, ...args),
     get storage() {
-      return service.storage;
+      return raw.storage;
     },
   };
 }
+
+/** Server handle (service_role) that still finds pico_* in the `pico` schema. */
+export const apricoDb = (service: any) => scopedDb(service, service);

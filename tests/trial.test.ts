@@ -140,7 +140,7 @@ test('integrated entrypoint validates raw platform and original assistant HMAC s
   };
   new Function(
     'Deno',
-    'createClient',
+    'apricoServiceClient',
     'validLineSignature',
     'trialLine',
     'exitTrial',

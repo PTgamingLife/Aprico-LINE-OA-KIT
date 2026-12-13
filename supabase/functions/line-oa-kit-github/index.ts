@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2.116.0';
+import { apricoServiceClient } from '../_shared/pico-db.ts';
 import {
   githubAction,
   githubCallbackAction,
@@ -38,7 +38,7 @@ Deno.serve(async (req: Request) => {
         })
       : new Response(JSON.stringify(v), { status, headers });
   const db = () =>
-    createClient(env('SUPABASE_URL')!, env('SUPABASE_SERVICE_ROLE_KEY')!, {
+    apricoServiceClient(env('SUPABASE_URL')!, env('SUPABASE_SERVICE_ROLE_KEY')!, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
   try {

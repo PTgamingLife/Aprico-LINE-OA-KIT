@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { isPicoUserTable, scopedDb, signPicoJwt } from '../supabase/functions/_shared/pico-jwt.ts';
+import { apricoDb, isPicoUserTable, scopedDb, signPicoJwt } from '../supabase/functions/_shared/pico-jwt.ts';
 
 const U = 'U' + 'a'.repeat(32);
 const dec = (p: string) => JSON.parse(Buffer.from(p, 'base64url').toString());
@@ -20,14 +20,29 @@ test('pico JWT fails closed: no secret or a malformed user id', async () => {
   await assert.rejects(signPicoJwt('x', 'C' + 'a'.repeat(32)), /bad_user/);
 });
 
-test('scoped db: pico_* user tables use the isolated client, the rest the server client', () => {
+test('scoped db: pico_* user tables use the isolated client in schema pico, the rest the server client', () => {
   const calls: string[] = [];
-  const mk = (who: string) => ({ from: (t: string) => calls.push(`${who}:${t}`), rpc: (n: string) => calls.push(`${who}:rpc:${n}`) });
+  const mk = (who: string) => ({
+    from: (t: string) => calls.push(`${who}:public.${t}`),
+    rpc: (n: string) => calls.push(`${who}:rpc:public.${n}`),
+    schema: (sc: string) => ({ from: (t: string) => calls.push(`${who}:${sc}.${t}`), rpc: (n: string) => calls.push(`${who}:rpc:${sc}.${n}`) }),
+  });
   const db = scopedDb(mk('service'), mk('pico'));
   for (const t of ['pico_events', 'pico_vault', 'pico_budget', 'pico_ticks', 'line_oa_kit_subscriptions']) db.from(t);
   db.rpc('pico_take');
-  assert.deepEqual(calls, ['pico:pico_events', 'pico:pico_vault', 'service:pico_budget', 'service:pico_ticks',
-    'service:line_oa_kit_subscriptions', 'service:rpc:pico_take']);
+  db.rpc('line_oa_kit_quota_status');
+  assert.deepEqual(calls, ['pico:pico.pico_events', 'pico:pico.pico_vault', 'service:pico.pico_budget', 'service:pico.pico_ticks',
+    'service:public.line_oa_kit_subscriptions', 'service:rpc:pico.pico_take', 'service:rpc:public.line_oa_kit_quota_status']);
   assert.equal(isPicoUserTable('pico_memories'), true);
   assert.equal(isPicoUserTable('line_oa_kit_designs'), false);
+});
+
+test('server handle: pico_* still resolve to schema pico, and wrapping twice keeps the raw client', () => {
+  const calls: string[] = [];
+  const raw = { from: (t: string) => calls.push(`public.${t}`), schema: (sc: string) => ({ from: (t: string) => calls.push(`${sc}.${t}`) }) };
+  const db = apricoDb(raw);
+  db.from('pico_users');
+  db.from('line_oa_kit_designs');
+  scopedDb(db, db).from('pico_events');
+  assert.deepEqual(calls, ['pico.pico_users', 'public.line_oa_kit_designs', 'pico.pico_events']);
 });
