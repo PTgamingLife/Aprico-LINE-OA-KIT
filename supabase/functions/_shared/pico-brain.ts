@@ -149,7 +149,15 @@ export async function catchUp(db: any, aiKey: string, brain: Brain, now: number,
     const { data: me } = await db.from('pico_memories').select('id,line_user_id,topic,fact').is('brain_at', null).order('id').limit(1);
     const { data: ms } = await db.from('pico_messages').select('id,line_user_id,text').is('brain_at', null).not('digested_at', 'is', null).order('id').limit(1);
     const userId = ev?.[0]?.line_user_id ?? me?.[0]?.line_user_id ?? ms?.[0]?.line_user_id;
-    if (!userId) break;
+    if (!userId) {
+      // 實體都抽完了：補還沒算向量的資料（不用 AI，只有向量費用）。
+      const [{ data: a }, { data: b }, { data: c }] = await Promise.all(
+        (['pico_events', 'pico_memories', 'pico_messages'] as const).map((t) => db.from(t).select('line_user_id').is('embedding', null).not('brain_at', 'is', null).limit(1)),
+      );
+      const who = a?.[0]?.line_user_id ?? b?.[0]?.line_user_id ?? c?.[0]?.line_user_id;
+      if (who) await embedPending(db, brain, who, 50);
+      break;
+    }
     const take = async (kind: Saved['kind'], cols: string, extra = (q: any) => q) =>
       ((await extra(db.from(TABLE[kind]).select(cols).eq('line_user_id', userId).is('brain_at', null)).order('id').limit(30)).data ?? []).map(
         (r: any) => ({ kind, id: r.id as number, title: (kind === 'memory' ? r.fact : kind === 'message' ? r.text : r.title) as string, text: embedText(kind, r) }),

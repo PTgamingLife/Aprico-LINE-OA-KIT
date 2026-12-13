@@ -154,6 +154,12 @@ test('補抽：一次一位使用者、標記已抽過、一天有上限', async
   assert.equal(tables.pico_ai_usage[0].purpose, 'backfill');
   // Nothing left: no AI call.
   assert.equal(await catchUp(db, 'k', { embed: async (t) => t.map(() => [1]) }, Date.parse('2026-12-04T04:30:00Z'), fetcher as any), 0);
+  // Everything extracted but a vector missing: only vectors are filled, no AI call.
+  tables.pico_events[0].embedding = null;
+  let calls2 = 0;
+  assert.equal(await catchUp(db, 'k', { embed: async (t) => t.map(() => [2]) }, Date.parse('2026-12-04T04:40:00Z'), (async () => (calls2++, new Response('{}'))) as any), 0);
+  assert.equal(calls2, 0);
+  assert.equal(tables.pico_events[0].embedding, '[2]');
   // Daily cap: 60 backfill calls today → nothing more, even with rows waiting.
   tables.pico_events.push({ id: 3, line_user_id: U, title: '游泳', location: '', note: '', brain_at: null, embedding: null });
   for (let i = 0; i < 60; i++) tables.pico_ai_usage.push({ purpose: 'backfill', at: '2026-12-04T03:00:00.000Z' });
