@@ -51,7 +51,9 @@ test('卜卦 data and rules: 64 hexagrams, 本卦 / 變卦, only the exact word 
   assert.equal(icBits([7, 8, 9, 6, 7, 8]), '101010');
   assert.equal(icChangedBits([7, 8, 9, 6, 7, 8]), '100110');
   assert.equal(icChangedBits([7, 8, 7, 8, 7, 8]), '');
-  assert.ok(ichingIsCommand(' 卜卦 ') && !ichingIsCommand('卜卦吧') && ichingIsPostback('sec_ic=yao') && !ichingIsPostback('ic=yao'));
+  assert.ok(['卜卦', ' 卜卦 ', '我想卜卦', '幫我卜卦！', '卜一卦', '想占卜', '我要算一卦', '今日一卦', '卜卦吧'].every(ichingIsCommand));
+  assert.ok(!['明天去廟裡卜卦', '卜卦好準', '昨天卜卦說要等'].some(ichingIsCommand));
+  assert.ok(ichingIsPostback('sec_ic=yao') && !ichingIsPostback('ic=yao'));
   // Every one of the 4096 casts gives a result card under LINE's size limit.
   let max = 0;
   for (let n = 0; n < 4096; n++) {
