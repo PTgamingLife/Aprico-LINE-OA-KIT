@@ -1,4 +1,4 @@
-import { apricoServiceClient } from '../_shared/pico-db.ts';
+import { apricoServiceClient, picoDbFor } from '../_shared/pico-db.ts';
 import { validLineSignature, trialLine } from '../_shared/trial-line.ts';
 import { exitTrial } from '../_shared/trial-handler.ts';
 import { routeAssistantEvent } from '../_shared/assistant-trial.ts';
@@ -138,6 +138,8 @@ Deno.serve(async (req) => {
         auth: { persistSession: false, autoRefreshToken: false },
       })
     : null;
+  // A verified LINE user's own handle (pico_app JWT): friend sharing and group actions act only as them.
+  const picoFor = (userId: string) => picoDbFor(trialDb, userId);
   const trialToken = Deno.env.get('LINE_OA_KIT_MESSAGING_ACCESS_TOKEN') || '';
   // Persist follow/unfollow before acknowledging LINE. Sending remains background
   // work. If persistence fails, return 503 so a redelivery can safely enroll again.
@@ -180,6 +182,7 @@ Deno.serve(async (req) => {
             (await groupGateway(e, {
               authenticated: trialAuthenticated,
               db: trialDb,
+              picoFor,
               aiKey: Deno.env.get('ANTHROPIC_API_KEY') || '',
               reply,
               pageUrl: `${MEMBER_URL}?tab=member&view=groups`,
@@ -226,6 +229,7 @@ Deno.serve(async (req) => {
             (await secretaryGateway(e, {
               authenticated: trialAuthenticated,
               db: trialDb,
+              picoFor,
               aiKey: Deno.env.get('ANTHROPIC_API_KEY') || '',
               operator: Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '',
               reply,

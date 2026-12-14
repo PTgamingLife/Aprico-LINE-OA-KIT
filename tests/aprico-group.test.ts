@@ -5,6 +5,7 @@ import { groupCleanup, groupRows, groupTick } from '../supabase/functions/_share
 import { memberAction } from '../supabase/functions/_shared/aprico-member.ts';
 import { shareAction } from '../supabase/functions/_shared/aprico-sec-share.ts';
 import { TIRED } from '../supabase/functions/_shared/aprico-sec-model.ts';
+import { picoShareRpc } from './pico-share-fake.ts';
 
 const U = 'U' + 'a'.repeat(32);
 const V = 'U' + 'b'.repeat(32);
@@ -12,9 +13,11 @@ const W = 'U' + 'c'.repeat(32);
 const G = 'C' + '1'.repeat(32);
 const NOW = Date.parse('2026-12-05T12:00:00Z'); // 20:00 in Taipei
 
-// A fake database: tables are arrays and filters are applied for real.
-function fakeDb(tables: Record<string, any[]>, take: (user: string) => any) {
+// A fake database: tables are arrays and filters are applied for real. `me`: the JWT's user for
+// the share / group functions (null = server).
+function fakeDb(tables: Record<string, any[]>, take: (user: string) => any, me: string | null = null) {
   const calls: any[] = [];
+  const fns = picoShareRpc(tables, me, { now: NOW });
   let nextId = 100;
   const from = (table: string) => {
     tables[table] ??= [];
@@ -28,7 +31,7 @@ function fakeDb(tables: Record<string, any[]>, take: (user: string) => any) {
       delete: () => ((mode = 'delete'), q),
       insert: async (v: any[]) => {
         for (const r of v) {
-          if (table === 'pico_group_msgs' && tables[table].some((x) => x.message_id === r.message_id)) return { error: { code: '23505' } };
+          if (table === 'pico_group_msgs' && tables[table].some((x) => x.message_id === r.message_id && x.line_user_id === r.line_user_id)) return { error: { code: '23505' } };
           tables[table].push({ id: nextId++, created_at: new Date(NOW).toISOString(), ...r });
         }
         return { error: null };
@@ -56,6 +59,8 @@ function fakeDb(tables: Record<string, any[]>, take: (user: string) => any) {
   };
   const rpc = async (name: string, args: any) => {
     calls.push([name, args]);
+    const done = await fns(name, args);
+    if (done) return done;
     if (name === 'pico_take') return { data: take(args.p_user) };
     return { data: null };
   };
@@ -82,7 +87,9 @@ function setup() {
     pico_links: [],
   };
   const allowed: Record<string, boolean> = { [U]: true, [V]: true };
-  const { db, calls } = fakeDb(tables, (u) => ({ allowed: allowed[u] ?? false, kind: 'member' }));
+  const take = (u: string) => ({ allowed: allowed[u] ?? false, kind: 'member' });
+  const { db, calls } = fakeDb(tables, take);
+  const dbFor = (u: string) => fakeDb(tables, take, u).db;
   const sent: any[] = [];
   const payloads: any[] = [];
   const seen: any[] = [];
@@ -90,6 +97,7 @@ function setup() {
   const deps = {
     authenticated: true,
     db,
+    picoFor: async (u: string) => dbFor(u),
     aiKey: 'k',
     fetcher: ai(payloads, seen) as any,
     now: () => NOW,
@@ -98,7 +106,7 @@ function setup() {
     memberName: async (_g: string, u: string) => names[u] ?? '',
     pageUrl: 'https://x/member.html?tab=member&view=groups',
   };
-  return { tables, db, calls, sent, payloads, seen, deps, allowed };
+  return { tables, db, dbFor, calls, sent, payloads, seen, deps, allowed };
 }
 const texts = (sent: any[]) => sent.map((m) => m.text);
 
@@ -127,7 +135,7 @@ test('群組: joining says hello; nothing is kept until a paid member binds with
 });
 
 test('群組整理: what the member turned on goes to their 訊息通知; a 自訂整理 is kept as a result', async () => {
-  const { tables, sent, payloads, seen, deps, db } = setup();
+  const { tables, sent, payloads, seen, deps, dbFor } = setup();
   await groupGateway(said(U, '皮可 加入'), deps);
   tables.pico_group_members[0].features = { calendar: true, todo: false, ai: true };
   tables.pico_group_members[0].tally = '統計便當';
@@ -147,7 +155,7 @@ test('群組整理: what the member turned on goes to their 訊息通知; a 自�
   assert.deepEqual(tables.pico_inbox.map((r) => [r.from_user, r.to_user, r.kind, r.day, r.time, r.end_time, r.location, r.title]), [[G, U, 'event', '2026-12-12', '18:00', '20:00', '活動中心', '醒獅團練習']]);
   assert.deepEqual(tables.pico_group_notes.map((n) => [n.title, n.body]), [['便當統計', '雞腿便當 x1（小華）\n共 1 個']]);
   // In 訊息通知 it says which group; agreed, it becomes the member's own 行程 with the group as 來源 (on the test's clock).
-  const call = async (b: any) => (await shareAction(b, db, U, '', (d: unknown, status = 200) => Response.json(d, { status }), NOW)).json();
+  const call = async (b: any) => (await shareAction(b, dbFor(U), U, '', (d: unknown, status = 200) => Response.json(d, { status }), NOW)).json();
   const box = await call({ action: 'sec_inbox' });
   assert.equal(box.received[0].who, '👥 醒獅團');
   assert.equal(box.received[0].place, '活動中心');
@@ -185,11 +193,11 @@ test('群組 AI 回覆: only for bound members with it on, from the group\'s mes
 });
 
 test('會員中心 👥 群組: own bindings only; save, leave; messages kept 24 hours or 7 days; 整理時間 runs it', async () => {
-  const { tables, db, deps, payloads } = setup();
+  const { tables, db, dbFor, deps, payloads } = setup();
   await groupGateway(said(U, '皮可 加入'), deps);
   await groupGateway(said(V, '皮可 加入'), deps);
   const call = async (b: any, who = U) => {
-    const r = await memberAction(b, db, who, (d: unknown, status = 200) => Response.json(d, { status }));
+    const r = await memberAction(b, dbFor(who), who, (d: unknown, status = 200) => Response.json(d, { status }));
     return { status: r.status, body: await r.json() };
   };
   const list = await call({ action: 'sec_groups' });
@@ -200,17 +208,22 @@ test('會員中心 👥 群組: own bindings only; save, leave; messages kept 24
   const saved = await call({ action: 'sec_group_save', id, calendar: true, todo: false, ai: false, keep7: true, tally: '  統計飲料  ' });
   assert.deepEqual([saved.body.groups[0].todo, saved.body.groups[0].ai, saved.body.groups[0].keep7, saved.body.groups[0].tally], [false, false, true, '統計飲料']);
   assert.equal((await call({ action: 'sec_group_save', id: vid, calendar: false })).status, 404);
-  // Cleanup: kept 7 days here (a member asked); 24 hours elsewhere.
+  // Cleanup: each member's own copy — 7 days for U here (U asked), 24 hours for V and elsewhere.
   const H = 'C' + '2'.repeat(32);
-  const old = (g: string, h: number) => ({ group_id: g, message_id: `${g}${h}`, text: 'x', created_at: new Date(NOW - h * 3600000).toISOString() });
-  tables.pico_group_msgs.push(old(G, 30), old(G, 200), old(H, 30), old(H, 2));
-  await groupCleanup(db, NOW);
-  assert.deepEqual(tables.pico_group_msgs.map((m) => m.message_id).sort(), [`${G}30`, `${H}2`]);
+  const old = (g: string, h: number, u: string) => ({ group_id: g, message_id: `${g}${h}`, line_user_id: u, sender_id: W, text: 'x', created_at: new Date(NOW - h * 3600000).toISOString() });
+  tables.pico_group_msgs.push(old(G, 30, U), old(G, 30, V), old(G, 200, U), old(H, 30, U), old(H, 2, U));
+  await groupCleanup(dbFor(U)).catch(() => {}); // members cannot run it
+  assert.equal(tables.pico_group_msgs.length, 5);
+  await groupCleanup(db);
+  assert.deepEqual(tables.pico_group_msgs.map((m) => [m.message_id, m.line_user_id]).sort(), [[`${G}30`, U], [`${H}2`, U]]);
   // 整理時間: only the members due now.
   tables.pico_group_members.forEach((m) => (m.digested_at = '2026-12-01T00:00:00Z'));
   payloads.push({ events: [{ date: '2026-12-12', time: '', end: '', title: '演出', location: '' }], todos: [], memos: [], tally: { title: '', body: '' } });
   assert.equal(await groupTick(db, 'k', [U], NOW, deps.fetcher), 1);
   assert.deepEqual(tables.pico_inbox.map((r) => r.to_user), [U]);
+  await call({ action: 'sec_group_leave', id: vid }); // not U's: nothing happens
+  assert.equal(tables.pico_group_members.length, 2);
   await call({ action: 'sec_group_leave', id });
   assert.deepEqual(tables.pico_group_members.map((m) => m.line_user_id), [V]);
+  assert.deepEqual(tables.pico_group_msgs.filter((m) => m.group_id === G && m.line_user_id === U), []); // U's copy went with them
 });

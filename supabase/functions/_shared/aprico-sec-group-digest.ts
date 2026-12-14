@@ -85,6 +85,7 @@ export async function digestMember(db: any, aiKey: string, m: GroupMember, now =
     .from('pico_group_msgs')
     .select('sender,text,created_at')
     .eq('group_id', m.group_id)
+    .eq('line_user_id', m.line_user_id) // this member's own copy
     .gt('created_at', m.digested_at)
     .order('created_at', { ascending: true })
     .limit(200);
@@ -104,16 +105,20 @@ export async function digestMember(db: any, aiKey: string, m: GroupMember, now =
     out = null;
   }
   if (!out) return null;
-  const rows = groupRows(out, m);
-  if (rows.length) {
-    const { error } = await db.from('pico_inbox').insert(rows);
-    if (error) return null;
+  const rows = groupRows(out, m).map(({ kind, day, time, end_time, location, title }) => ({ kind, day, time, end_time, location, title }));
+  const body = m.tally ? String(out?.tally?.body ?? '').trim().slice(0, 1500) : '';
+  if (rows.length || body) {
+    // Only into this member's own 訊息通知 / 整理結果 (the database checks they are bound to the group).
+    const { data, error } = await db.rpc('pico_group_digest_save', {
+      p_group: m.group_id,
+      p_member: m.line_user_id,
+      p_rows: rows,
+      p_note_title: body ? clip(out.tally.title, 60) || m.tally : '',
+      p_note_body: body,
+    });
+    if (error || !data?.ok) return null;
     done.items = rows.length;
-  }
-  const body = String(out?.tally?.body ?? '').trim().slice(0, 1500);
-  if (m.tally && body) {
-    await db.from('pico_group_notes').insert([{ group_id: m.group_id, line_user_id: m.line_user_id, title: clip(out.tally.title, 60) || m.tally, body }]);
-    done.notes = 1;
+    done.notes = body ? 1 : 0;
   }
   await mark();
   return done;
@@ -130,16 +135,9 @@ export async function groupTick(db: any, aiKey: string, due: string[], now = Dat
   return n;
 }
 
-/** Group messages: 24 hours, or 7 days in a group where a bound member keeps them; 整理結果 30 days. */
-export async function groupCleanup(db: any, now = Date.now()) {
-  const ago = (h: number) => new Date(now - h * 3600000).toISOString();
-  const { data: keep } = await db.from('pico_group_members').select('group_id').eq('keep7', true).limit(2000);
-  const kept = [...new Set((keep ?? []).map((k: any) => k.group_id as string))];
-  await db.from('pico_group_msgs').delete().lt('created_at', ago(7 * 24));
-  let q = db.from('pico_group_msgs').delete().lt('created_at', ago(24));
-  if (kept.length) q = q.not('group_id', 'in', `(${kept.map((g) => `"${g}"`).join(',')})`);
-  await q;
-  await db.from('pico_group_notes').delete().lt('created_at', ago(30 * 24));
+/** Group messages: each member's copy 24 hours, or 7 days when they keep them; 整理結果 30 days (system). */
+export async function groupCleanup(db: any) {
+  await db.rpc('pico_group_cleanup');
 }
 
 /** 「整理」 in the friend's own chat: their groups too (paid members' bindings only exist). */

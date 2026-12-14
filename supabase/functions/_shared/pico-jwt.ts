@@ -1,6 +1,11 @@
 // 皮可隔離的純函式（無外部套件，可在 Node 測試）：簽 pico_app JWT、依表名分流。
 const PICO_SYSTEM = new Set(['pico_budget', 'pico_ticks', 'pico_ai_usage']);
 export const isPicoUserTable = (t: string) => t.startsWith('pico_') && !PICO_SYSTEM.has(t);
+/** RPCs that act as the JWT's user (security definer, identity from pico.pico_caller()). */
+export const PICO_USER_RPC = new Set([
+  'pico_link_request', 'pico_link_accept', 'pico_link_remove', 'pico_invite_view', 'pico_invite_accept',
+  'pico_share_send', 'pico_inbox_mark_told', 'pico_group_join', 'pico_group_leave', 'pico_group_digest_save',
+]);
 
 const b64url = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -21,7 +26,7 @@ export async function signPicoJwt(secret: string, lineUserId: string, now = Date
 /**
  * One database handle. pico_* tables and pico_* RPCs live in the `pico` schema; pico_* user tables
  * go through `pico` (the caller's pico_app client), system pico tables and everything else through
- * `service`. Pass the same client twice for a server-only handle (see apricoDb).
+ * `service`; user RPCs (PICO_USER_RPC) through `pico`, other RPCs through `service`. Pass the same client twice for a server-only handle (see apricoDb).
  */
 export function scopedDb(service: any, pico: any) {
   const raw = service?.raw ?? service;
@@ -33,7 +38,7 @@ export function scopedDb(service: any, pico: any) {
         ? (isPicoUserTable(table) ? picoRaw : raw).schema('pico').from(table)
         : raw.from(table),
     rpc: (name: string, ...args: any[]) =>
-      name.startsWith('pico_') ? raw.schema('pico').rpc(name, ...args) : raw.rpc(name, ...args),
+      name.startsWith('pico_') ? (PICO_USER_RPC.has(name) ? picoRaw : raw).schema('pico').rpc(name, ...args) : raw.rpc(name, ...args),
     get storage() {
       return raw.storage;
     },

@@ -44,7 +44,10 @@ export async function groupAction(b: any, db: any, subject: string, respond: Res
   if (!Number.isSafeInteger(b.id) || b.id < 1) return respond({ error: '資料格式不正確' }, 400);
   const mine = () => db.from('pico_group_members');
   if (b.action === 'sec_group_leave') {
-    const { error } = await mine().delete().eq('id', b.id).eq('line_user_id', subject);
+    const { data: row } = await mine().select('group_id').eq('id', b.id).eq('line_user_id', subject).limit(1).maybeSingle();
+    if (!row) return respond({ error: '找不到這個群組' }, 404);
+    // Also removes this member's own copy of the group's messages.
+    const { error } = await db.rpc('pico_group_leave', { p_group: row.group_id });
     if (error) return respond({ error: '暫時無法解除，請稍後再試' }, 503);
     return list(db, subject, respond);
   }

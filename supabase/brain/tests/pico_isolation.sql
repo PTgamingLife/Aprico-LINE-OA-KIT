@@ -9,7 +9,7 @@ declare
   personal text[] := array['pico_users','pico_events','pico_messages','pico_memories','pico_iching',
     'pico_gcal','pico_vault','pico_vault_keys','pico_vault_log','pico_inbox','pico_links','pico_invites',
     'pico_group_members','pico_group_notes','pico_entities','pico_relations','pico_profile','pico_connections','pico_access_log'];
-  t text; n bigint; checks int := 0; bad text; ea bigint; eb bigint; evb bigint;
+  t text; n bigint; checks int := 0; bad text; ea bigint; eb bigint; evb bigint; lb bigint; res jsonb;
 begin
   -- 1. Structure: every pico_* table except system ones has line_user_id, forced RLS and a policy.
   for t in select c.relname from pg_class c join pg_namespace s on s.oid = c.relnamespace
@@ -49,12 +49,13 @@ begin
     values (a, 600000, 's', 'w', 's', 'w'), (b, 600000, 's', 'w', 's', 'w');
   insert into pico.pico_vault_log (line_user_id, action) values (a, 'setup'), (b, 'setup');
   insert into pico.pico_inbox (from_user, to_user, kind, title) values (a, a, 'todo', 'a'), (b, b, 'todo', 'b');
-  insert into pico.pico_links (owner, friend, status) values (b, 'U' || repeat('d', 32), 'sent');
+  insert into pico.pico_links (owner, friend, status) values (b, 'U' || repeat('d', 32), 'sent') returning id into lb;
   insert into pico.pico_invites (token, owner, expires_at) values (repeat('1', 32), a, now() + interval '1 day'),
     (repeat('2', 32), b, now() + interval '1 day');
   insert into pico.pico_groups (group_id) values (g);
   insert into pico.pico_group_members (group_id, line_user_id) values (g, b);
-  insert into pico.pico_group_msgs (group_id, message_id, text) values (g, 'm1', 'hi');
+  insert into pico.pico_group_msgs (group_id, message_id, line_user_id, sender_id, text) values (g, 'm1', b, b, 'hi'),
+    (g, 'm1', 'U' || repeat('d', 32), b, 'hi'); -- 同一則訊息每位會員各一份
   insert into pico.pico_group_notes (group_id, line_user_id, title, body) values (g, b, 't', 'b');
   insert into pico.pico_budget (day) values (current_date) on conflict do nothing;
   insert into pico.pico_entities (line_user_id, kind, name) values (a, 'person', '小A') returning id into ea;
@@ -160,6 +161,57 @@ begin
   select count(*) into n from pico.pico_guide() as guide(doc) where guide.doc ->> 'rules_version' is not null;
   if n <> 1 then raise exception 'FAIL pico_guide has no rules'; end if;
   checks := checks + 9;
+
+  -- 4c. 好友分享與群組：跨兩人的寫入只能走函式，函式只認 JWT 本人。
+  begin
+    insert into pico.pico_inbox (from_user, to_user, kind, title) values (a, b, 'todo', 'forged');
+    raise exception 'FAIL A inserted into B inbox';
+  exception when insufficient_privilege then null; end;
+  begin
+    insert into pico.pico_links (owner, friend, status) values (a, b, 'active');
+    raise exception 'FAIL A inserted a link directly';
+  exception when insufficient_privilege then null; end;
+  begin
+    update pico.pico_links set friend = b where line_user_id = a;
+    raise exception 'FAIL A changed link friend column';
+  exception when insufficient_privilege then null; end;
+  begin
+    update pico.pico_group_members set group_id = g where line_user_id = a;
+    raise exception 'FAIL A changed group binding column';
+  exception when insufficient_privilege then null; end;
+  begin
+    insert into pico.pico_group_notes (group_id, line_user_id, title, body) values (g, a, 't', 'x');
+    raise exception 'FAIL A inserted a group note directly';
+  exception when insufficient_privilege then null; end;
+  res := pico.pico_share_send(b, '[{"kind":"todo","title":"x"}]'::jsonb);
+  if res ->> 'error' is distinct from 'not_linked' then raise exception 'FAIL share to unlinked friend: %', res; end if;
+  res := pico.pico_link_accept(lb, 'x');
+  if res ->> 'error' is distinct from 'not_found' then raise exception 'FAIL A accepted B link: %', res; end if;
+  res := pico.pico_link_remove(lb);
+  if res ->> 'error' is distinct from 'not_found' then raise exception 'FAIL A removed B link: %', res; end if;
+  perform pico.pico_inbox_mark_told(array(select id from pico.pico_inbox where false));
+  begin
+    perform pico.pico_group_digest_save(g, b, '[]'::jsonb, 't', 'x');
+    raise exception 'FAIL A saved digest for B';
+  exception when raise_exception then
+    if sqlerrm <> 'pico_not_you' then raise; end if;
+  end;
+  begin
+    perform pico.pico_group_cleanup();
+    raise exception 'FAIL pico_app ran group cleanup';
+  exception when insufficient_privilege then null; end;
+  perform pico.pico_group_leave(g); -- A 不是會員：只會刪自己的（沒有），B 的不受影響
+  res := pico.pico_group_join(g, 'A'); -- A 沒付費：不能綁
+  if res ->> 'error' is distinct from 'not_member' then raise exception 'FAIL unpaid A joined group: %', res; end if;
+  execute 'reset role';
+  select count(*) into n from pico.pico_group_members where group_id = g and line_user_id = b;
+  if n <> 1 then raise exception 'FAIL A leave removed B binding'; end if;
+  select count(*) into n from pico.pico_group_msgs where line_user_id = b or line_user_id = 'U' || repeat('d', 32);
+  if n <> 2 then raise exception 'FAIL A leave removed B group msgs'; end if;
+  select count(*) into n from pico.pico_links where id = lb;
+  if n <> 1 then raise exception 'FAIL B link gone'; end if;
+  execute 'set local role pico_app';
+  checks := checks + 14;
 
   -- 5. As A, own rows are visible (policies are not simply deny-all).
   select count(*) into n from pico.pico_events;
