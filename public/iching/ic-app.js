@@ -1,9 +1,11 @@
-// 今日一卦（Aprico 秘書・付費會員）：寫下想問的事 → 搖六爻 → 本卦／變爻／變卦＋皮可的白話解讀。一天一卦。
+// 今日一卦（Aprico 秘書・付費會員）：寫下想問的事 → 點六次龜殼 → 本卦／變爻／變卦＋皮可的白話解讀 → 可分享卦象卡給 LINE 好友。一天一卦。
 // 錢由伺服器擲（ic_shake）；?mock=1 用本機假資料測試。
 const IC_LIFF_ID = "2012197506-Vmb4O5iT"; // 與 member.html 相同
 const IC_API_URL = "https://pcqdwmxlsvfsaofmzcrx.supabase.co/functions/v1/line-oa-kit-studio";
 const IC_YAO_NAME = { 6: "老陰", 7: "少陽", 8: "少陰", 9: "老陽" };
 const IC_POS = ["初", "二", "三", "四", "五", "上"];
+const IC_OA_URL = "https://line.me/R/ti/p/@228srwlt"; // Aprico AI 秘書 加好友
+const IC_SHAKE_MS = 700; // 龜殼搖這麼久才出爻
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -78,16 +80,19 @@ function icRender() {
   const ask = n
     ? `<div class="ic-card"><h2>想問的事</h2><p class="ic-asked">${ic.question ? esc(ic.question) : "（沒有寫，看看今天的提醒）"}</p></div>`
     : `<div class="ic-card ic-q"><h2>想問的事</h2><textarea id="ic-q" maxlength="60" rows="2" placeholder="例如：這週要不要跟主管提加薪？（60 字內，可以不寫）"></textarea>
-        <p class="ic-muted">寫好後靜下心，按「搖一爻」擲三枚古錢，搖六次成卦。</p></div>`;
-  const coins = ic_last ? ic_last.map((c) => `<div class="ic-coin spin"><span>${c === 3 ? "正" : "反"}</span></div>`).join("") : [0, 1, 2].map(() => `<div class="ic-coin"><span>　</span></div>`).join("");
+        <p class="ic-muted">寫好後靜下心，點下面的龜殼擲三枚古錢，點六次成卦。</p></div>`;
+  const coins = ic_last ? `<div class="ic-coins">${ic_last.map((c) => `<div class="ic-coin spin"><span>${c === 3 ? "正" : "反"}</span></div>`).join("")}</div>` : "";
   const sum = ic_last ? ic_last.reduce((a, b) => a + b, 0) : 0;
-  const shake = ic.done ? "" : `<div class="ic-card"><div class="ic-coins">${coins}</div>
-      <p class="ic-cast">${ic_last ? `得一爻：${IC_YAO_NAME[sum]}` : n ? `已得 ${n} 爻，再搖 ${6 - n} 次` : ""}</p>
-      ${icHex(ic.lines)}
-      <button class="ic-btn" id="ic-shake" ${ic_busy ? "disabled" : ""}>${ic_busy ? "擲錢中…" : `搖一爻（第 ${n + 1}/6 爻）`}</button></div>`;
+  const shake = ic.done ? "" : `<div class="ic-card ic-cast-card">
+      <button type="button" class="ic-turtle${ic_busy ? " shaking" : ""}" id="ic-turtle" aria-label="點龜殼擲錢" ${ic_busy ? "disabled" : ""}><img src="ic-turtle.webp" alt="龜殼與三枚古錢" draggable="false"></button>
+      <p class="ic-step">${ic_busy ? "龜殼搖一搖…" : `點一下龜殼，得第 ${n + 1}/6 爻`}</p>
+      ${coins}
+      <p class="ic-cast">${ic_last ? `得一爻：${IC_YAO_NAME[sum]}` : n ? `已得 ${n} 爻，再點 ${6 - n} 次` : "靜下心，點 6 次龜殼成卦"}</p>
+      ${icHex(ic.lines)}</div>`;
   $("ic-main").innerHTML = ask + shake + (ic.done ? icResult() : "");
-  $("ic-shake")?.addEventListener("click", icShake);
+  $("ic-turtle")?.addEventListener("click", icShake);
   $("ic-reread")?.addEventListener("click", icReread);
+  $("ic-share")?.addEventListener("click", icShare);
 }
 
 function icResult() {
@@ -100,7 +105,9 @@ function icResult() {
     : `<div class="ic-card ic-read"><h2>🐣 皮可的白話解讀</h2><p class="ic-muted">剛剛沒解出來。</p><button class="ic-btn ghost" id="ic-reread" ${ic_busy ? "disabled" : ""}>${ic_busy ? "皮可想一下…" : "請皮可再解一次"}</button></div>`;
   return `${read}<div class="ic-card">${icHex(ic.lines)}${hex(r.main, "本卦")}</div>
     <div class="ic-card"><h2>${r.moving.length ? "變爻" : "爻象"}</h2>${moving}</div>
-    ${r.changed ? `<div class="ic-card">${hex(r.changed, "變卦・事情的走向")}</div>` : ""}`;
+    ${r.changed ? `<div class="ic-card">${hex(r.changed, "變卦・事情的走向")}</div>` : ""}
+    <button class="ic-btn" id="ic-share">分享給 LINE 好友</button>
+    <p class="ic-muted ic-center">只分享卦象和卦名，不含你問的事和解讀。</p>`;
 }
 
 async function icShake() {
@@ -110,12 +117,56 @@ async function icShake() {
   if ($("ic-q")) $("ic-q").value = q;
   try {
     const was = ic.lines.length;
-    const next = await ic_call("ic_shake", { question: q });
+    const [next] = await Promise.all([ic_call("ic_shake", { question: q }), new Promise((ok) => setTimeout(ok, IC_SHAKE_MS))]);
     ic_last = next.coins[was] ?? null;
     ic = next;
     if (ic.done) { ic_last = null; window.scrollTo({ top: 0, behavior: "smooth" }); }
   } catch (e) { icToast(e.message || "擲不出去，再按一次"); }
   ic_busy = false; icRender();
+}
+
+// ---- 分享：一張卦象卡（六爻＋卦名＋一句白話），下方附加好友連結；不含問題和解讀 ----
+const IC_C = { paper: "#F4F4F2", ink: "#1E1E1E", gray: "#7A7A78", gold: "#E3BE2B", goldDeep: "#B8951A", line: "#D9DAD6" };
+function icYaoRow(i, v) {
+  const move = v === 6 || v === 9, color = move ? IC_C.goldDeep : IC_C.ink;
+  const bar = (flex) => ({ type: "box", layout: "vertical", contents: [], flex, height: "10px", backgroundColor: color, cornerRadius: "2px" });
+  const bars = bit(v) ? [bar(1)] : [bar(1), bar(1)];
+  return { type: "box", layout: "horizontal", alignItems: "center", spacing: "md", contents: [
+    { type: "text", text: label(i, v), size: "xs", color: IC_C.gray, flex: 0 },
+    { type: "box", layout: "horizontal", contents: bars, spacing: "xl", flex: 1 },
+    { type: "text", text: `${IC_YAO_NAME[v]}${move ? "・變" : ""}`, size: "xs", color: move ? IC_C.goldDeep : IC_C.gray, flex: 0, align: "end" },
+  ] };
+}
+function icShareCard() {
+  const r = ic.result, m = r.main;
+  const name = r.changed ? `${m.full} → ${r.changed.full}` : m.full;
+  return {
+    type: "flex",
+    altText: `我的今日一卦：${name}`.slice(0, 400),
+    contents: { type: "bubble", size: "kilo",
+      styles: { body: { backgroundColor: IC_C.paper }, footer: { backgroundColor: IC_C.paper } },
+      body: { type: "box", layout: "vertical", spacing: "md", contents: [
+        { type: "text", text: `今日一卦・${ic.day.slice(5).replace("-", "/")}`, size: "xs", color: IC_C.goldDeep, weight: "bold" },
+        { type: "box", layout: "vertical", spacing: "sm", margin: "md", contents: [5, 4, 3, 2, 1, 0].map((i) => icYaoRow(i, ic.lines[i])) },
+        { type: "separator", margin: "lg", color: IC_C.gold },
+        { type: "text", text: name, size: "lg", weight: "bold", color: IC_C.ink, wrap: true, margin: "lg" },
+        { type: "text", text: `${m.name}：${m.judg}`, size: "sm", color: IC_C.ink, wrap: true },
+        { type: "text", text: m.plain, size: "sm", color: IC_C.gray, wrap: true },
+      ] },
+      footer: { type: "box", layout: "vertical", spacing: "sm", contents: [
+        { type: "button", style: "primary", color: IC_C.ink, height: "sm", action: { type: "uri", label: "我也要卜一卦（加皮可好友）", uri: IC_OA_URL } },
+        { type: "text", text: "Aprico AI 秘書・每天一卦", size: "xxs", color: IC_C.gray, align: "center" },
+      ] },
+    },
+  };
+}
+async function icShare() {
+  const liff = window.liff;
+  if (!liff?.isApiAvailable?.("shareTargetPicker")) return icToast("請在 LINE 裡打開，才能分享給好友");
+  try {
+    const res = await liff.shareTargetPicker([icShareCard()]);
+    if (res) icToast("分享出去了！");
+  } catch (e) { icToast("分享失敗，請再試一次"); }
 }
 
 async function icReread() {
