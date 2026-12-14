@@ -49,16 +49,16 @@ const memories = async (db: any, subject: string, respond: Respond) =>
   respond({ memories: await memoriesOf(db, subject, 300) });
 
 /**
- * `db` is the caller's isolated handle (pico_* tables limited to `subject` by RLS). `shared` is the
- * server handle, used only where one action must touch two people's rows (friends, invites, groups).
+ * `db` is the caller's isolated handle (pico_* tables limited to `subject` by RLS). Actions that
+ * touch two people's rows (friends, invites, groups) call database functions that act only as `subject`.
  */
-export async function memberAction(b: any, db: any, subject: string, respond: Respond, name = '', shared: any = db) {
-  if (SHARE_ACTIONS.includes(b.action)) return shareAction(b, shared, subject, name, respond);
-  if (INVITE_ACTIONS.includes(b.action)) return inviteAction(b, shared, subject, name, respond);
+export async function memberAction(b: any, db: any, subject: string, respond: Respond, name = '') {
+  if (SHARE_ACTIONS.includes(b.action)) return shareAction(b, db, subject, name, respond);
+  if (INVITE_ACTIONS.includes(b.action)) return inviteAction(b, db, subject, name, respond);
   if (EVENT_ACTIONS.includes(b.action)) return eventAction(b, db, subject, respond);
-  if (NOTE_ACTIONS.includes(b.action)) return noteAction(b, shared, subject, respond);
+  if (NOTE_ACTIONS.includes(b.action)) return noteAction(b, db, subject, respond);
   if (GCAL_ACTIONS.includes(b.action)) return gcalAction(b, db, subject, respond);
-  if (GROUP_ACTIONS.includes(b.action)) return groupAction(b, shared, subject, respond);
+  if (GROUP_ACTIONS.includes(b.action)) return groupAction(b, db, subject, respond);
   if (b.action === 'sec_memories') return memories(db, subject, respond);
   if (b.action === 'sec_forget') {
     // Forget one fact, or a whole 主題 of a 類別; only the friend's own.

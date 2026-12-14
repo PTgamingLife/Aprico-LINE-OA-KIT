@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inboxNews, sendShare, shareAction } from '../supabase/functions/_shared/aprico-sec-share.ts';
+import { picoShareRpc } from './pico-share-fake.ts';
 
 const A = 'U' + 'a'.repeat(32);
 const B = 'U' + 'b'.repeat(32);
@@ -8,7 +9,9 @@ const C = 'U' + 'c'.repeat(32);
 const respond = (data: unknown, status = 200) => Response.json(data, { status });
 const NOW = Date.parse('2026-12-05T04:00:00Z');
 // A fake database: tables are arrays and filters are applied for real.
-function fakeDb(tables: Record<string, any[]>, take: () => any) {
+// `me`: the JWT's user for the share functions (null = server).
+function fakeDb(tables: Record<string, any[]>, take: () => any, me: string | null = null) {
+  const fns = picoShareRpc(tables, me, { now: NOW });
   const calls: any[] = [];
   let nextId = 100;
   const from = (table: string) => {
@@ -43,6 +46,8 @@ function fakeDb(tables: Record<string, any[]>, take: () => any) {
   };
   const rpc = async (name: string, args: any) => {
     calls.push([name, args]);
+    const done = await fns(name, args);
+    if (done) return done;
     if (name === 'pico_take') return { data: take() };
     if (name === 'pico_user') {
       if (!tables.pico_users.some((u) => u.line_user_id === args.p_user)) tables.pico_users.push({ line_user_id: args.p_user, settings: {} });
@@ -66,11 +71,12 @@ function world(paid = [A, B]) {
     ],
   };
   const { db } = fakeDb(tables, () => null);
+  const dbFor = (who: string) => fakeDb(tables, () => null, who).db;
   const act = async (who: string, b: any, name = '') => {
-    const r = await shareAction(b, db, who, name, respond, NOW);
+    const r = await shareAction(b, dbFor(who), who, name, respond, NOW);
     return { status: r.status, body: await r.json() };
   };
-  return { tables, db, act };
+  return { tables, db, dbFor, act };
 }
 
 test('串接: by 會員碼, the other side agrees, then both ways with their own names', async () => {
@@ -98,16 +104,16 @@ test('串接 is for members on both sides; a wrong code or one\'s own is refused
 });
 
 test('皮可 sends to a linked friend; it waits in 收到的訊息 until they agree', async () => {
-  const { tables, db, act } = world();
+  const { tables, db, dbFor, act } = world();
   await act(A, { action: 'sec_link_add', code: 'APR-BBBB', nickname: '小張' }, '小華');
   // Not agreed yet: 皮可 cannot send.
-  assert.match(await sendShare(db, A, { to: '小張', what: 'todo', day: '', time: '', title: '幫我買個雞腿便當' }, NOW), /還沒有串接/);
+  assert.match(await sendShare(dbFor(A), A, { to: '小張', what: 'todo', day: '', time: '', title: '幫我買個雞腿便當' }, NOW), /還沒有串接/);
   const inv = (await act(B, { action: 'sec_inbox' })).body.invites[0];
   await act(B, { action: 'sec_link_accept', id: inv.id, nickname: '小華' });
-  assert.match(await sendShare(db, A, { to: '小明', what: 'todo', day: '', time: '', title: 'x' }, NOW), /要傳給誰.*小張/);
-  assert.match(await sendShare(db, A, { to: '小張', what: 'copy_day', day: '2026-12-19', time: '', title: '' }, NOW), /2 筆行程傳給小張/);
-  assert.match(await sendShare(db, A, { to: '小張', what: 'event', day: '2026-12-11', time: '', title: '一起去看電影' }, NOW), /1 筆行程/);
-  assert.match(await sendShare(db, A, { to: '張', what: 'todo', day: '', time: '', title: '幫我買個雞腿便當' }, NOW), /1 筆待辦傳給小張/);
+  assert.match(await sendShare(dbFor(A), A, { to: '小明', what: 'todo', day: '', time: '', title: 'x' }, NOW), /要傳給誰.*小張/);
+  assert.match(await sendShare(dbFor(A), A, { to: '小張', what: 'copy_day', day: '2026-12-19', time: '', title: '' }, NOW), /2 筆行程傳給小張/);
+  assert.match(await sendShare(dbFor(A), A, { to: '小張', what: 'event', day: '2026-12-11', time: '', title: '一起去看電影' }, NOW), /1 筆行程/);
+  assert.match(await sendShare(dbFor(A), A, { to: '張', what: 'todo', day: '', time: '', title: '幫我買個雞腿便當' }, NOW), /1 筆待辦傳給小張/);
   assert.equal(tables.pico_inbox.length, 4);
   // Nothing is in B's own records before they agree.
   assert.equal(tables.pico_events.filter((e) => e.line_user_id === B).length, 0);

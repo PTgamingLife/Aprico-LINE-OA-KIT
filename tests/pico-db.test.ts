@@ -31,8 +31,12 @@ test('scoped db: pico_* user tables use the isolated client in schema pico, the 
   for (const t of ['pico_events', 'pico_vault', 'pico_budget', 'pico_ticks', 'line_oa_kit_subscriptions']) db.from(t);
   db.rpc('pico_take');
   db.rpc('line_oa_kit_quota_status');
+  // Friend sharing and group functions act as the JWT's user: they go through the isolated client.
+  db.rpc('pico_share_send');
+  db.rpc('pico_group_leave');
   assert.deepEqual(calls, ['pico:pico.pico_events', 'pico:pico.pico_vault', 'service:pico.pico_budget', 'service:pico.pico_ticks',
-    'service:public.line_oa_kit_subscriptions', 'service:rpc:pico.pico_take', 'service:rpc:public.line_oa_kit_quota_status']);
+    'service:public.line_oa_kit_subscriptions', 'service:rpc:pico.pico_take', 'service:rpc:public.line_oa_kit_quota_status',
+    'pico:rpc:pico.pico_share_send', 'pico:rpc:pico.pico_group_leave']);
   assert.equal(isPicoUserTable('pico_memories'), true);
   assert.equal(isPicoUserTable('line_oa_kit_designs'), false);
 });

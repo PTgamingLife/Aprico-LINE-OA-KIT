@@ -248,7 +248,7 @@ Deno.serve(async (req: Request) => {
     if (VAULT_ACTIONS.includes(b.action)) return await vaultAction(b, await picoDbFor(db, identity.sub), identity.sub, response);
     if (SV_ACTIONS.includes(b.action)) return await svAction(b, db, identity.sub, response, svEnv());
     if (MEMBER_ACTIONS.includes(b.action))
-      return await memberAction(b, await picoDbFor(db, identity.sub), identity.sub, response, typeof identity.name === 'string' ? identity.name : '', db);
+      return await memberAction(b, await picoDbFor(db, identity.sub), identity.sub, response, typeof identity.name === 'string' ? identity.name : '');
     if (['learning_list', 'learning_complete', 'learning_quiz'].includes(b.action))
       return await learningAction(b, db, identity.sub, response);
     if (['trial_apply', 'trial_config', 'trial_exit'].includes(b.action))

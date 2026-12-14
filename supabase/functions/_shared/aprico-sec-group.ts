@@ -14,6 +14,8 @@ import { digestMember, type GroupMember, MEMBER_COLS } from './aprico-sec-group-
 type Deps = {
   authenticated: boolean;
   db: any;
+  /** The member's own handle (pico_app, limited by RLS). Without it `db` is used. */
+  picoFor?: (userId: string) => Promise<any>;
   aiKey: string;
   reply: (token: string, messages: any[]) => Promise<unknown>;
   groupName?: (groupId: string) => Promise<string>;
@@ -70,7 +72,7 @@ async function groupRow(db: any, gid: string, deps: Deps) {
 }
 async function senderName(db: any, gid: string, uid: string, deps: Deps) {
   if (!uid) return '';
-  const { data } = await db.from('pico_group_msgs').select('sender').eq('group_id', gid).eq('line_user_id', uid).limit(1).maybeSingle();
+  const { data } = await db.from('pico_group_msgs').select('sender').eq('group_id', gid).eq('sender_id', uid).limit(1).maybeSingle();
   if (data?.sender) return data.sender as string;
   return ((await deps.memberName?.(gid, uid).catch(() => '')) || '').slice(0, 40);
 }
@@ -106,22 +108,26 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
   const me = members.find((m) => m.line_user_id === uid);
 
   if (!said.startsWith(PICO)) {
-    // Kept only while someone here is bound (for their 整理 and 皮可's answers).
-    if (members.length && said)
-      await db.from('pico_group_msgs').insert([
-        { group_id: gid, message_id: String(event.message.id ?? '').slice(0, 40) || `${now}`, line_user_id: uid, sender: await senderName(db, gid, uid, deps), text: said },
-      ]);
+    // Kept only while someone here is bound: one copy for each bound member (their 整理 and 皮可's answers).
+    if (members.length && said) {
+      const message_id = String(event.message.id ?? '').slice(0, 40) || `${now}`;
+      const sender = await senderName(db, gid, uid, deps);
+      await db.from('pico_group_msgs').insert(
+        members.map((m) => ({ group_id: gid, message_id, line_user_id: m.line_user_id, sender_id: uid || null, sender, text: said })),
+      );
+    }
     return true;
   }
   const ask = said.slice(PICO.length).replace(/^[\s,，:：、!！~～]+/, '');
   if (!uid) return true;
+  const own = deps.picoFor ? await deps.picoFor(uid) : db; // acts only as this LINE user
   if (ask === '加入') {
     if (me) return (await reply(text('你已經加入了 🐣 要收集什麼，到會員中心的「👥 群組」設定。')), true);
     if (!(await isPaidMember(db, uid, now))) return (await reply(text('群組整理是 Aprico 會員的功能，加入會員後再說一次「皮可 加入」喔。')), true);
     const name = await senderName(db, gid, uid, deps);
-    const { error } = await db.from('pico_group_members').insert([{ group_id: gid, line_user_id: uid, name, features: { calendar: true, todo: true, ai: true }, digested_at: new Date(now).toISOString() }]);
+    const { data: joined, error } = await own.rpc('pico_group_join', { p_group: gid, p_name: name });
     await reply(
-      error
+      error || !joined?.ok
         ? text('暫時加入不了，請稍後再說一次。')
         : joinedCard(name, deps.pageUrl),
     );
@@ -129,14 +135,13 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
   }
   if (!me) return true; // not bound: 皮可 does not answer
   if (ask === '退出') {
-    await db.from('pico_group_members').delete().eq('id', me.id);
-    if (members.length === 1) await db.from('pico_group_msgs').delete().eq('group_id', gid);
+    await own.rpc('pico_group_leave', { p_group: gid }); // their binding and their copy of the messages
     await reply(text('好，之後不再幫你整理這個群組了。想再用就說「皮可 加入」。'));
     return true;
   }
   if (!ask || ask === '說明') return (await reply(text(GROUP_HELP)), true);
   if (ask === '整理') {
-    const done = await digestMember(db, deps.aiKey, me, now, deps.fetcher ?? fetch);
+    const done = await digestMember(own, deps.aiKey, me, now, deps.fetcher ?? fetch);
     await reply(
       text(
         !done
@@ -154,8 +159,8 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
   if (!peek?.allowed) return (await reply(text(`🐣 ${TIRED[Math.floor(Math.random() * TIRED.length)]} 💤`)), true);
   const qid = String(event.message.quotedMessageId ?? '');
   const [{ data: recent }, { data: quoted }] = await Promise.all([
-    db.from('pico_group_msgs').select('sender,text,created_at').eq('group_id', gid).order('created_at', { ascending: false }).limit(80),
-    qid ? db.from('pico_group_msgs').select('sender,text').eq('group_id', gid).eq('message_id', qid).limit(1).maybeSingle() : { data: null },
+    own.from('pico_group_msgs').select('sender,text,created_at').eq('group_id', gid).eq('line_user_id', uid).order('created_at', { ascending: false }).limit(80),
+    qid ? own.from('pico_group_msgs').select('sender,text').eq('group_id', gid).eq('line_user_id', uid).eq('message_id', qid).limit(1).maybeSingle() : { data: null },
   ]);
   const at = (iso: string) => new Date(Date.parse(iso) + 8 * 3600 * 1000).toISOString().slice(5, 16).replace('T', ' ');
   const r: any = await claudeText(

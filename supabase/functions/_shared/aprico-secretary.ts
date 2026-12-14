@@ -28,6 +28,8 @@ import { apricoBuildCenterOpen } from './aprico-closed.ts';
 export type Deps = {
   authenticated: boolean;
   db: any;
+  /** The friend's own handle (pico_app): sharing and group 整理 act only as them. Without it `db`. */
+  picoFor?: (userId: string) => Promise<any>;
   aiKey: string;
   /** The operator's own LINE user id: may try everything as a new friend with 「測試導覽」. */
   operator?: string;
@@ -362,7 +364,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
       .order('created_at', { ascending: true })
       .limit(60);
     // 群組 too: what they bring waits in 訊息通知.
-    const fromGroups = await groupsNow(deps.db, deps.aiKey, userId, now, deps.fetcher ?? fetch).catch(() => 0);
+    const fromGroups = await groupsNow(deps.picoFor ? await deps.picoFor(userId) : deps.db, deps.aiKey, userId, now, deps.fetcher ?? fetch).catch(() => 0);
     const more = fromGroups ? `\n\n👥 群組有 ${fromGroups} 筆等你在「訊息通知」同意。` : '';
     const rows = list?.length ? await organizeUser(deps.db, deps.aiKey, userId, list, now, deps.fetcher ?? fetch, deps.brain) : [];
     await reply(
@@ -404,7 +406,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
       return true;
     }
     if (turn.type === 'share') {
-      const said = await sendShare(deps.db, userId, turn.share, now);
+      const said = await sendShare(deps.picoFor ? await deps.picoFor(userId) : deps.db, userId, turn.share, now);
       await commit();
       await reply({ type: 'text', text: said });
       return true;

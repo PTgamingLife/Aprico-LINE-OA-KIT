@@ -3,14 +3,13 @@
 // a member can send a 行程・待辦・備忘 (or a whole day of 行程) to a linked friend by name; it
 // waits in the friend's 收到的訊息 until they agree (then it is theirs) or decline. The sender
 // sees the answer on the same page, and the morning / evening reminders mention what is new.
-// Linking is not a referral. Every query is scoped to the verified LINE user.
-import { isPaidMember } from './aprico-sec-ics.ts';
+// Linking is not a referral. Every query is scoped to the verified LINE user; anything that writes
+// a friend's rows is a database function (pico_link_*, pico_share_send) acting only as that user.
 
 type Respond = (data: unknown, status?: number) => Response;
 export const MAX_LINKS = 20;
 export const INBOX_DAYS = 7; // a waiting item older than this can no longer be accepted
 export const SHARE_ACTIONS = ['sec_links', 'sec_link_add', 'sec_link_accept', 'sec_link_rename', 'sec_link_remove', 'sec_inbox', 'sec_inbox_decide'];
-const ID = /^U[0-9a-f]{32}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const clip = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -24,21 +23,48 @@ async function linksOf(db: any, owner: string) {
 }
 const linkView = (l: any) => ({ id: l.id, status: l.status, name: shown(l), nickname: l.nickname ?? '', theirName: l.their_name ?? '' });
 
-/** 會員中心 actions for 串接 and 收到的訊息. `name` is the LINE name from the verified token. */
+/** Database answers (pico_* functions) as the member sees them. */
+export const SHARE_ERRORS: Record<string, [string, number]> = {
+  bad_code: ['會員碼的格式是 APR-XXXX', 400],
+  bad_name: ['請幫對方取一個 1 到 12 個字的名字', 400],
+  not_member: ['串接是會員功能。', 403],
+  name_taken: ['已經有人叫這個名字了，換一個吧', 409],
+  max: [`最多串接 ${MAX_LINKS} 位，請先解除一位。`, 409],
+  unknown: ['找不到這組會員碼，請再確認一次。', 404],
+  self: ['不能串接自己。', 400],
+  exists: ['已經串接過或在等對方同意了。', 409],
+  friend_not_member: ['對方目前不是會員，串接是會員之間的功能。', 403],
+  not_found: ['找不到這個串接', 404],
+};
+/** Run a pico_* function; null when it worked, else the Response to send. */
+export async function picoCall(db: any, fn: string, args: Record<string, unknown>, respond: Respond, errors = SHARE_ERRORS) {
+  const { data, error } = await db.rpc(fn, args);
+  if (error || !data) return { res: respond({ error: '暫時無法處理，請稍後再試' }, 503), data: null };
+  if (data.error) {
+    const [msg, status] = errors[data.error] ?? ['暫時無法處理，請稍後再試', 503];
+    return { res: respond({ error: msg, code: String(data.error).toUpperCase() }, status), data };
+  }
+  return { res: null, data };
+}
+
+/**
+ * 會員中心 actions for 串接 and 收到的訊息. `db` is the member's own handle (pico_app): anything
+ * that touches the friend's rows goes through a database function that only acts as this member.
+ * `name` is the LINE name from the verified token.
+ */
 export async function shareAction(b: any, db: any, subject: string, name: string, respond: Respond, now = Date.now()) {
   const links = async () => respond({ links: (await linksOf(db, subject)).map(linkView) });
   if (b.action === 'sec_links') return links();
   if (b.action === 'sec_inbox') return inbox(db, subject, respond, now);
   if (b.action === 'sec_inbox_decide') return decide(b, db, subject, respond, now);
-  const mine = await linksOf(db, subject);
-  const row = Number.isSafeInteger(b.id) ? mine.find((l) => l.id === b.id) : null;
+  const id = Number.isSafeInteger(b.id) ? b.id : 0;
   if (b.action === 'sec_link_remove') {
-    if (!row) return respond({ error: '找不到這個串接' }, 404);
-    await db.from('pico_links').delete().eq('owner', subject).eq('friend', row.friend);
-    await db.from('pico_links').delete().eq('owner', row.friend).eq('friend', subject);
-    return links();
+    const { res } = await picoCall(db, 'pico_link_remove', { p_id: id }, respond);
+    return res ?? links();
   }
   if (b.action === 'sec_link_rename') {
+    const mine = await linksOf(db, subject);
+    const row = mine.find((l) => l.id === id);
     if (!row || row.status === 'received') return respond({ error: '找不到這個串接' }, 404);
     if (!nameOk(b.nickname)) return respond({ error: '名字請填 1 到 12 個字' }, 400);
     const nick = clip(b.nickname, 12);
@@ -46,33 +72,15 @@ export async function shareAction(b: any, db: any, subject: string, name: string
     await db.from('pico_links').update({ nickname: nick }).eq('id', row.id).eq('owner', subject);
     return links();
   }
-  // Adding or agreeing to a 串接 is for members, on both sides.
-  if (!(await isPaidMember(db, subject, now))) return respond({ error: '串接是會員功能。' }, 403);
   if (!nameOk(b.nickname)) return respond({ error: '請幫對方取一個 1 到 12 個字的名字' }, 400);
   const nick = clip(b.nickname, 12);
-  if (mine.some((l) => l.nickname === nick && l.id !== row?.id)) return respond({ error: '已經有人叫這個名字了，換一個吧' }, 409);
   if (b.action === 'sec_link_accept') {
-    if (!row || row.status !== 'received') return respond({ error: '找不到這個邀請' }, 404);
-    await db.from('pico_links').update({ status: 'active', nickname: nick }).eq('id', row.id).eq('owner', subject);
-    await db.from('pico_links').update({ status: 'active' }).eq('owner', row.friend).eq('friend', subject);
-    return links();
+    const { res } = await picoCall(db, 'pico_link_accept', { p_id: id, p_nickname: nick }, respond, { ...SHARE_ERRORS, not_found: ['找不到這個邀請', 404] });
+    return res ?? links();
   }
   if (b.action !== 'sec_link_add') return respond({ error: '不支援的操作' }, 400);
-  const code = String(b.code ?? '').trim().toUpperCase().replace(/^APR-?/, '');
-  if (!/^[A-Z0-9]{4,12}$/.test(code)) return respond({ error: '會員碼的格式是 APR-XXXX' }, 400);
-  if (mine.length >= MAX_LINKS) return respond({ error: `最多串接 ${MAX_LINKS} 位` }, 409);
-  const { data: other } = await db.from('pico_users').select('line_user_id').eq('ref_code', code).limit(1).maybeSingle();
-  const friend = other?.line_user_id;
-  if (!friend || !ID.test(friend)) return respond({ error: '找不到這組會員碼，請再確認一次。' }, 404);
-  if (friend === subject) return respond({ error: '不能串接自己。' }, 400);
-  if (mine.some((l) => l.friend === friend)) return respond({ error: '已經串接過或在等對方同意了。' }, 409);
-  if (!(await isPaidMember(db, friend, now))) return respond({ error: '對方目前不是會員，串接是會員之間的功能。' }, 403);
-  const { error } = await db.from('pico_links').insert([
-    { owner: subject, friend, status: 'sent', nickname: nick },
-    { owner: friend, friend: subject, status: 'received', their_name: clip(name, 40) || 'Aprico 會員' },
-  ]);
-  if (error) return respond({ error: '暫時無法串接，請稍後再試' }, 503);
-  return links();
+  const { res } = await picoCall(db, 'pico_link_request', { p_code: String(b.code ?? ''), p_nickname: nick, p_my_name: clip(name, 40) }, respond);
+  return res ?? links();
 }
 
 /** 收到的訊息: what friends sent (waiting first) and the answers to what I sent. */
@@ -95,7 +103,7 @@ async function inbox(db: any, subject: string, respond: Respond, now: number) {
   const item = (r: any, other: string) => ({ id: r.id, kind: r.kind, day: r.day ?? '', time: r.time ?? '', end: r.end_time ?? '', place: r.location ?? '', title: r.title, status: state(r), who: who(other), group: groups.has(other), at: r.created_at });
   // Opening the page counts as being told about the answers.
   const unseen = (sent ?? []).filter((r: any) => r.status !== 'pending' && !r.told_at).map((r: any) => r.id);
-  if (unseen.length) await db.from('pico_inbox').update({ told_at: new Date(now).toISOString() }).in('id', unseen).eq('from_user', subject);
+  if (unseen.length) await db.rpc('pico_inbox_mark_told', { p_ids: unseen });
   return respond({
     received: (got ?? []).map((r: any) => item(r, r.from_user)),
     sent: (sent ?? []).map((r: any) => ({ ...item(r, r.to_user), news: unseen.includes(r.id) })),
@@ -166,8 +174,6 @@ export async function sendShare(db: any, subject: string, ask: ShareAsk, now = D
   if (match.length !== 1)
     return `要傳給誰呢？你串接的朋友有：${friends.map((f) => f.name).join('、')}。`;
   const f = match[0];
-  if (!(await isPaidMember(db, subject, now))) return '傳給朋友是會員功能喔。';
-  if (!(await isPaidMember(db, f.friend, now))) return `${f.name}目前不是會員，暫時收不到。`;
   let rows: any[] = [];
   if (ask.what === 'copy_day') {
     if (!DAY.test(ask.day)) return '要傳哪一天的行程呢？';
@@ -186,8 +192,12 @@ export async function sendShare(db: any, subject: string, ask: ShareAsk, now = D
     if (ask.what === 'event' && !DAY.test(ask.day)) return '是哪一天呢？說清楚日期我再幫你傳。';
     rows = [{ kind: ask.what, day: DAY.test(ask.day) ? ask.day : null, time: ask.what === 'event' && HHMM.test(ask.time) ? ask.time : '', title: clip(ask.title, 80) }];
   } else return '要傳什麼給對方呢？再說一次內容吧。';
-  const { error } = await db.from('pico_inbox').insert(rows.map((r) => ({ ...r, status: 'pending', from_user: subject, to_user: f.friend })));
-  if (error) return '暫時傳不出去，請稍後再試。';
+  // The database checks both sides agreed and are members, and only writes into the friend's inbox.
+  const { data, error } = await db.rpc('pico_share_send', { p_friend: f.friend, p_rows: rows });
+  if (data?.error === 'not_member') return '傳給朋友是會員功能喔。';
+  if (data?.error === 'friend_not_member') return `${f.name}目前不是會員，暫時收不到。`;
+  if (data?.error === 'not_linked') return `你和${f.name}還沒完成串接，等對方同意後就能傳囉。`;
+  if (error || !data?.ok) return '暫時傳不出去，請稍後再試。';
   const label = rows[0].kind === 'event' ? '行程' : rows[0].kind === 'todo' ? '待辦' : '備忘';
   return `📨 已把 ${rows.length} 筆${label}傳給${f.name}，等他同意後就會加進他的秘書。`;
 }

@@ -3,12 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inviteAction, INVITE_MS } from '../supabase/functions/_shared/aprico-sec-invite.ts';
+import { picoShareRpc } from './pico-share-fake.ts';
 
 const A = 'U' + 'a'.repeat(32), B = 'U' + 'b'.repeat(32), C = 'U' + 'c'.repeat(32), D = 'U' + 'd'.repeat(32);
 const NOW = Date.parse('2026-12-10T12:00:00Z');
 const respond = (data: unknown, status = 200) => ({ data, status }) as any;
 
-function fakeDb(tables: Record<string, any[]>) {
+function fakeDb(tables: Record<string, any[]>, me: string, clock: { now: number }) {
   let nextId = 1;
   const from = (table: string) => {
     tables[table] ??= [];
@@ -31,14 +32,14 @@ function fakeDb(tables: Record<string, any[]>) {
     };
     return q;
   };
-  return { from };
+  return { from, rpc: picoShareRpc(tables, me, clock) };
 }
 
 test('a 串接連結: shared, opened by two friends, a non-member asked to join, stopped, expired', async () => {
   const sub = (s: string) => ({ line_subject: s, status: 'active', paid_until: '2027-12-31' });
   const tables: any = { line_oa_kit_subscriptions: [sub(A), sub(B), sub(C)], pico_links: [] };
-  const db = fakeDb(tables);
-  const act = (who: string, b: any, name = '', now = NOW) => inviteAction(b, db, who, name, respond, now);
+  const clock = { now: NOW };
+  const act = (who: string, b: any, name = '', now = NOW) => ((clock.now = now), inviteAction(b, fakeDb(tables, who, clock), who, name, respond, now));
   assert.equal((await act(D, { action: 'sec_invite_make' })).status, 403); // members only
   const made = (await act(A, { action: 'sec_invite_make' }, '阿安')).data.invite;
   assert.match(made.token, /^[0-9a-f]{32}$/);

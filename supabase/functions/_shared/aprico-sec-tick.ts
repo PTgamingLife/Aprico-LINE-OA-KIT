@@ -131,7 +131,7 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
 
   // 群組整理: the groups bound by members whose 整理時間 is now (not counted); old messages go.
   organised += await groupTick(db, aiKey, paid.ids.filter((id) => settings.get(id)?.organize === slot.time), now, fetcher).catch(() => 0);
-  await groupCleanup(db, now).catch(() => {});
+  await groupCleanup(db).catch(() => {});
 
   // 專注訓練: 00:30 votes settled and today's 三個想法; 週日上午 the week's encouragement (its only push).
   if (slot.time === KM_SYNTH_TIME) {
