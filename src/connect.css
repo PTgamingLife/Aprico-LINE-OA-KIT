@@ -1,0 +1,39 @@
+/* 連接其他 AI（connect.html）：藍紫配色，和會員中心一致。 */
+:root {
+  --main: #5b54d6; --main-deep: #4350b8; --bg: #eef0ff; --accent: #ffe07a;
+  --ink: #2b2d55; --ink-soft: #6b6f99; --line: #c9c3f2; --warn: #b4235a; --card: #ffffff;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; color: var(--ink); background: var(--bg);
+  font-family: 'Noto Sans TC', system-ui, -apple-system, 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+}
+#connect {
+  max-width: 480px; margin: 0 auto; display: grid; gap: 12px;
+  padding: calc(18px + env(safe-area-inset-top, 0px)) 16px calc(32px + env(safe-area-inset-bottom, 0px));
+}
+h1 { font-size: 20px; font-weight: 900; margin: 0; }
+h2 { font-size: 16px; font-weight: 900; margin: 0; }
+p { margin: 0; line-height: 1.6; }
+.muted { color: var(--ink-soft); font-size: 13px; }
+.error { color: var(--warn); font-size: 14px; font-weight: 700; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: grid; gap: 10px; }
+.app { display: flex; align-items: center; gap: 12px; }
+.app .icon { width: 44px; height: 44px; border-radius: 12px; background: var(--main); color: #fff; display: grid; place-items: center; font-size: 22px; flex: none; }
+.app b { font-size: 17px; overflow-wrap: anywhere; }
+label.scope { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px dashed var(--line); font-size: 15px; }
+label.scope:first-of-type { border-top: 0; }
+label.scope input { width: 20px; height: 20px; accent-color: var(--main); margin-top: 2px; flex: none; }
+label.scope small { display: block; color: var(--ink-soft); font-size: 12px; }
+.note { background: #fff8d6; border: 1px solid var(--accent); border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.6; }
+.note ul { margin: 4px 0 0; padding-left: 18px; }
+.btn { display: block; width: 100%; border: 0; border-radius: 999px; padding: 13px 20px; font: inherit; font-weight: 800; font-size: 16px; cursor: pointer; text-align: center; text-decoration: none; }
+.btn.main { color: #fff; background: var(--main); box-shadow: 0 5px 0 var(--main-deep); }
+.btn.main:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--main-deep); }
+.btn.ghost { color: var(--main); background: transparent; border: 2px solid var(--line); }
+.btn:disabled { opacity: 0.55; }
+.btn:focus-visible, input:focus-visible { outline: 3px solid var(--main-deep); outline-offset: 2px; }
+.conn { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.conn:first-of-type { border-top: 0; }
+.conn .btn { width: auto; padding: 8px 14px; font-size: 14px; }
+.url { display: block; background: var(--bg); border-radius: 10px; padding: 10px 12px; font-size: 13px; overflow-wrap: anywhere; user-select: all; }
