@@ -81,7 +81,8 @@ function icRender() {
     ? `<div class="ic-card"><h2>想問的事</h2><p class="ic-asked">${ic.question ? esc(ic.question) : "（沒有寫，看看今天的提醒）"}</p></div>`
     : `<div class="ic-card ic-q"><h2>想問的事</h2><textarea id="ic-q" maxlength="60" rows="2" placeholder="例如：這週要不要跟主管提加薪？（60 字內，可以不寫）"></textarea>
         <p class="ic-muted">寫好後靜下心，點下面的龜殼擲三枚古錢，點六次成卦。</p></div>`;
-  const coins = ic_last ? `<div class="ic-coins">${ic_last.map((c) => `<div class="ic-coin spin"><span>${c === 3 ? "正" : "反"}</span></div>`).join("")}</div>` : "";
+  // 三枚古錢：拋起、翻轉，落下停在正面（開元通寶）或反面（素面）
+  const coins = ic_last ? `<div class="ic-coins">${ic_last.map((c, i) => `<figure class="ic-coin ${c === 3 ? "front" : "back"}" style="--ic-d:${i * 90}ms"><div class="ic-coin-in"><img class="f" src="ic-coin-front.webp" alt=""><img class="b" src="ic-coin-back.webp" alt=""></div><figcaption>${c === 3 ? "正" : "反"}</figcaption></figure>`).join("")}</div>` : "";
   const sum = ic_last ? ic_last.reduce((a, b) => a + b, 0) : 0;
   const shake = ic.done ? "" : `<div class="ic-card ic-cast-card">
       <button type="button" class="ic-turtle${ic_busy ? " shaking" : ""}" id="ic-turtle" aria-label="點龜殼擲錢" ${ic_busy ? "disabled" : ""}><img src="ic-turtle.webp" alt="龜殼與三枚古錢" draggable="false"></button>
@@ -113,7 +114,7 @@ function icResult() {
 async function icShake() {
   if (ic_busy || ic.done) return;
   const q = $("ic-q")?.value.trim() ?? "";
-  ic_busy = true; icRender();
+  ic_busy = true; ic_last = null; icRender();
   if ($("ic-q")) $("ic-q").value = q;
   try {
     const was = ic.lines.length;
