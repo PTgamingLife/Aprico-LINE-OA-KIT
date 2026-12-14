@@ -137,7 +137,10 @@ export function icResultCard(rec: IcRecord) {
 }
 
 // ---------- 給 webhook 用的入口 ----------
-export const ichingIsCommand = (text: string) => String(text ?? "").trim() === SEC_IC_COMMAND;
+// 「卜卦」 and short asks like 「我想卜卦」「幫我占卜」「卜一卦」「今日一卦」; a sentence that only mentions
+// it (「明天去廟裡卜卦」) stays a 行程.
+const SEC_IC_ASK = /^(我)?(想要|想|要|幫我|來|可以|讓我)?(卜|占|算|求)(一)?卦(吧|嗎|一下|好嗎)?$|^(我)?(想要|想|要|幫我|來|可以|讓我)?占卜(吧|嗎|一下|好嗎)?$|^今日一卦$/;
+export const ichingIsCommand = (text: string) => SEC_IC_ASK.test(String(text ?? "").trim().replace(/[\s!！~～。.?？]+$/g, ""));
 export const ichingIsPostback = (data: string) => data === SEC_IC_POSTBACK;
 
 // 「卜卦」:今天已成卦 → 回結果卡;還沒 → 回起卦 / 繼續卡
