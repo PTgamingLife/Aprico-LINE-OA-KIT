@@ -25,6 +25,7 @@ export default defineConfig({
           'showcase',
           'member',
           'games',
+          'connect',
         ].map((n) => [n, fileURLToPath(new URL(`./${n}.html`, import.meta.url))]),
       ),
     },

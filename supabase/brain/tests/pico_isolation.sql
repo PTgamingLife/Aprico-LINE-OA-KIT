@@ -8,7 +8,7 @@ declare
   g constant text := 'C' || repeat('c', 32);
   personal text[] := array['pico_users','pico_events','pico_messages','pico_memories','pico_iching',
     'pico_gcal','pico_vault','pico_vault_keys','pico_vault_log','pico_inbox','pico_links','pico_invites',
-    'pico_group_members','pico_group_notes','pico_entities','pico_relations','pico_profile'];
+    'pico_group_members','pico_group_notes','pico_entities','pico_relations','pico_profile','pico_connections','pico_access_log'];
   t text; n bigint; checks int := 0; bad text; ea bigint; eb bigint; evb bigint;
 begin
   -- 1. Structure: every pico_* table except system ones has line_user_id, forced RLS and a policy.
@@ -18,7 +18,7 @@ begin
       raise exception 'FAIL %: RLS not enabled+forced', t; end if;
     checks := checks + 1;
     -- 系統表與全體共用表：pico_rules 沒有個人資料（唯讀），pico_ai_usage 只給 service_role。
-    continue when t in ('pico_budget', 'pico_ticks', 'pico_groups', 'pico_group_msgs', 'pico_rules', 'pico_ai_usage');
+    continue when t in ('pico_budget', 'pico_ticks', 'pico_groups', 'pico_group_msgs', 'pico_rules', 'pico_ai_usage', 'pico_oauth_clients', 'pico_oauth_codes');
     if not exists (select 1 from information_schema.columns where table_schema = 'pico' and table_name = t and column_name = 'line_user_id') then
       raise exception 'FAIL %: no line_user_id', t; end if;
     if not exists (select 1 from pg_policies where schemaname = 'pico' and tablename = t) then
@@ -64,6 +64,12 @@ begin
     (a, ea, 'event', (select id from pico.pico_events where line_user_id = a)), (b, eb, 'event', evb);
   insert into pico.pico_profile (line_user_id) values (a), (b);
   insert into pico.pico_ai_usage (line_user_id, purpose, model) values (a, 'chat', 'm'), (b, 'chat', 'm');
+  insert into pico.pico_oauth_clients (client_id, redirect_uris) values ('pc_' || repeat('0', 32), array['https://x.example/cb']);
+  insert into pico.pico_oauth_codes (code_hash, client_id, line_user_id, redirect_uri, code_challenge, scopes, expires_at)
+    values (repeat('0', 64), 'pc_' || repeat('0', 32), b, 'https://x.example/cb', repeat('A', 43), '{agenda}', now() + interval '5 minutes');
+  insert into pico.pico_connections (line_user_id, client_id, token_hash) values
+    (a, 'pc_' || repeat('0', 32), repeat('a', 64)), (b, 'pc_' || repeat('0', 32), repeat('b', 64));
+  insert into pico.pico_access_log (line_user_id, action) values (a, 'pico_search'), (b, 'pico_search');
 
   -- 3. No identity → zero rows everywhere.
   perform set_config('request.jwt.claims', '', true);
@@ -110,6 +116,18 @@ begin
     perform count(*) from pico.pico_ai_usage;
     raise exception 'FAIL pico_app can read pico_ai_usage';
   exception when insufficient_privilege then null; end;
+  begin
+    perform count(*) from pico.pico_oauth_codes;
+    raise exception 'FAIL pico_app can read pico_oauth_codes';
+  exception when insufficient_privilege then null; end;
+  begin
+    update pico.pico_connections set revoked_at = now() where line_user_id = a;
+    raise exception 'FAIL pico_app updated pico_connections';
+  exception when insufficient_privilege then null; end;
+  select count(*) into n from pico.pico_recall(a, 'a b', array['a', 'b'], null, 20, 1.0, array['todo'], array['L0'], false, false) r
+    where r.kind = 'event';
+  if n <> 0 then raise exception 'FAIL pico_recall scope filter let an event kind through'; end if;
+  checks := checks + 3;
   select count(*) into n from pico.pico_rules;
   if n < 1 then raise exception 'FAIL pico_app cannot read pico_rules'; end if;
   begin
