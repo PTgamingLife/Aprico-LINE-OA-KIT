@@ -85,7 +85,8 @@ export const PICO_INSTRUCTIONS =
   'title = what to send, short, in the user\'s words without the instruction to send (e.g. 「一起去看電影」「幫我買個雞腿便當」); ' +
   'resolve relative dates from today. For "chat" write the reply: Traditional Chinese, ' +
   '1 to 3 short sentences (under 60 characters), warm, a little humorous and encouraging, using what you remember ' +
-  'when it fits; never give medical, legal or financial advice beyond simple encouragement; when they ask for ' +
+  'when it fits; when the input has photo (what the picture they just sent shows), a question like 這是什麼 or 怎麼養 is ' +
+  'about it: answer from it as "chat", up to 100 characters; never give medical, legal or financial advice beyond simple encouragement; when they ask for ' +
   '卜卦, 占卜 or fortune telling, say you can: they send 「卜卦」 for today\'s hexagram. For "record" and ' +
   '"question" leave reply empty. memories: only for "chat", 0 to 2 lasting things worth remembering about the user ' +
   '(their work, studies, family, health, hobbies, mood, goals, people, daily life): category from the list, topic ' +
@@ -179,11 +180,17 @@ export async function picoTurn(
   /** 皮可大腦：on = 順便抽實體；rec = 大腦背景。AI 的原始回覆與用量放回 brain.r / brain.out。 */
   brain?: { on: boolean; rec: Recall | null; r?: any; out?: any },
 ): Promise<{ type: 'record' | 'question' } | { type: 'share'; share: ShareAsk } | { type: 'edit'; edit: EditAsk | null } | { type: 'command'; command: string } | { type: 'chat'; reply: string; memories: ReturnType<typeof cleanMemories>; known: Memory[] } | null> {
-  const [known, friends] = await Promise.all([memoriesOf(deps.db, userId), shareFriends(deps.db, userId).catch(() => [])]);
+  const [known, friends, me] = await Promise.all([
+    memoriesOf(deps.db, userId),
+    shareFriends(deps.db, userId).catch(() => []),
+    deps.db.from('pico_users').select('pico_photo,pico_photo_until').eq('line_user_id', userId).limit(1).maybeSingle().then((x: any) => x?.data, () => null),
+  ]);
+  // 10 分鐘內傳過照片：帶著它的文字描述，讓「這是什麼花？」問得到。
+  const photo = me?.pico_photo && Date.parse(me.pico_photo_until ?? '') > now ? String(me.pico_photo).slice(0, 400) : '';
   const ask = brainAsk(
     {
       instructions: PICO_INSTRUCTIONS,
-      input: { today, message: text.slice(0, 500), remembered: known.map(({ id, category, topic, fact }) => ({ id, category, topic, fact })), friends: friends.map((f) => f.name) },
+      input: { today, message: text.slice(0, 500), remembered: known.map(({ id, category, topic, fact }) => ({ id, category, topic, fact })), friends: friends.map((f) => f.name), ...(photo ? { photo } : {}) },
       schema: PICO_SCHEMA,
     },
     !!brain?.on,
