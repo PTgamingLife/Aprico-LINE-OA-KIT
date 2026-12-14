@@ -48,6 +48,7 @@ function fakeDb(tables: Record<string, any[]>) {
       eq: (k: string, v: any) => (where.push((r) => r[k] === v), q),
       in: (k: string, v: any[]) => (where.push((r) => v.includes(r[k])), q),
       is: (k: string, v: any) => (where.push((r) => (r[k] ?? null) === v), q),
+      neq: (k: string, v: any) => (where.push((r) => r[k] !== v), q),
       gte: (k: string, v: any) => (where.push((r) => r[k] >= v), q),
       lte: (k: string, v: any) => (where.push((r) => r[k] <= v), q),
       order: () => q,
@@ -66,7 +67,7 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
   new Request(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
 test('pico-mcp：註冊 → 授權（LINE 登入）→ 換 token（PKCE）→ 工具（限授權範圍）→ refresh → 斷開', async () => {
-  const { db, tables, rpcCalls } = fakeDb({ line_oa_kit_subscriptions: [{ line_subject: U, status: 'active', paid_until: '2027-01-31' }], pico_rules: [{ version: 1, body: '規則全文' }] });
+  const { db, tables, rpcCalls } = fakeDb({ line_oa_kit_subscriptions: [{ line_subject: U, status: 'active', paid_until: '2027-01-31' }], pico_rules: [{ version: 1, body: '皮可大腦規則 v1\n規則全文' }] });
   const pushed: any[] = [];
   const lineFetch = (async (url: any, init: any) => {
     if (String(url).includes('oauth2/v2.1/verify')) {
@@ -123,6 +124,7 @@ test('pico-mcp：註冊 → 授權（LINE 登入）→ 換 token（PKCE）→ �
   const init = await (await call({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } })).json();
   assert.equal(init.result.protocolVersion, '2025-11-25');
   assert.match(init.result.instructions, /規則全文/);
+  assert.equal(init.result.instructions.match(/皮可大腦規則 v1/g).length, 1, 'title only once');
   assert.equal((await call({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
   const tools = await (await call({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
   assert.deepEqual(tools.result.tools.map((x: any) => x.name), ['pico_rules', 'pico_search', 'pico_agenda']);
@@ -148,4 +150,18 @@ test('pico-mcp：註冊 → 授權（LINE 登入）→ 換 token（PKCE）→ �
   assert.equal((await call({ jsonrpc: '2.0', id: 6, method: 'ping' }, t2.access_token)).status, 200);
   await approve(post('/approve', { action: 'revoke', idToken: 'id-a', id: list.connections[0].id }), d);
   assert.equal((await call({ jsonrpc: '2.0', id: 7, method: 'ping' }, t2.access_token)).status, 401);
+
+  // Connecting the same app twice (Claude registers a new client each time): the older one is disconnected.
+  const connectOnce = async () => {
+    const r = await (await register(post('/register', { client_name: 'Claude', redirect_uris: [redirect_uri] }), d)).json();
+    const a = await (await approve(post('/approve', { action: 'approve', idToken: 'id-a', client_id: r.client_id, redirect_uri, code_challenge: challenge }), d)).json();
+    const c = new URL(a.redirect).searchParams.get('code')!;
+    return (await token(form({ grant_type: 'authorization_code', code: c, client_id: r.client_id, redirect_uri, code_verifier: verifier }), d)).json();
+  };
+  const first = await connectOnce();
+  const second = await connectOnce();
+  const now = await (await approve(post('/approve', { action: 'list', idToken: 'id-a' }), d)).json();
+  assert.deepEqual(now.connections.map((c: any) => c.app_name), ['Claude']);
+  assert.equal((await call({ jsonrpc: '2.0', id: 8, method: 'ping' }, first.access_token)).status, 401);
+  assert.equal((await call({ jsonrpc: '2.0', id: 9, method: 'ping' }, second.access_token)).status, 200);
 });
