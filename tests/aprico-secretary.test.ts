@@ -341,7 +341,7 @@ test('a picture after the tour is read at once, saved and counted; during the to
     content: async (id: string) => (id === '123456' ? { type: 'image/png', data: 'AA==' } : null),
   });
   assert.match(JSON.stringify(seen.messages), /image/); // the picture went to the AI
-  assert.match(JSON.stringify(f.sent), /正在讀/);
+  assert.match(JSON.stringify(f.sent), /皮可看一下/);
   assert.deepEqual(f.saved.map((r) => [r.kind, r.day, r.time, r.title]), [['event', '2026-12-09', '19:00', '價值共識 （示範：世華）']]);
   assert.deepEqual(f.calls.map((c) => c[1].p_commit), [false, true]);
   assert.match(JSON.stringify(f.pushed), /12 月課表[\s\S]*價值共識[\s\S]*免費還剩 7 則/);
@@ -350,6 +350,31 @@ test('a picture after the tour is read at once, saved and counted; during the to
   await secretaryGateway(pic, { ...g.deps(async () => new Response('{}', { status: 500 })), content: async () => ({ type: 'image/png', data: 'AA==' }) });
   assert.deepEqual(g.calls.map((c) => c[1].p_commit), [false]);
   assert.match(JSON.stringify(g.pushed), /沒讀出來/);
+});
+
+test('an ordinary photo: 皮可 chats about it, counts one message, and keeps its description 10 minutes for follow-ups', async () => {
+  const f = fixture([{ allowed: true, kind: 'free', left: 8, used: 7 }, { allowed: true, kind: 'free', left: 7, used: 8 }]);
+  const updates: any[] = [];
+  const from = f.db.from;
+  (f.db as any).from = (table: string) => {
+    const q: any = from();
+    q.update = (v: any) => (updates.push([table, v]), q);
+    return q;
+  };
+  let seen: any = null;
+  await secretaryGateway(pic, {
+    ...f.deps(async (_u: any, init: any) => ((seen = JSON.parse(init.body)), ai({ events: [], todos: [], summary: '一盆多肉', about: '白色陶盆裡的一盆綠色多肉植物，放在窗邊。', reply: '好療癒的多肉！記得土乾了再澆水喔。' })())),
+    content: async () => ({ type: 'image/jpeg', data: 'AA==' }),
+  });
+  assert.match(JSON.stringify(seen), /ordinary photo/); // the AI is told it may be a photo
+  assert.deepEqual(f.saved, []); // nothing saved to the calendar
+  assert.deepEqual(f.calls.map((c) => c[1].p_commit), [false, true]); // one message
+  assert.match(JSON.stringify(f.pushed), /好療癒的多肉[\s\S]*10 分鐘內可以接著問[\s\S]*免費還剩 7 則/);
+  const u = updates.find(([t, v]) => t === 'pico_users' && v.pico_photo);
+  assert.equal(u[1].pico_photo, '白色陶盆裡的一盆綠色多肉植物，放在窗邊。');
+  assert.equal(u[1].pico_units, 1);
+  assert.equal(Date.parse(u[1].pico_photo_until) - Date.parse('2026-11-24T04:00:00Z'), 10 * 60000);
+  assert.equal(u[1].pico_until, u[1].pico_photo_until); // follow-ups go to 皮可聊天
 });
 
 test('「整理」 organises the kept messages now, without counting a message', async () => {

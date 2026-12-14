@@ -281,3 +281,18 @@ test('筆記牆長按修改: 內容・類型・提醒時間, or 改成行程 on 
   r = await noteAction({ id: 1, kind: 'remind', title: '喝水', time: '09:30' }, db, U, respond);
   assert.equal(r.status, 404); // it is a 行程 now
 });
+
+test('皮可追問照片：10 分鐘內的追問帶著照片描述，過期就不帶', async () => {
+  const { tables, payloads, deps, sent } = setup();
+  const seen: any[] = [];
+  const fetcher = async (u: any, init: any) => (seen.push(JSON.parse(init.body)), ai(payloads)());
+  Object.assign(tables.pico_users[0], { pico_photo: '白色陶盆裡的一盆綠色多肉植物。', pico_photo_until: '2026-12-05T11:50:00Z' });
+  payloads.push({ ...pico({}, 'chat'), reply: '這是多肉植物，土乾再澆水就好。' });
+  await secretaryGateway(msg('這是什麼植物？'), { ...deps, fetcher });
+  assert.match(JSON.stringify(seen[0]), /白色陶盆裡的一盆綠色多肉植物/);
+  assert.match(JSON.stringify(sent), /多肉植物/);
+  tables.pico_users[0].pico_photo_until = '2026-12-05T11:40:00Z'; // expired
+  payloads.push({ ...pico({}, 'chat'), reply: '好喔！' });
+  await secretaryGateway(msg('哈囉'), { ...deps, fetcher });
+  assert.doesNotMatch(JSON.stringify(seen[1]), /多肉植物/);
+});
