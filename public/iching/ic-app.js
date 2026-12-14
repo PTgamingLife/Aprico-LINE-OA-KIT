@@ -107,7 +107,7 @@ function icResult() {
     <div class="ic-card"><h2>${r.moving.length ? "變爻" : "爻象"}</h2>${moving}</div>
     ${r.changed ? `<div class="ic-card">${hex(r.changed, "變卦・事情的走向")}</div>` : ""}
     <button class="ic-btn" id="ic-share">分享給 LINE 好友</button>
-    <p class="ic-muted ic-center">只分享卦象和卦名，不含你問的事和解讀。</p>`;
+    <p class="ic-muted ic-center">會分享整張卦：想問的事、卦象和皮可的解讀。</p>`;
 }
 
 async function icShake() {
@@ -125,7 +125,7 @@ async function icShake() {
   ic_busy = false; icRender();
 }
 
-// ---- 分享：一張卦象卡（六爻＋卦名＋一句白話），下方附加好友連結；不含問題和解讀 ----
+// ---- 分享：一張卦象卡（想問的事＋六爻＋卦名＋變爻＋皮可解讀），下方附加好友連結 ----
 const IC_C = { paper: "#F4F4F2", ink: "#1E1E1E", gray: "#7A7A78", gold: "#E3BE2B", goldDeep: "#B8951A", line: "#D9DAD6" };
 function icYaoRow(i, v) {
   const move = v === 6 || v === 9, color = move ? IC_C.goldDeep : IC_C.ink;
@@ -137,8 +137,11 @@ function icYaoRow(i, v) {
     { type: "text", text: `${IC_YAO_NAME[v]}${move ? "・變" : ""}`, size: "xs", color: move ? IC_C.goldDeep : IC_C.gray, flex: 0, align: "end" },
   ] };
 }
+const icT = (text, o = {}) => ({ type: "text", text: String(text || "　").slice(0, 1800), size: "sm", color: IC_C.ink, wrap: true, ...o });
+const icHead = (text) => icT(text, { size: "xs", color: IC_C.goldDeep, weight: "bold", margin: "lg" });
 function icShareCard() {
   const r = ic.result, m = r.main;
+  const moving = r.moving.length ? r.moving.map((x) => icT(x.text)) : [icT("六爻皆不變，以本卦卦辭為主。", { color: IC_C.gray })];
   const name = r.changed ? `${m.full} → ${r.changed.full}` : m.full;
   return {
     type: "flex",
@@ -147,11 +150,15 @@ function icShareCard() {
       styles: { body: { backgroundColor: IC_C.paper }, footer: { backgroundColor: IC_C.paper } },
       body: { type: "box", layout: "vertical", spacing: "md", contents: [
         { type: "text", text: `今日一卦・${ic.day.slice(5).replace("-", "/")}`, size: "xs", color: IC_C.goldDeep, weight: "bold" },
+        ...(ic.question ? [icHead("想問的事"), icT(ic.question, { size: "md", weight: "bold" })] : []),
         { type: "box", layout: "vertical", spacing: "sm", margin: "md", contents: [5, 4, 3, 2, 1, 0].map((i) => icYaoRow(i, ic.lines[i])) },
         { type: "separator", margin: "lg", color: IC_C.gold },
         { type: "text", text: name, size: "lg", weight: "bold", color: IC_C.ink, wrap: true, margin: "lg" },
         { type: "text", text: `${m.name}：${m.judg}`, size: "sm", color: IC_C.ink, wrap: true },
         { type: "text", text: m.plain, size: "sm", color: IC_C.gray, wrap: true },
+        icHead(r.moving.length ? "變爻" : "爻象"), ...moving,
+        ...(r.changed ? [icHead("變卦・事情的走向"), icT(`${r.changed.name}：${r.changed.judg}`), icT(r.changed.plain, { color: IC_C.gray })] : []),
+        ...(ic.reading ? [{ type: "separator", margin: "lg", color: IC_C.gold }, icHead("🐣 皮可的白話解讀"), icT(ic.reading)] : []),
       ] },
       footer: { type: "box", layout: "vertical", spacing: "sm", contents: [
         { type: "button", style: "primary", color: IC_C.ink, height: "sm", action: { type: "uri", label: "我也要卜一卦（加皮可好友）", uri: IC_OA_URL } },
