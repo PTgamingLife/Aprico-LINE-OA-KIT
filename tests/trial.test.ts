@@ -329,6 +329,8 @@ test('webhook verifies exact HMAC and rejects malformed or changed content', asy
 });
 import { chatDesignGateway, pushReviewNotice } from '../supabase/functions/_shared/chat-design.ts';
 import { secretaryPortraits, themes } from '../src/model.ts';
+// 個人試用屬於建置中心：這支測試以建置中心開放模式執行（關閉模式見 aprico-closed.test.ts）。
+process.env.APRICO_BUILD_CENTER_OPEN = 'true';
 
 test('chat design resumes after 24 hours and saves a records design before simulating a calendar reply', async () => {
   const owner = 'U' + 'a'.repeat(32);

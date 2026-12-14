@@ -1,5 +1,6 @@
 import { trialReplyMessages } from './trial-replies.ts';
 import { TRIAL_LIFF } from '../../../src/trial-model.ts';
+import { apricoBuildCenterOpen } from './aprico-closed.ts';
 type Routing = {
   trialAuthenticated: boolean;
   assistantAuthenticated: boolean;
@@ -14,7 +15,9 @@ export async function routeAssistantEvent(event: any, r: Routing) {
   const direct = event.source?.type === 'user' && /^U[0-9a-f]{32}$/.test(event.source.userId || '');
   const supported =
     event.type === 'postback' || (event.type === 'message' && event.message?.type === 'text');
+  // 建置中心關閉時沒有個人試用：不讀 line_oa_kit_trials（新專案沒有這張表），直接交給下面的流程。
   if (
+    apricoBuildCenterOpen() &&
     r.trialAuthenticated &&
     direct &&
     supported &&
