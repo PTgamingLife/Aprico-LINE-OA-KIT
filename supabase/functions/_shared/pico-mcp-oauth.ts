@@ -133,7 +133,7 @@ async function issue(db: any, connection: Record<string, unknown>, now: number) 
     ? await db.from('pico_connections').update(patch).eq('id', connection.id).select('id,scopes').maybeSingle()
     : await db.from('pico_connections').insert([{ ...connection, ...patch }]).select('id,scopes').maybeSingle();
   if (error || !data) return null;
-  return { access_token: access, token_type: 'Bearer', expires_in: ACCESS_TTL, refresh_token: refresh, scope: (data.scopes ?? []).join(' ') };
+  return { id: data.id as number, body: { access_token: access, token_type: 'Bearer', expires_in: ACCESS_TTL, refresh_token: refresh, scope: (data.scopes ?? []).join(' ') } };
 }
 
 /** POST /token：authorization_code（含 PKCE）或 refresh_token（輪替）。 */
@@ -159,8 +159,17 @@ export async function token(req: Request, d: OAuthDeps) {
     const app = client?.client_name || '外部 AI app';
     const t = await issue(d.db, { line_user_id: c.line_user_id, client_id: c.client_id, app_name: app, scopes: c.scopes }, now);
     if (!t) return oauthError('server_error', '暫時無法連線', 500);
+    // 同一位會員重新授權同名的 app（例如在 Claude 重新連接）：舊的連線自動斷開，清單不會越積越多。
+    await d.db
+      .from('pico_connections')
+      .update({ revoked_at: new Date(now).toISOString(), token_hash: null, refresh_hash: null })
+      .eq('line_user_id', c.line_user_id)
+      .eq('app_name', app)
+      .is('revoked_at', null)
+      .neq('id', t.id)
+      .then(() => {}, () => {});
     await d.push(c.line_user_id, [{ type: 'text', text: `🔌 ${app} 已連上你的皮可。\n\n它可以讀：${(c.scopes as string[]).map((s) => SCOPE_LABELS[s as keyof typeof SCOPE_LABELS] ?? s).join('、')}（不能改、不能刪；保險箱永遠不開放）。\n要斷開或查看已連接的 AI：${d.connectPage}` }]).catch(() => {});
-    return json(t);
+    return json(t.body);
   }
   if (p.grant_type === 'refresh_token') {
     if (typeof p.refresh_token !== 'string' || !p.refresh_token.startsWith('prt_')) return oauthError('invalid_grant', 'refresh token 不正確');
@@ -168,7 +177,7 @@ export async function token(req: Request, d: OAuthDeps) {
     if (!conn || conn.revoked_at || Date.parse(conn.refresh_expires_at) < now || (p.client_id && p.client_id !== conn.client_id)) return oauthError('invalid_grant', '連線已失效，請重新授權');
     if (!(await paid(d.db, conn.line_user_id, d))) return oauthError('access_denied', '付費會員已到期', 403);
     const t = await issue(d.db, { id: conn.id }, now);
-    return t ? json(t) : oauthError('server_error', '暫時無法連線', 500);
+    return t ? json(t.body) : oauthError('server_error', '暫時無法連線', 500);
   }
   return oauthError('unsupported_grant_type', '只支援 authorization_code 與 refresh_token');
 }

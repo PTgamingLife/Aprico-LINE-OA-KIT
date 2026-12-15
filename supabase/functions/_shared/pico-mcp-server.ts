@@ -40,7 +40,8 @@ async function connection(req: Request, d: ServerDeps): Promise<Conn | null> {
 
 async function rules(db: any) {
   const { data } = await db.from('pico_rules').select('version,body').order('version', { ascending: false }).limit(1).maybeSingle();
-  return data ? `皮可大腦規則 v${data.version}\n${data.body}` : '';
+  // 規則全文第一行已經是「皮可大腦規則 vN」，不再加標題。
+  return data ? (String(data.body).startsWith('皮可大腦規則') ? data.body : `皮可大腦規則 v${data.version}\n${data.body}`) : '';
 }
 
 async function search(args: any, c: Conn, d: ServerDeps) {
