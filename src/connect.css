@@ -37,3 +37,10 @@ label.scope small { display: block; color: var(--ink-soft); font-size: 12px; }
 .conn:first-of-type { border-top: 0; }
 .conn .btn { width: auto; padding: 8px 14px; font-size: 14px; }
 .url { display: block; background: var(--bg); border-radius: 10px; padding: 10px 12px; font-size: 13px; overflow-wrap: anywhere; user-select: all; }
+.conn-wrap { border-top: 1px solid var(--line); padding: 4px 0 10px; }
+.conn-wrap:first-of-type { border-top: 0; }
+.conn-wrap .conn { border-top: 0; }
+.write { display: grid; gap: 6px; }
+.write .opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.write.on { background: #fff8d6; border: 1px solid var(--accent); border-radius: 12px; padding: 10px 12px; }
+.btn.small { padding: 8px 6px; font-size: 13px; }

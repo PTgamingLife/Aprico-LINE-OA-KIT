@@ -76,8 +76,8 @@ export async function recall(db: any, brain: Brain, userId: string, text: string
   }
 }
 
-const TABLE = { event: 'pico_events', memory: 'pico_memories', message: 'pico_messages' } as const;
-const TITLE = { event: 'title', memory: 'fact', message: 'text' } as const;
+const TABLE = { event: 'pico_events', memory: 'pico_memories', message: 'pico_messages', report: 'pico_reports' } as const;
+const TITLE = { event: 'title', memory: 'fact', message: 'text', report: 'title' } as const;
 /** 剛存好、還沒抽過的資料（以標題找回 id）。 */
 export async function pendingRows(db: any, userId: string, kind: Saved['kind'], titles: string[]): Promise<Saved[]> {
   if (!titles.length) return [];
@@ -87,8 +87,8 @@ export async function pendingRows(db: any, userId: string, kind: Saved['kind'], 
 
 /** 還沒算向量的資料（這位使用者，每張表最多 n 筆）補算向量（一次送一批）。 */
 export async function embedPending(db: any, brain: Brain, userId: string, n = 20) {
-  for (const kind of ['event', 'memory', 'message'] as const) {
-    const cols = kind === 'event' ? 'id,title,location,note' : kind === 'memory' ? 'id,topic,fact' : 'id,text';
+  for (const kind of ['event', 'memory', 'message', 'report'] as const) {
+    const cols = kind === 'event' ? 'id,title,location,note' : kind === 'memory' ? 'id,topic,fact' : kind === 'report' ? 'id,title,body' : 'id,text';
     const { data } = await db.from(TABLE[kind]).select(cols).eq('line_user_id', userId).is('embedding', null).order('id', { ascending: false }).limit(n);
     if (!data?.length) continue;
     const vs = await brain.embed(data.map((r: any) => embedText(kind, r)));
@@ -108,7 +108,7 @@ export async function saveBrain(db: any, brain: Brain, userId: string, raw: any,
     const at = new Date(now).toISOString();
     if (clean.entities.length)
       await db.rpc('pico_brain_save', { p_user: userId, p_entities: entityRows(clean, rows, always), p_links: clean.links, p_at: at });
-    for (const kind of ['event', 'memory', 'message'] as const) {
+    for (const kind of ['event', 'memory', 'message', 'report'] as const) {
       const ids = [...rows, ...always].filter((r) => r.kind === kind).map((r) => r.id);
       if (ids.length) await db.from(TABLE[kind]).update({ brain_at: at }).eq('line_user_id', userId).in('id', ids);
     }
@@ -148,24 +148,26 @@ export async function catchUp(db: any, aiKey: string, brain: Brain, now: number,
     const { data: ev } = await db.from('pico_events').select('id,line_user_id,title,location,note').is('brain_at', null).order('id').limit(1);
     const { data: me } = await db.from('pico_memories').select('id,line_user_id,topic,fact').is('brain_at', null).order('id').limit(1);
     const { data: ms } = await db.from('pico_messages').select('id,line_user_id,text').is('brain_at', null).not('digested_at', 'is', null).order('id').limit(1);
-    const userId = ev?.[0]?.line_user_id ?? me?.[0]?.line_user_id ?? ms?.[0]?.line_user_id;
+    const { data: rp } = await db.from('pico_reports').select('id,line_user_id').is('brain_at', null).order('id').limit(1);
+    const userId = ev?.[0]?.line_user_id ?? me?.[0]?.line_user_id ?? ms?.[0]?.line_user_id ?? rp?.[0]?.line_user_id;
     if (!userId) {
       // 實體都抽完了：補還沒算向量的資料（不用 AI，只有向量費用）。
-      const [{ data: a }, { data: b }, { data: c }] = await Promise.all(
-        (['pico_events', 'pico_memories', 'pico_messages'] as const).map((t) => db.from(t).select('line_user_id').is('embedding', null).not('brain_at', 'is', null).limit(1)),
+      const found = await Promise.all(
+        (['pico_events', 'pico_memories', 'pico_messages', 'pico_reports'] as const).map((t) => db.from(t).select('line_user_id').is('embedding', null).not('brain_at', 'is', null).limit(1)),
       );
-      const who = a?.[0]?.line_user_id ?? b?.[0]?.line_user_id ?? c?.[0]?.line_user_id;
+      const who = found.map((f: any) => f.data?.[0]?.line_user_id).find(Boolean);
       if (who) await embedPending(db, brain, who, 50);
       break;
     }
     const take = async (kind: Saved['kind'], cols: string, extra = (q: any) => q) =>
       ((await extra(db.from(TABLE[kind]).select(cols).eq('line_user_id', userId).is('brain_at', null)).order('id').limit(30)).data ?? []).map(
-        (r: any) => ({ kind, id: r.id as number, title: (kind === 'memory' ? r.fact : kind === 'message' ? r.text : r.title) as string, text: embedText(kind, r) }),
+        (r: any) => ({ kind, id: r.id as number, title: (kind === 'memory' ? r.fact : kind === 'message' ? r.text : r.title) as string, text: kind === 'report' ? embedText(kind, r).slice(0, 600) : embedText(kind, r) }),
       );
     const items = [
       ...(await take('event', 'id,title,location,note')),
       ...(await take('memory', 'id,topic,fact')),
       ...(await take('message', 'id,text', (q) => q.not('digested_at', 'is', null))),
+      ...(await take('report', 'id,title,body')),
     ].slice(0, 30);
     if (!items.length) break;
     const known = await knownNames(db, userId).catch(() => []);

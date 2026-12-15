@@ -19,7 +19,7 @@ test('中繼資料、回傳網址、範圍、日期區間', () => {
   assert.ok(!okRedirect('javascript:alert(1)'));
   assert.deepEqual(cleanScopes('memory  health  vault'), ['memory', 'health']);
   assert.deepEqual(cleanScopes([]), ['agenda', 'memory']);
-  assert.deepEqual(recallFilter(['memory']), { p_event_kinds: [], p_layers: ['L0', 'L1'], p_health: false, p_messages: false });
+  assert.deepEqual(recallFilter(['memory']), { p_event_kinds: [], p_layers: ['L0', 'L1'], p_health: false, p_messages: false, p_reports: true });
   assert.deepEqual(agendaRange({}, NOW), { from: '2026-12-14', to: '2026-12-28' });
   assert.deepEqual(agendaRange({ from: '2026-01-01', to: '2027-12-31' }, NOW), { from: '2026-01-01', to: '2026-04-03' });
 });
@@ -127,7 +127,7 @@ test('pico-mcp：註冊 → 授權（LINE 登入）→ 換 token（PKCE）→ �
   assert.equal(init.result.instructions.match(/皮可大腦規則 v1/g).length, 1, 'title only once');
   assert.equal((await call({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
   const tools = await (await call({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
-  assert.deepEqual(tools.result.tools.map((x: any) => x.name), ['pico_rules', 'pico_search', 'pico_agenda']);
+  assert.deepEqual(tools.result.tools.map((x: any) => x.name), ['pico_rules', 'pico_search', 'pico_agenda', 'pico_propose', 'pico_write']);
   const found = await (await call({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'pico_search', arguments: { query: '看牙醫' } } })).json();
   assert.match(found.result.content[0].text, /看牙醫/);
   const recall = rpcCalls.find((c) => c[0] === 'pico_recall')[1];

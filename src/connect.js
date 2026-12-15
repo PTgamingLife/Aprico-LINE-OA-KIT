@@ -99,7 +99,8 @@ async function authorizeView() {
     h('div', { class: 'note' },
       h('b', {}, '請先知道'),
       h('ul', {},
-        h('li', {}, '它只能讀，不能新增、修改或刪除。'),
+        h('li', {}, '它可以讀；要新增或修改只能「提議」，你在 LINE 按「記住」才會寫進去。'),
+        h('li', {}, '你也可以在這一頁對它「開放寫入」一段時間，結束後 24 小時內可全部復原。它永遠不能刪除。'),
         h('li', {}, '保險箱永遠不開放，原始聊天紀錄也不給。'),
         h('li', {}, '讀到的資料會進入該 app 廠商的處理範圍。'),
         h('li', {}, '你隨時可以在這一頁斷開。'),
@@ -130,6 +131,24 @@ function urlCard() {
   );
 }
 
+/** 開放寫入：開放中顯示到幾點、寫了幾筆與「立即結束」；否則三個時間選項。 */
+function writeRow(c) {
+  const open = c.write_until && Date.parse(c.write_until) > Date.now();
+  const act = (action, extra, done) => async (e) => {
+    e.currentTarget.disabled = true;
+    await api(action, { id: c.id, ...extra }).then(() => listView(done), (err) => listView(err.message));
+  };
+  if (open) {
+    const until = new Date(c.write_until).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
+    return h('div', { class: 'write on' },
+      h('p', {}, `✍️ 開放寫入中，到 ${until}（已寫 ${c.write_count ?? 0}／20 筆）`),
+      h('button', { class: 'btn ghost small', type: 'button', onclick: act('write_end', {}, '已結束開放寫入；有寫入的話，LINE 會收到摘要和「全部復原」。') }, '立即結束'),
+    );
+  }
+  const opt = (label, until) => h('button', { class: 'btn ghost small', type: 'button', onclick: act('write_open', { until }, `已對「${c.app_name || '外部 AI app'}」開放寫入。`) }, label);
+  return h('div', { class: 'write' }, h('p', { class: 'muted' }, '開放寫入：'), h('div', { class: 'opts' }, opt('15 分鐘', 15), opt('1 小時', 60), opt('今天結束前', 'today')));
+}
+
 async function listView(notice = '') {
   const r = await api('list');
   const items = (r.connections ?? []).map((c) => {
@@ -140,7 +159,7 @@ async function listView(notice = '') {
       await api('revoke', { id: c.id }).then(() => listView('已斷開。'), (e) => listView(e.message));
     });
     const used = c.last_used_at ? `最後使用 ${new Date(c.last_used_at).toLocaleString('zh-TW', { hour12: false })}` : '還沒使用';
-    return h('div', { class: 'conn' }, h('div', {}, h('b', {}, c.app_name || '外部 AI app'), h('p', { class: 'muted' }, used)), btn);
+    return h('div', { class: 'conn-wrap' }, h('div', { class: 'conn' }, h('div', {}, h('b', {}, c.app_name || '外部 AI app'), h('p', { class: 'muted' }, used)), btn), writeRow(c));
   });
   show(
     h('h1', {}, '🔌 已連接的 AI'),

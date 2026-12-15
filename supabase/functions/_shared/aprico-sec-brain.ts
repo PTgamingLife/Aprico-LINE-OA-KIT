@@ -3,6 +3,7 @@
 import { BRAIN_INSTRUCTIONS, cleanSources, RECALL_INSTRUCTIONS, type Recall, type Saved, withBrain } from './pico-brain-model.ts';
 import { type Brain, catchUp, knownNames, logUsage, pendingRows, saveBrain } from './pico-brain.ts';
 import { useTick } from './aprico-member.ts';
+import { type Push, writeTick } from './pico-mcp-write.ts';
 
 export type Ask = { instructions: string; input: Record<string, unknown>; schema: any };
 
@@ -53,8 +54,10 @@ export async function brainAfter(
  * POST /pico-brain（pg_cron 每 10 分鐘，一次性 tick）：補抽一批還沒抽過實體的資料。
  * 從 sec-tick 拆出來：sec-tick 本身工作多，加上補抽會超過 Edge Function 的 CPU 上限。
  */
-export async function picoBrainTick(req: Request, db: any, aiKey: string, brain: Brain, now = Date.now(), fetcher: typeof fetch = fetch) {
+export async function picoBrainTick(req: Request, db: any, aiKey: string, brain: Brain, push: Push, now = Date.now(), fetcher: typeof fetch = fetch) {
   if (!(await useTick(req, db))) return Response.json({ error: 'unauthorized' }, { status: 401 });
+  // 外部 app 開放寫入到期：送摘要＋「全部復原」；過期提議作廢。
+  const windows = await writeTick(db, push, now).catch(() => 0);
   const brained = await catchUp(db, aiKey, brain, now, fetcher, 1).catch(() => 0);
-  return Response.json({ brained });
+  return Response.json({ brained, windows });
 }

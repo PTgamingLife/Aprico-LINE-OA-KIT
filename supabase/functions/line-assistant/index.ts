@@ -8,6 +8,7 @@ import { lockGateway } from '../_shared/oaw-security.ts';
 import { menuGateway } from '../_shared/menu-switch.ts';
 import { MEMBER_URL, secretaryGateway } from '../_shared/aprico-secretary.ts';
 import { embedLogger, openaiBrain } from '../_shared/pico-brain.ts';
+import { picoAppGateway } from '../_shared/pico-mcp-line.ts';
 import { groupGateway } from '../_shared/aprico-sec-group.ts';
 import { pictureOf } from '../_shared/aprico-sec-image.ts';
 import { courseGateway } from '../_shared/aprico-course.ts';
@@ -176,6 +177,8 @@ Deno.serve(async (req) => {
               replyToken: token,
               messages,
             });
+          // 外部 AI app（pico-mcp）卡片按鈕：提議的「記住／不要」、開放寫入的「全部復原」。
+          if (Deno.env.get('APRICO_SECRETARY_ENABLED') === 'true' && (await picoAppGateway(e, { authenticated: trialAuthenticated, db: trialDb, reply }))) return;
           // 群組 (Aprico secretary): the OA in a LINE group only answers, never pushes.
           if (
             Deno.env.get('APRICO_SECRETARY_ENABLED') === 'true' &&

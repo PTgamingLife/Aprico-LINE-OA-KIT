@@ -105,7 +105,7 @@ export function cleanBrain(raw: any): { entities: BrainEntity[]; links: { a: str
   return { entities, links };
 }
 
-export type Saved = { kind: 'event' | 'memory' | 'message'; id: number; title: string };
+export type Saved = { kind: 'event' | 'memory' | 'message' | 'report'; id: number; title: string };
 /**
  * 給 pico_brain_save 的 p_entities：每個實體的 refs 是它 `in` 提到的那幾筆剛存好的資料
  * （以標題比對）；`always` 是一定要連上的資料（例如這則訊息本身）。
@@ -142,4 +142,6 @@ export const usageUsd = (u: { input_tokens?: number; output_tokens?: number } | 
 
 /** 存向量用的文字。 */
 export const embedText = (kind: Saved['kind'], r: any) =>
-  clip(kind === 'event' ? [r.title, r.location, r.note].filter(Boolean).join(' ') : kind === 'memory' ? `${r.topic} ${r.fact}` : r.text, 300);
+  kind === 'report'
+    ? clip(`${r.title} ${r.body ?? ''}`, 1500)
+    : clip(kind === 'event' ? [r.title, r.location, r.note].filter(Boolean).join(' ') : kind === 'memory' ? `${r.topic} ${r.fact}` : r.text, 300);
