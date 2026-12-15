@@ -54,7 +54,13 @@ Deno.serve((req) => {
     );
   // 皮可大腦補抽：自己的排程（每 10 分鐘一批），和 sec-tick 分開，各有自己的 CPU 額度。
   if (route === 'pico-brain')
-    return picoBrainTick(req, db, key, openaiBrain(Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '', fetch, embedLogger(db)));
+    return picoBrainTick(req, db, key, openaiBrain(Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '', fetch, embedLogger(db)), (to, messages) =>
+      fetch('https://api.line.me/v2/bot/message/push', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${Deno.env.get('LINE_OA_KIT_MESSAGING_ACCESS_TOKEN') || ''}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to, messages }),
+      }),
+    );
   if (route === 'sec-tick')
     // The Aprico OA secretary's half-hour clock: 整理 for everyone, reminders for members.
     return secTick(req, db, key, (to, messages) =>

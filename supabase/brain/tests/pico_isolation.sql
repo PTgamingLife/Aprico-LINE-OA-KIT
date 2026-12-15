@@ -8,7 +8,8 @@ declare
   g constant text := 'C' || repeat('c', 32);
   personal text[] := array['pico_users','pico_events','pico_messages','pico_memories','pico_iching',
     'pico_gcal','pico_vault','pico_vault_keys','pico_vault_log','pico_inbox','pico_links','pico_invites',
-    'pico_group_members','pico_group_notes','pico_entities','pico_relations','pico_profile','pico_connections','pico_access_log'];
+    'pico_group_members','pico_group_notes','pico_entities','pico_relations','pico_profile','pico_connections','pico_access_log',
+    'pico_reports','pico_proposals','pico_write_log'];
   t text; n bigint; checks int := 0; bad text; ea bigint; eb bigint; evb bigint; lb bigint; res jsonb;
 begin
   -- 1. Structure: every pico_* table except system ones has line_user_id, forced RLS and a policy.
@@ -71,6 +72,9 @@ begin
   insert into pico.pico_connections (line_user_id, client_id, token_hash) values
     (a, 'pc_' || repeat('0', 32), repeat('a', 64)), (b, 'pc_' || repeat('0', 32), repeat('b', 64));
   insert into pico.pico_access_log (line_user_id, action) values (a, 'pico_search'), (b, 'pico_search');
+  insert into pico.pico_reports (line_user_id, title, body) values (a, 'a', 'a'), (b, 'b', 'b');
+  insert into pico.pico_proposals (line_user_id, items) values (a, '[{"kind":"todo"}]'), (b, '[{"kind":"todo"}]');
+  insert into pico.pico_write_log (line_user_id, table_name, row_id, op) values (a, 'pico_events', 1, 'insert'), (b, 'pico_events', 2, 'insert');
 
   -- 3. No identity → zero rows everywhere.
   perform set_config('request.jwt.claims', '', true);
@@ -128,6 +132,13 @@ begin
   select count(*) into n from pico.pico_recall(a, 'a b', array['a', 'b'], null, 20, 1.0, array['todo'], array['L0'], false, false) r
     where r.kind = 'event';
   if n <> 0 then raise exception 'FAIL pico_recall scope filter let an event kind through'; end if;
+  select count(*) into n from pico.pico_recall(a, 'b', array['b'], null) r where r.kind = 'report';
+  if n <> 0 then raise exception 'FAIL pico_recall returned B report to A'; end if;
+  begin
+    update pico.pico_proposals set status = 'accepted' where line_user_id = a;
+    raise exception 'FAIL pico_app accepted a proposal directly';
+  exception when insufficient_privilege then null; end;
+  checks := checks + 2;
   checks := checks + 3;
   select count(*) into n from pico.pico_rules;
   if n < 1 then raise exception 'FAIL pico_app cannot read pico_rules'; end if;

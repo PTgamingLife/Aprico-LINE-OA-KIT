@@ -65,6 +65,7 @@ Deno.serve(async (req) => {
         owner,
         openaiKey: Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '',
         userDb: (id) => picoDbFor(service, id),
+        push: oauth.push,
       });
     else res = new Response('Not Found', { status: 404 });
     return withHeaders(res, h);

@@ -4,6 +4,8 @@
 import {
   ACCESS_TTL, CODE_TTL, cleanScopes, okRedirect, pkceOk, randomToken, REFRESH_TTL, SCOPE_LABELS, sha256hex, taipeiDay,
 } from './pico-mcp-model.ts';
+import { writeUntil } from './pico-mcp-write-model.ts';
+import { sendSummary } from './pico-mcp-write.ts';
 
 export type OAuthDeps = {
   db: any; // service_role（apricoDb）
@@ -96,7 +98,7 @@ export async function approve(req: Request, d: OAuthDeps) {
   if (!userId) return json({ error: '請重新用 LINE 登入' }, 401);
   const isPaid = await paid(d.db, userId, d);
   if (b?.action === 'list') {
-    const { data } = await d.db.from('pico_connections').select('id,app_name,scopes,created_at,last_used_at').eq('line_user_id', userId).is('revoked_at', null).order('created_at', { ascending: false }).limit(20);
+    const { data } = await d.db.from('pico_connections').select('id,app_name,scopes,created_at,last_used_at,write_until,write_count').eq('line_user_id', userId).is('revoked_at', null).order('created_at', { ascending: false }).limit(20);
     return json({ paid: isPaid, connections: data ?? [] });
   }
   if (b?.action === 'revoke') {
@@ -104,6 +106,28 @@ export async function approve(req: Request, d: OAuthDeps) {
     const at = new Date(d.now?.() ?? Date.now()).toISOString();
     await d.db.from('pico_connections').update({ revoked_at: at, token_hash: null, refresh_hash: null }).eq('id', b.id).eq('line_user_id', userId);
     return json({ ok: true });
+  }
+  if (b?.action === 'write_open' || b?.action === 'write_end') {
+    const now = d.now?.() ?? Date.now();
+    const { data: conn } = Number.isInteger(b?.id)
+      ? await d.db.from('pico_connections').select('id,line_user_id,app_name,scopes,write_until,write_started_at,write_count').eq('id', b.id).eq('line_user_id', userId).is('revoked_at', null).limit(1).maybeSingle()
+      : { data: null };
+    if (!conn) return json({ error: '找不到這個連線' }, 400);
+    const open = !!conn.write_started_at && !!conn.write_until && Date.parse(conn.write_until) > now;
+    if (b.action === 'write_end') {
+      if (open) {
+        await d.db.from('pico_connections').update({ write_until: new Date(now).toISOString() }).eq('id', conn.id);
+        await sendSummary(d.db, d.push, conn, now);
+      }
+      return json({ ok: true });
+    }
+    if (!isPaid) return json({ error: '開放寫入是付費會員功能' }, 403);
+    const until = writeUntil(b?.until, now);
+    if (!until) return json({ error: '請選 15 分鐘、1 小時或今天結束前' }, 400);
+    // 開放中再按：只延長時間；否則開始新的一段（重新計 20 筆）。
+    const patch = open ? { write_until: until } : { write_until: until, write_started_at: new Date(now).toISOString(), write_count: 0, write_summary_sent_at: null };
+    await d.db.from('pico_connections').update(patch).eq('id', conn.id);
+    return json({ ok: true, write_until: until });
   }
   const c = await checkRequest(d.db, { ...b, code_challenge_method: 'S256' });
   if (c.error) return json({ error: c.error }, 400);
