@@ -39,9 +39,10 @@ export async function brainAfter(
   now: number,
   extra: Saved[] = [],
 ) {
+  // 費用每次都記（會員／試用的月額度用它算），大腦關著也一樣。
+  await logUsage(db, userId, purpose, r, rec?.items.length ?? 0, rec ? cleanSources(out?.sources, rec.items) : []).catch(() => {});
   if (!brain) return;
   try {
-    await logUsage(db, userId, purpose, r, rec?.items.length ?? 0, rec ? cleanSources(out?.sources, rec.items) : []);
     if (!out) return;
     const saved = (await Promise.all(rows.map((x) => pendingRows(db, userId, x.kind, x.titles)))).flat();
     await saveBrain(db, brain, userId, out.brain, [...saved, ...extra], now);

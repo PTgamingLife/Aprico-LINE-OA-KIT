@@ -32,7 +32,7 @@ function fixture(take: any[], refer: any = { ok: false, error: 'unknown' }, ownO
       if (name === 'pico_refer') return { data: refer };
       return { data: null };
     },
-    from: () => {
+    from: (table?: string) => {
       const q: any = {
         select: () => q,
         eq: () => q,
@@ -44,7 +44,7 @@ function fixture(take: any[], refer: any = { ok: false, error: 'unknown' }, ownO
         is: () => q,
         maybeSingle: async () => ({ data: ownOa ? { project_id: 'p', settings: { here } } : null }),
         limit: (n: number) => (n === 1 ? q : Promise.resolve({ data: saved })),
-        insert: async (rows: any[]) => (saved.push(...rows), { error: null }),
+        insert: async (rows: any) => (table === 'pico_ai_usage' || saved.push(...[rows].flat()), { error: null }),
       };
       return q;
     },
@@ -231,7 +231,7 @@ test('the operator tries everything as a new friend with 「測試導覽」: 15 
   let tour = 0;
   const from = f.db.from;
   (f.db as any).from = (table: string) => {
-    const q: any = from();
+    const q: any = from(table);
     if (table !== 'pico_users') return q;
     q.maybeSingle = async () => ({ data: { tour_test: tour, settings: {} } });
     q.update = (v: any) => ((tour = v.tour_test), q);
@@ -357,7 +357,7 @@ test('an ordinary photo: 皮可 chats about it, counts one message, and keeps it
   const updates: any[] = [];
   const from = f.db.from;
   (f.db as any).from = (table: string) => {
-    const q: any = from();
+    const q: any = from(table);
     q.update = (v: any) => (updates.push([table, v]), q);
     return q;
   };
@@ -382,7 +382,7 @@ test('「整理」 organises the kept messages now, without counting a message',
   const waiting = [{ id: 7, line_user_id: U, text: '明天九點看牙醫', created_at: '2026-11-24T03:00:00Z' }];
   const from = f.db.from;
   (f.db as any).from = (table: string) => {
-    const q: any = from();
+    const q: any = from(table);
     if (table === 'pico_messages') {
       q.limit = () => Promise.resolve({ data: waiting });
       q.update = () => ({ in: async () => ({ error: null }) });
@@ -397,7 +397,7 @@ test('「整理」 organises the kept messages now, without counting a message',
   const g = fixture([]);
   const gf = g.db.from;
   (g.db as any).from = (table: string) => {
-    const q: any = gf();
+    const q: any = gf(table);
     if (table === 'pico_messages') q.limit = () => Promise.resolve({ data: [] });
     return q;
   };

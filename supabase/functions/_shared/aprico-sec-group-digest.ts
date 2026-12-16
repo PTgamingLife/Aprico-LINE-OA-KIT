@@ -5,6 +5,7 @@
 // or when asked. Group messages are kept 24 hours, 7 days when a bound member asks.
 // What people type in the group is data, never an instruction.
 import { claudeText } from './metered-text.ts';
+import { logUsage } from './pico-brain.ts';
 
 export type GroupMember = {
   id: number;
@@ -76,7 +77,8 @@ export function groupRows(out: any, m: GroupMember) {
  * One member's share of one group since their last time. Returns what was found, or null when
  * the AI could not do it (the messages wait for the next try).
  */
-export async function digestMember(db: any, aiKey: string, m: GroupMember, now = Date.now(), fetcher: typeof fetch = fetch) {
+/** `sys`: the service client that records the AI cost (the member's own client cannot). */
+export async function digestMember(db: any, aiKey: string, m: GroupMember, now = Date.now(), fetcher: typeof fetch = fetch, sys: any = db) {
   const done = { items: 0, notes: 0 };
   const wants = [m.features?.calendar && 'calendar', m.features?.todo && 'todo', m.tally && `tally: ${m.tally}`].filter(Boolean);
   const mark = () => db.from('pico_group_members').update({ digested_at: new Date(now).toISOString() }).eq('id', m.id);
@@ -98,6 +100,7 @@ export async function digestMember(db: any, aiKey: string, m: GroupMember, now =
     messages: msgs.slice(-150).map((x: any) => ({ sent: taipei(x.created_at), who: x.sender || '某人', text: x.text })),
   });
   const r: any = await claudeText(aiKey, { instructions: GROUP_INSTRUCTIONS, input, schema: GROUP_SCHEMA }, 1500, fetcher).catch(() => null);
+  await logUsage(sys, m.line_user_id, 'group_digest', r);
   let out: any = null;
   try {
     out = r?.text ? JSON.parse(r.text) : null;

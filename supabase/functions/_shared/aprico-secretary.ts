@@ -1,6 +1,6 @@
 // The Aprico OA is itself a secretary. A new friend is walked through five messages (not
 // counted), then a 3-day trial starts by itself, then 10 free messages for life; a referral gift adds 3 trial days, and
-// members (NT$180 a month) have 20 a day. During the tour each message is answered at once;
+// members (NT$180 a month) and the trial spend a monthly AI-cost allowance, at most 1/10 of it a day. During the tour each message is answered at once;
 // after it, messages are kept and organised at the friend's 整理時間 (aprico-sec-tick.ts),
 // and questions are answered at once. 「行事曆」 lists entries (free). What a user types is
 // data, never an instruction.
@@ -176,15 +176,16 @@ export function todoCard(items: { kind: string; title: string }[]) {
   });
 }
 
-export function limitCard(take: { kind: string }) {
+export function limitCard(take: { kind: string; reason?: string }) {
   if (take.kind === 'busy') return card('秘書現在有點忙', '今天使用的人太多了，請明天再試。');
   if (take.kind === 'free')
     return card(
       `免費 ${SEC_FREE_AFTER} 則用完了`,
-      '成為會員（每月 NT$180）每天可以傳 20 則，秘書還會準時推播提醒。之後也能把秘書搬進你自己的官方帳號。\n\n推薦 1 位朋友，可以再多試用 3 天。',
+      '成為會員（每月 NT$180）每天都能用秘書，秘書還會準時推播提醒。之後也能把秘書搬進你自己的官方帳號。\n\n推薦 1 位朋友，可以再多試用 3 天。',
       { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true },
     );
-  return { type: 'text', text: `🐣 ${TIRED[Math.floor(Math.random() * TIRED.length)]} 💤\n（今天的 20 則用完了，明天再陪你；早晚整理和提醒照常）` };
+  const until = take.reason === 'month' ? '這個月的額度用完了，下個月 1 號再陪你' : '今天的額度用完了，明天再陪你';
+  return { type: 'text', text: `🐣 ${TIRED[Math.floor(Math.random() * TIRED.length)]} 💤\n（${until}；早晚整理和提醒照常）` };
 }
 
 export async function secretaryGateway(event: any, deps: Deps): Promise<boolean> {
