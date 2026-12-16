@@ -18,6 +18,8 @@ export const PRODUCTS: Record<string, { amount: number; name: string }> = {
   year: { amount: 1800, name: 'Aprico AI 秘書年費（12 個月）' },
   topup30: { amount: 30, name: 'Aprico AI 秘書加值 NT$30' },
   topup50: { amount: 50, name: 'Aprico AI 秘書加值 NT$50' },
+  // 語音轉短影音：每月 5 支以外，加購 1 支（不會過期）。
+  sv_extra: { amount: 19, name: 'Aprico 短影音加購 1 支' },
 };
 // 領航者版 (includes the 秘書版; no referral discount). Offered only when the switch is on.
 export const NAVIGATOR_PRODUCTS: Record<string, { amount: number; name: string }> = {
@@ -137,6 +139,8 @@ export async function billingAction(
     }
     if (b.product.startsWith('topup') && !status.paid)
       return respond({ error: '加值需要先有訂閱', code: 'subscription_required' }, 409);
+    if (b.product === 'sv_extra' && !status.paid)
+      return respond({ error: '短影音加購是會員功能', code: 'subscription_required' }, 409);
     const { data: order, error } = await db
       .from(table)
       .insert({
@@ -152,6 +156,7 @@ export async function billingAction(
     const back = new URL(
       b.returnTo === 'member' ? MEMBER_PAGE : b.returnTo === 'navigator' ? NAVIGATOR_PAGE : BUILD_PAGE,
     );
+    if (b.returnTo === 'member' && b.product === 'sv_extra') back.searchParams.set('tab', 'sv');
     back.searchParams.set('pay', 'sub');
     back.searchParams.set('order', order.id);
     const cancel = new URL(back);

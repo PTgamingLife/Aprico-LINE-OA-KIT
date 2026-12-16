@@ -6,7 +6,7 @@ import { claudeText } from './metered-text.ts';
 import { isPaidMember } from './aprico-sec-ics.ts';
 import {
   fitPicks, segSeconds, svApplyEdit, svCleanPlan, svCleanReview, svMonth, svSegments, SV_KEEP_DAYS, SV_MAX_SOURCE, SV_MIN_SOURCE,
-  SV_MONTH, SV_PLAN_INSTRUCTIONS, SV_PLAN_SCHEMA, SV_REVIEW_INSTRUCTIONS, SV_REVIEW_SCHEMA, SV_STYLES, SV_TRY_MONTH, type SvSeg,
+  SV_EXTRA_PRICE, SV_MONTH, SV_PLAN_INSTRUCTIONS, SV_PLAN_SCHEMA, SV_REVIEW_INSTRUCTIONS, SV_REVIEW_SCHEMA, SV_STYLES, SV_TRY_MONTH, type SvSeg,
 } from './aprico-sv-model.ts';
 
 type Respond = (data: unknown, status?: number) => Response;
@@ -48,13 +48,19 @@ export function svCard(title: string, body: string, url?: string, label = '打�
 }
 const jobUrl = (env: SvEnv, id: string) => `${env.memberUrl}?tab=sv&job=${id}`;
 
-/** How many videos this month (queued, being made or made) and how many voices written out. */
+const MADE = ['queued', 'rendering', 'done'];
+/** Videos left: the month's (SV_MONTH, queued/being made/made, not bought ones) plus bought ones
+ *  not used yet (line_oa_kit_sv_extras, any month); and how many voices written out this month. */
 export async function svCounts(db: any, user: string, now: number) {
-  const [{ count: made }, { count: tried }] = await Promise.all([
-    jobs(db).select('id', { count: 'exact', head: true }).eq('line_user_id', user).eq('month', svMonth(now)).in('status', ['queued', 'rendering', 'done']),
+  const [{ count: made }, { count: tried }, { count: bought }, { count: used }] = await Promise.all([
+    jobs(db).select('id', { count: 'exact', head: true }).eq('line_user_id', user).eq('month', svMonth(now)).eq('extra', false).in('status', MADE),
     jobs(db).select('id', { count: 'exact', head: true }).eq('line_user_id', user).gte('created_at', monthStart(now)),
+    db.from('line_oa_kit_sv_extras').select('order_id', { count: 'exact', head: true }).eq('line_user_id', user),
+    jobs(db).select('id', { count: 'exact', head: true }).eq('line_user_id', user).eq('extra', true).in('status', MADE),
   ]);
-  return { left: Math.max(0, SV_MONTH - (made ?? 0)), tried: tried ?? 0 };
+  const month = Math.max(0, SV_MONTH - (made ?? 0)),
+    extra = Math.max(0, (bought ?? 0) - (used ?? 0));
+  return { month, extra, left: month + extra, tried: tried ?? 0 };
 }
 
 async function askJson(env: SvEnv, instructions: string, input: unknown, schema: Record<string, unknown>, tokens: number) {
@@ -156,7 +162,7 @@ export async function svAction(b: any, db: any, subject: string, respond: Respon
       svCounts(db, subject, now),
       isPaidMember(db, subject, now),
     ]);
-    return respond({ jobs: (data ?? []).map(view), left: counts.left, paid });
+    return respond({ jobs: (data ?? []).map(view), left: counts.left, month: counts.month, extra: counts.extra, price: SV_EXTRA_PRICE, paid });
   }
   if (b.action === 'sv_upload') {
     if (!(await isPaidMember(db, subject, now))) return respond({ error: '語音轉短影音是會員功能。', code: 'NOT_MEMBER' }, 403);
@@ -180,8 +186,8 @@ export async function svAction(b: any, db: any, subject: string, respond: Respon
       job.video_ok ? signed(db, file(job, 'video.mp4'), 3600) : '',
       job.video_ok ? signed(db, file(job, 'cover.jpg'), 3600) : '',
     ]);
-    const { left } = await svCounts(db, subject, now);
-    return respond({ job: { ...view(job), segs: job.segs ?? [] }, audioUrl, videoUrl, coverUrl, left });
+    const { left, month, extra } = await svCounts(db, subject, now);
+    return respond({ job: { ...view(job), segs: job.segs ?? [] }, audioUrl, videoUrl, coverUrl, left, month, extra, price: SV_EXTRA_PRICE });
   }
   if (b.action === 'sv_delete') {
     await db.storage.from(SV_BUCKET).remove(['voice.' + ext(job.audio_type), 'video.mp4', 'cover.jpg'].map((n) => file(job, n)));
@@ -200,7 +206,10 @@ export async function svAction(b: any, db: any, subject: string, respond: Respon
   if (!['review', 'failed'].includes(job.status) || !Array.isArray(job.segs) || !job.segs.length) return respond({ error: '這支現在不能製作' }, 409);
   if (!(await isPaidMember(db, subject, now))) return respond({ error: '語音轉短影音是會員功能。', code: 'NOT_MEMBER' }, 403);
   if (!SV_STYLES.includes(b.style)) return respond({ error: '請選一個風格' }, 400);
-  if ((await svCounts(db, subject, now)).left <= 0) return respond({ error: `這個月的 ${SV_MONTH} 支已經用完了。` }, 429);
+  // The month's first, then a bought one (extra = true; a failed one is not counted and can be made again).
+  const counts = await svCounts(db, subject, now);
+  if (counts.left <= 0) return respond({ error: `這個月的 ${SV_MONTH} 支已經用完了，可以加購 1 支 NT$${SV_EXTRA_PRICE}。`, code: 'SV_BUY' }, 429);
+  const extra = counts.month <= 0;
   const edit = svApplyEdit(job.segs as SvSeg[], b.segs);
   if (edit.error) return respond({ error: edit.error }, 400);
   const title = String(b.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 20) || job.title || '我想說的事';
@@ -208,7 +217,7 @@ export async function svAction(b: any, db: any, subject: string, respond: Respon
   const out = await askJson(env, SV_PLAN_INSTRUCTIONS, { title, sentences: chosen.map((s) => ({ i: s.i, sec: Math.round(segSeconds(s) * 10) / 10, text: s.text })) }, SV_PLAN_SCHEMA, 4000);
   const plan = svCleanPlan(out ?? {}, title, chosen);
   const { error } = await jobs(db)
-    .update({ status: 'queued', segs: edit.segs, title, style: b.style, plan, month: svMonth(now), error: '', tries: 0, video_ok: false, updated_at: stamp(now) })
+    .update({ status: 'queued', segs: edit.segs, title, style: b.style, plan, month: svMonth(now), extra, error: '', tries: 0, video_ok: false, updated_at: stamp(now) })
     .eq('id', job.id)
     .in('status', ['review', 'failed']);
   if (error) return respond({ error: '暫時無法開始製作，請稍後再試' }, 503);

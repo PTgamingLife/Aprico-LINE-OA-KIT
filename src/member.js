@@ -296,13 +296,14 @@ async function main() {
   // Back from LINE Pay: confirm the order once, then show the result on the member tab.
   let notice = '';
   if (q('pay') === 'sub' && /^[0-9a-f-]{36}$/.test(q('order') ?? '')) {
+    const sv = q('tab') === 'sv';
     tab = 'member';
     try {
       const r = await api('sub_confirm', { orderId: q('order') });
       // A sandbox (test) payment charges nothing and opens no membership; say so plainly.
       notice =
         r.order?.status === 'paid'
-          ? '🎉 付款完成，歡迎成為會員！'
+          ? sv || r.order?.product === 'sv_extra' ? '🎉 加購完成，多 1 支短影音。' : '🎉 付款完成，歡迎成為會員！'
           : r.order?.status === 'test_paid'
             ? '這是測試環境的付款：沒有實際扣款，會員也不會開通。'
             : '付款還在確認中，稍後重新整理這一頁。';
