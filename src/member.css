@@ -306,3 +306,5 @@ textarea {
 .sv-video { width: 100%; border-radius: 14px; background: #000; margin-bottom: 12px; }
 .sv-spin { width: 34px; height: 34px; margin: 10px auto; border-radius: 50%; border: 4px solid #e4e1fb; border-top-color: #5b54d6; animation: sv-spin 0.9s linear infinite; }
 @keyframes sv-spin { to { transform: rotate(360deg); } }
+a.mem-link { text-decoration: none; }
+.mem-link b { white-space: nowrap; }

@@ -144,6 +144,8 @@ export function secretaryTab(ctx, start) {
       settingsPanel(me),
       ownPanel(me),
       panel(h('button', { class: 'mem-link', type: 'button', onclick: () => (memory.reset(), (sub = 'memory'), ctx.render(), scrollTo(0, 0)) }, h('b', {}, '💫 皮可記得的事'), h('small', {}, '聊天時記下的重點・知識星圖'))),
+      // 外部 AI app（pico-mcp）：已連接的 AI、開放寫入、連接網址。
+      panel(h('a', { class: 'mem-link', href: './connect.html' }, h('b', {}, '🔌 連接其他 AI'), h('small', {}, '已連接的 AI・開放寫入'))),
     ];
   }
 
