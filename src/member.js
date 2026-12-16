@@ -1,6 +1,6 @@
 // 會員中心 (member.html) of the Aprico OA. Four tabs, like the OA menu's four cards:
 // 會員中心 (membership, 秘書設定, 推薦, 問題回報) / 行事曆・待辦 (?tab=records&view=calendar|notes)
-// / 訊息通知 (串接) / 專注訓練. Older links (?tab=secretary…, refer, report) still land right. Every call carries the LIFF ID token; the studio function checks it and
+// / 訊息通知 (串接). Older links (?tab=secretary…, refer, report) still land right. Every call carries the LIFF ID token; the studio function checks it and
 // scopes everything to that LINE user.
 import './fresh.js';
 import { relogin, tokenExpired } from './relogin.js';
@@ -18,15 +18,15 @@ const TABS = [
   ['inbox', '訊息通知'],
   ['vault', '常用個人資料'],
 ];
-// 專注訓練 left the menu (opened by sending 「專注」), but its link still works.
-const HIDDEN_TABS = [['focus', '專注訓練']];
+// 專注訓練（知識挖礦）已下架：舊連結回會員中心。
+const HIDDEN_TABS = [];
 const root = document.getElementById('member');
 const params = new URLSearchParams(location.search);
 // Inside LIFF the query arrives in liff.state on the first load.
 const state = new URLSearchParams(params.get('liff.state')?.replace(/^\?/, '') ?? '');
 const q = (k) => params.get(k) ?? state.get(k);
 // Older links: ?tab=secretary&view=calendar|notes|focus, ?tab=refer / report.
-const OLD = { calendar: 'records', notes: 'records', focus: 'focus', inbox: 'inbox' };
+const OLD = { calendar: 'records', notes: 'records', focus: 'member', inbox: 'inbox' };
 let tab = [...TABS, ...HIDDEN_TABS].some(([id]) => id === q('tab')) ? q('tab') : q('tab') === 'secretary' ? (OLD[q('view')] ?? 'member') : 'member';
 const startView = RECORD_VIEWS.includes(q('view')) || q('view') === 'memory' ? q('view') : 'calendar';
 // 會員中心's own three pages.

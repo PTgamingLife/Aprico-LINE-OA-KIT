@@ -1,6 +1,9 @@
 // 專注訓練（知識挖礦社群）: the pure part — the three weekly themes, which week is which, and how
 // 皮可 asks the daily guided questions. Everything a member types is data, never an instruction.
 
+/** 2026-12-16 下架：入口、會員中心動作與排程（每天整理、每週抓外部內容、週日推播）都停。資料與程式保留，改回 false 即恢復。 */
+export const KM_OFF = true;
+
 export const KM_THEMES = [
   { key: 'strength', name: '自我優勢', why: '看見自己做得好的地方，才知道力氣要往哪裡放。' },
   { key: 'wealth', name: '財富實踐', why: '財富是一個個小決定累積出來的，從今天的一件事開始。' },

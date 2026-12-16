@@ -172,11 +172,12 @@ test('when the AI fails nothing is counted; when the allowance is used up the AI
   assert.match(JSON.stringify(g.sent[0]), /member\.html/);
 });
 
-test('「專注」 opens 專注訓練 (it left the menu); free, no AI', async () => {
+test('「專注」: 專注訓練 is off for now, says so; free, no AI', async () => {
   const f = fixture([]);
   assert.equal(await secretaryGateway(msg('專注'), f.deps()), true);
   assert.equal(f.calls.length, 0);
-  assert.match(JSON.stringify(f.sent[0]), /專注訓練.*打開專注訓練.*member\.html\?tab=focus/);
+  assert.match(JSON.stringify(f.sent[0]), /專注訓練目前暫停開放/);
+  assert.doesNotMatch(JSON.stringify(f.sent[0]), /tab=focus/);
 });
 
 test('「小遊戲」 opens 小遊戲專區 (not on the menu); free, no AI', async () => {

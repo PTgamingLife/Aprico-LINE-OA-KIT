@@ -241,8 +241,8 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     }
     text = said;
   }
-  // 「專注」: 專注訓練 left the menu (its card is now 常用個人資料); the word opens it.
-  if (text === FOCUS_WORD) return (await reply(card('🎯 專注訓練', '點下面的按鈕開始專注訓練。', { button: { label: '打開專注訓練', uri: `${MEMBER_URL}?tab=focus` } })), true);
+  // 「專注」: 專注訓練（知識挖礦）已下架，說一聲就好，不扣額度。
+  if (text === FOCUS_WORD) return (await reply(card('🎯 專注訓練', '專注訓練目前暫停開放。')), true);
   // 「小遊戲」: 小遊戲專區 is not on the menu; the word opens it.
   if (text === GAME_WORD) return (await reply(card('🎮 小遊戲專區', '休息一下，點下面的按鈕開始玩。', { button: { label: '打開小遊戲', uri: GAMES_URL } })), true);
   // 「行事曆」 / 「待辦」: like the same words in the friend's own OA — the next 7 days or the
