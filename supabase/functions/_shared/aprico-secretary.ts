@@ -23,6 +23,7 @@ import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
 import { picoAct } from './aprico-sec-pico-act.ts';
 import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
+import { lmChallengeOA } from './lm-challenge-oa.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 
 export type Deps = {
@@ -205,6 +206,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // 「卜卦」 (only by typing it) and its 搖一爻 button: 付費會員, one hexagram a day, not counted, no AI.
   const iching = await secIching(event, userId, deps.db, deps.now?.() ?? Date.now(), (t, b) => card(t, b, { button: { label: '打開會員中心', uri: MEMBER_URL } }));
   if (iching) return (await reply(iching), true);
+  // 7 天挑戰（日常管理 lm_）: 「發起挑戰」「打卡 3」「我的挑戰」and lm_ch= buttons (lm-challenge-oa.ts).
+  const lm = await lmChallengeOA(event, userId, deps.db, { now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher, limit: limitCard, memberUrl: MEMBER_URL });
+  if (lm) return (await reply(lm), true);
   // A voice message longer than a minute becomes a short video (aprico-sv.ts); shorter ones are not ours.
   if (event.type === 'message' && event.message?.type === 'audio')
     return svFromLine(event, userId, deps.db, {
