@@ -100,7 +100,7 @@ export function svView(ctx, startJob) {
     }
   }
 
-  // 每月 5 支以外，加購 1 支（LINE Pay，回到這一頁；加購的不會過期）。
+  // 每月 5 支、整理 5 段語音以外，加購 1 支（LINE Pay，回到這一頁；加購的不會過期，也多 1 段語音整理）。
   function buyButton(price = 19) {
     const b = btn(`加購 1 支 NT$${price}（LINE Pay）`, 'ghost', async () => {
       b.disabled = true;
@@ -127,7 +127,7 @@ export function svView(ctx, startJob) {
         list.paid
           ? [
               h('label', { class: 'btn3d sv-upload' }, '🎙️ 上傳語音檔（1–10 分鐘）', file),
-              h('p', { class: 'muted' }, `本月還可以做 ${list.month} 支` + (list.extra ? `，加購的還有 ${list.extra} 支。` : '。')),
+              h('p', { class: 'muted' }, `本月還可以做 ${list.month} 支` + (list.extra ? `，加購的還有 ${list.extra} 支` : '') + (list.voices != null ? `；語音還可以整理 ${list.voices} 段。` : '。')),
               buyButton(list.price),
             ]
           : h('p', { class: 'muted' }, '這是會員功能，加入會員後就能使用。'),

@@ -83,6 +83,7 @@ test('每月 5 支，用完後用加購的（不會過期）；失敗的不算',
         select: () => q,
         eq: (k: string, v: any) => ((f[k] = v), q),
         in: () => q,
+        or: (v: string) => ((f.or = v), q),
         gte: () => ((f.since = true), q),
         then: (r: any) =>
           r({ count: table === 'line_oa_kit_sv_extras' ? bought : f.since ? 2 : f.extra === true ? used : own }),
@@ -91,7 +92,7 @@ test('每月 5 支，用完後用加購的（不會過期）；失敗的不算',
     },
   });
   const now = Date.parse('2026-12-16T04:00:00Z');
-  assert.deepEqual(await svCounts(fake(3, 0, 0), 'U', now), { month: 2, extra: 0, left: 2, tried: 2 });
-  assert.deepEqual(await svCounts(fake(5, 0, 0), 'U', now), { month: 0, extra: 0, left: 0, tried: 2 });
-  assert.deepEqual(await svCounts(fake(5, 3, 1), 'U', now), { month: 0, extra: 2, left: 2, tried: 2 });
+  assert.deepEqual(await svCounts(fake(3, 0, 0), 'U', now), { month: 2, extra: 0, left: 2, tried: 2, voices: 3 });
+  assert.deepEqual(await svCounts(fake(5, 0, 0), 'U', now), { month: 0, extra: 0, left: 0, tried: 2, voices: 3 });
+  assert.deepEqual(await svCounts(fake(5, 3, 1), 'U', now), { month: 0, extra: 2, left: 2, tried: 2, voices: 5 });
 });

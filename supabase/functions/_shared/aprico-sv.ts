@@ -50,17 +50,19 @@ const jobUrl = (env: SvEnv, id: string) => `${env.memberUrl}?tab=sv&job=${id}`;
 
 const MADE = ['queued', 'rendering', 'done'];
 /** Videos left: the month's (SV_MONTH, queued/being made/made, not bought ones) plus bought ones
- *  not used yet (line_oa_kit_sv_extras, any month); and how many voices written out this month. */
+ *  not used yet (line_oa_kit_sv_extras, any month); how many voices written out this month (a voice
+ *  that failed before any text came out is not counted); and voices left (SV_TRY_MONTH plus one for
+ *  each bought video not used yet, so a bought video always has a voice to come from). */
 export async function svCounts(db: any, user: string, now: number) {
   const [{ count: made }, { count: tried }, { count: bought }, { count: used }] = await Promise.all([
     jobs(db).select('id', { count: 'exact', head: true }).eq('line_user_id', user).eq('month', svMonth(now)).eq('extra', false).in('status', MADE),
-    jobs(db).select('id', { count: 'exact', head: true }).eq('line_user_id', user).gte('created_at', monthStart(now)),
+    jobs(db).select('id', { count: 'exact', head: true }).eq('line_user_id', user).gte('created_at', monthStart(now)).or('status.neq.failed,segs.neq.[]'),
     db.from('line_oa_kit_sv_extras').select('order_id', { count: 'exact', head: true }).eq('line_user_id', user),
     jobs(db).select('id', { count: 'exact', head: true }).eq('line_user_id', user).eq('extra', true).in('status', MADE),
   ]);
   const month = Math.max(0, SV_MONTH - (made ?? 0)),
     extra = Math.max(0, (bought ?? 0) - (used ?? 0));
-  return { month, extra, left: month + extra, tried: tried ?? 0 };
+  return { month, extra, left: month + extra, tried: tried ?? 0, voices: Math.max(0, SV_TRY_MONTH + extra - (tried ?? 0)) };
 }
 
 async function askJson(env: SvEnv, instructions: string, input: unknown, schema: Record<string, unknown>, tokens: number) {
@@ -121,8 +123,8 @@ export async function svFromLine(
     return true;
   }
   if (seconds > SV_MAX_SOURCE) return (await env.reply(svCard('語音太長了', `短影音最長收 ${SV_MAX_SOURCE / 60} 分鐘的語音，請分段再傳。`)), true);
-  if ((await svCounts(db, userId, now)).tried >= SV_TRY_MONTH)
-    return (await env.reply(svCard('這個月的語音整理用完了', `每月最多整理 ${SV_TRY_MONTH} 段語音，下個月再來。`)), true);
+  if (!(await svCounts(db, userId, now)).voices)
+    return (await env.reply(svCard('這個月的語音整理用完了', `每月可以整理 ${SV_TRY_MONTH} 段語音，加購 1 支影片就多 1 段，或下個月再來。`, env.memberUrl + '?tab=sv', '打開會員中心')), true);
   const { data: job } = await jobs(db).insert([{ line_user_id: userId, source: 'line', status: 'transcribing', seconds: Math.round(seconds), audio_type: 'audio/m4a' }]).select('*').single();
   if (!job) return (await env.reply(svCard('暫時收不到語音', '請稍後再傳一次。')), true);
   const m = Math.floor(seconds / 60),
@@ -162,7 +164,7 @@ export async function svAction(b: any, db: any, subject: string, respond: Respon
       svCounts(db, subject, now),
       isPaidMember(db, subject, now),
     ]);
-    return respond({ jobs: (data ?? []).map(view), left: counts.left, month: counts.month, extra: counts.extra, price: SV_EXTRA_PRICE, paid });
+    return respond({ jobs: (data ?? []).map(view), left: counts.left, month: counts.month, extra: counts.extra, voices: counts.voices, price: SV_EXTRA_PRICE, paid });
   }
   if (b.action === 'sv_upload') {
     if (!(await isPaidMember(db, subject, now))) return respond({ error: '語音轉短影音是會員功能。', code: 'NOT_MEMBER' }, 403);
@@ -170,7 +172,7 @@ export async function svAction(b: any, db: any, subject: string, respond: Respon
       type = AUDIO_TYPES.includes(b.type) ? b.type : '';
     if (!type) return respond({ error: '請選 m4a、mp3、wav 等語音檔。' }, 400);
     if (!(seconds >= SV_MIN_SOURCE && seconds <= SV_MAX_SOURCE)) return respond({ error: '語音要 1–10 分鐘。' }, 400);
-    if ((await svCounts(db, subject, now)).tried >= SV_TRY_MONTH) return respond({ error: `每月最多整理 ${SV_TRY_MONTH} 段語音。` }, 429);
+    if (!(await svCounts(db, subject, now)).voices) return respond({ error: `這個月的 ${SV_TRY_MONTH} 段語音整理用完了，加購 1 支影片就多 1 段，或下個月再來。` }, 429);
     const { data: job } = await jobs(db).insert([{ line_user_id: subject, source: 'upload', status: 'uploading', seconds: Math.round(seconds), audio_type: type }]).select('*').single();
     if (!job) return respond({ error: '暫時無法上傳，請稍後再試' }, 503);
     const { data: up } = await db.storage.from(SV_BUCKET).createSignedUploadUrl(file(job, 'voice.' + ext(type)));
