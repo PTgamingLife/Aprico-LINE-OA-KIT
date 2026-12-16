@@ -1,6 +1,6 @@
 // 會員中心 (member.html) of the Aprico OA. Four tabs, like the OA menu's four cards:
 // 會員中心 (membership, 秘書設定, 推薦, 問題回報) / 行事曆・待辦 (?tab=records&view=calendar|notes)
-// / 訊息通知 (串接) / 專注訓練. Older links (?tab=secretary…, refer, report) still land right. Every call carries the LIFF ID token; the studio function checks it and
+// / 訊息通知 (串接). Older links (?tab=secretary…, refer, report) still land right. Every call carries the LIFF ID token; the studio function checks it and
 // scopes everything to that LINE user.
 import './fresh.js';
 import { relogin, tokenExpired } from './relogin.js';
@@ -18,15 +18,15 @@ const TABS = [
   ['inbox', '訊息通知'],
   ['vault', '常用個人資料'],
 ];
-// 專注訓練 left the menu (opened by sending 「專注」), but its link still works.
-const HIDDEN_TABS = [['focus', '專注訓練']];
+// 專注訓練（知識挖礦）已下架：舊連結回會員中心。
+const HIDDEN_TABS = [];
 const root = document.getElementById('member');
 const params = new URLSearchParams(location.search);
 // Inside LIFF the query arrives in liff.state on the first load.
 const state = new URLSearchParams(params.get('liff.state')?.replace(/^\?/, '') ?? '');
 const q = (k) => params.get(k) ?? state.get(k);
 // Older links: ?tab=secretary&view=calendar|notes|focus, ?tab=refer / report.
-const OLD = { calendar: 'records', notes: 'records', focus: 'focus', inbox: 'inbox' };
+const OLD = { calendar: 'records', notes: 'records', focus: 'member', inbox: 'inbox' };
 let tab = [...TABS, ...HIDDEN_TABS].some(([id]) => id === q('tab')) ? q('tab') : q('tab') === 'secretary' ? (OLD[q('view')] ?? 'member') : 'member';
 const startView = RECORD_VIEWS.includes(q('view')) || q('view') === 'memory' ? q('view') : 'calendar';
 // 會員中心's own three pages.
@@ -129,13 +129,13 @@ function member() {
 function memberInfo() {
   const status = h('p', { class: 'error' });
   const left = me.tour
-    ? '先完成五步教學（不算次數），之後有 10 則免費訊息。'
-    : me.kind === 'free' ? `免費訊息還剩 ${me.left} 則` : me.kind === 'trial' ? `試用中・今天還有 ${me.left} 則` : `今天還有 ${me.left} 則`;
+    ? '先完成五步教學（不算次數），之後送 3 天試用，再加 10 則免費訊息。'
+    : me.kind === 'free' ? `免費訊息還剩 ${me.left} 則` : me.kind === 'trial' ? `試用中・今日剩 ${me.dayPct ?? me.left}%` : `今日剩 ${me.dayPct ?? me.left}%・本月剩 ${me.monthPct ?? 0}%`;
   const out = [
     hero(),
     panel(
       h('h2', {}, '我的狀態'),
-      row('秘書則數', left, me.left > 0 || me.tour ? 'ok' : 'no'),
+      row(me.kind === 'free' || me.tour ? '秘書則數' : '秘書額度', left, me.left > 0 || me.tour ? 'ok' : 'no'),
       row('付費狀態', me.paid ? `會員${me.paidUntil ? '・到 ' + me.paidUntil : ''}` : me.trialUntil ? '試用中' : '尚未付費', me.paid ? 'ok' : me.trialUntil ? 'wait' : 'no'),
       APRICO_BUILD_CENTER_OPEN && row('GitHub 專案', me.github ? '已建立' : '尚未建立', me.github ? 'ok' : 'no'),
       APRICO_BUILD_CENTER_OPEN && row('資料庫與官方帳號', me.connected ? '已連結' : '尚未連結', me.connected ? 'ok' : 'no'),
@@ -209,7 +209,7 @@ function memberInfo() {
 function gift() {
   const orb = h('button', { class: me.gift === 'locked' ? 'locked' : '', type: 'button', 'aria-label': '禮物光球' });
   const note = h('p', { class: 'muted' },
-    me.gift === 'locked' ? '推薦 1 位朋友，就會得到一顆禮物光球。' : me.gift === 'ready' ? '你有一顆禮物光球，點一下打開：3 天試用，每天 20 則。' : me.trialUntil ? '禮物光球已打開，試用進行中。' : '禮物光球已經打開過了。');
+    me.gift === 'locked' ? '推薦 1 位朋友，就會得到一顆禮物光球：試用再加 3 天。' : me.gift === 'ready' ? '你有一顆禮物光球，點一下打開：試用再加 3 天。' : me.trialUntil ? '禮物光球已打開，試用進行中。' : '禮物光球已經打開過了。');
   orb.addEventListener('click', async () => {
     if (me.gift === 'locked') return document.getElementById('refer-code')?.scrollIntoView({ behavior: 'smooth' });
     if (me.gift !== 'ready') return;
@@ -224,7 +224,7 @@ function gift() {
 }
 
 function refer() {
-  const text = `我在用 Aprico AI 秘書，LINE 上直接用，跟著五步教學就會用，之後還有 10 則免費。加好友後輸入我的會員碼 ${me.refCode}：${OA_ADD}`;
+  const text = `我在用 Aprico AI 秘書，LINE 上直接用，跟著五步教學就會用，之後送 3 天免費試用。加好友後輸入我的會員碼 ${me.refCode}：${OA_ADD}`;
   const share = h('button', { class: 'btn3d', type: 'button' }, '分享給朋友');
   share.addEventListener('click', async () => {
     try {
@@ -243,7 +243,7 @@ function refer() {
     panel(
       h('h2', {}, `已推薦 ${me.refs} 位`),
       steps,
-      row('1 位', '禮物光球：3 天試用', me.refs >= 1 ? 'ok' : 'wait'),
+      row('1 位', '禮物光球：試用加 3 天', me.refs >= 1 ? 'ok' : 'wait'),
       row('3 位', '會員費 9 折', me.refs >= 3 ? 'ok' : 'wait'),
       row('5 位', '會員費 8 折', me.refs >= 5 ? 'ok' : 'wait'),
     ),
@@ -296,13 +296,14 @@ async function main() {
   // Back from LINE Pay: confirm the order once, then show the result on the member tab.
   let notice = '';
   if (q('pay') === 'sub' && /^[0-9a-f-]{36}$/.test(q('order') ?? '')) {
+    const sv = q('tab') === 'sv';
     tab = 'member';
     try {
       const r = await api('sub_confirm', { orderId: q('order') });
       // A sandbox (test) payment charges nothing and opens no membership; say so plainly.
       notice =
         r.order?.status === 'paid'
-          ? '🎉 付款完成，歡迎成為會員！'
+          ? sv || r.order?.product === 'sv_extra' ? '🎉 加購完成，多 1 支短影音。' : '🎉 付款完成，歡迎成為會員！'
           : r.order?.status === 'test_paid'
             ? '這是測試環境的付款：沒有實際扣款，會員也不會開通。'
             : '付款還在確認中，稍後重新整理這一頁。';

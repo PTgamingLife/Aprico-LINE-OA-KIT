@@ -325,3 +325,15 @@ test('a 領航者版 member sees their plan and can renew even while the offer i
   const other = await (await billingAction({ action: 'sub_status' }, fakeDb({ paid: true }), subject, respond, offEnv)).json();
   assert.equal(other.navigator, undefined);
 });
+
+test('短影音加購 1 支: members only, NT$19, LINE Pay comes back to the 短影音 page', async () => {
+  const pay = linePayApi();
+  const bodies: any[] = [];
+  const fetcher = async (url: any, o: any) => (o.body && bodies.push(JSON.parse(o.body)), pay.fetcher(url, o));
+  const no = await billingAction({ action: 'sub_create', product: 'sv_extra', returnTo: 'member' }, fakeDb(), subject, respond, env(), fetcher as any);
+  assert.equal(no.status, 409);
+  const res = await billingAction({ action: 'sub_create', product: 'sv_extra', returnTo: 'member' }, fakeDb({ paid: true }), subject, respond, env(), fetcher as any);
+  assert.equal(res.status, 200);
+  assert.equal(bodies[0].amount, 19);
+  assert.match(bodies[0].redirectUrls.confirmUrl, /member\.html\?tab=sv&pay=sub&order=/);
+});

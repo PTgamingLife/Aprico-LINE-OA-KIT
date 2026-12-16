@@ -7,6 +7,7 @@
 //     message with 「皮可 …」 asks about that message. Anyone else gets no answer.
 // What people type in the group is data, never an instruction.
 import { claudeText } from './metered-text.ts';
+import { logUsage } from './pico-brain.ts';
 import { isPaidMember } from './aprico-sec-ics.ts';
 import { TIRED } from './aprico-sec-model.ts';
 import { digestMember, type GroupMember, MEMBER_COLS } from './aprico-sec-group-digest.ts';
@@ -141,7 +142,7 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
   }
   if (!ask || ask === '說明') return (await reply(text(GROUP_HELP)), true);
   if (ask === '整理') {
-    const done = await digestMember(own, deps.aiKey, me, now, deps.fetcher ?? fetch);
+    const done = await digestMember(own, deps.aiKey, me, now, deps.fetcher ?? fetch, db);
     await reply(
       text(
         !done
@@ -177,6 +178,7 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
     500,
     deps.fetcher ?? fetch,
   ).catch(() => null);
+  await logUsage(db, uid, 'group', r);
   const answer = String(r?.text ?? '').trim().slice(0, 1000);
   if (!answer) return (await reply(text('皮可暫時沒聽清楚，再說一次好嗎？這次不算次數。')), true);
   await db.rpc('pico_take', { p_user: uid, p_commit: true });

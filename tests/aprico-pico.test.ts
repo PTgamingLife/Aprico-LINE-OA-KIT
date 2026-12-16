@@ -133,7 +133,7 @@ test('皮可聊天模式: when the allowance is used up, the prepaid messages of
   tables.pico_users[0].pico_units = 5; // the next one would count: refused
   sent.length = 0;
   await secretaryGateway(msg('好累喔'), deps);
-  assert.match(JSON.stringify(sent), /今天的 20 則用完了/);
+  assert.match(JSON.stringify(sent), /今天的額度用完了/);
   assert.ok(TIRED.some((t) => sent[0].text.includes(t)));
 });
 

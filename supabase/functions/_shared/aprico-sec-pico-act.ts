@@ -6,7 +6,6 @@ export const PICO_PAGES: Record<string, [string, string]> = {
   member: ['會員中心', 'tab=member'],
   inbox: ['訊息通知', 'tab=inbox'],
   memory: ['皮可記得的事', 'tab=secretary&view=memory'],
-  focus: ['專注訓練', 'tab=focus'],
 };
 /** Commands answered as if the word itself was sent. */
 const WORDS: Record<string, string> = { calendar: '行事曆', todo: '待辦', organize: '整理' };

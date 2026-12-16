@@ -168,7 +168,9 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
   const settings = secSettings(user.settings);
   return respond({
     kind: take?.kind === 'busy' ? 'free' : (take?.kind ?? 'free'), // free | trial | member
-    left: Number(take?.left) || 0,
+    left: Number(take?.left) || 0, // free: messages left; trial／member: today's % left
+    dayPct: Number.isFinite(Number(take?.day_pct)) ? Number(take.day_pct) : null, // trial／member: 今日剩 %
+    monthPct: Number.isFinite(Number(take?.month_pct)) ? Number(take.month_pct) : null, // member: 本月剩 %
     tour: take?.kind === 'free' && Number(take?.used) < 5, // the five tour messages are not done yet
     settings,
     remind: remindOn(settings, Boolean(key?.data)), // does Aprico push reminders to this friend

@@ -14,7 +14,7 @@ import type { Recall } from './pico-brain-model.ts';
 export const PICO_MINUTES = 5;
 export const PICO_PER_MESSAGE = 5; // 5 messages in the window = 1 message
 /** Commands 皮可 recognises in plain words (「幫我看行事曆」 = 行事曆). */
-export const PICO_COMMANDS = ['none', 'calendar', 'todo', 'organize', 'member', 'inbox', 'memory', 'focus'] as const;
+export const PICO_COMMANDS = ['none', 'calendar', 'todo', 'organize', 'member', 'inbox', 'memory'] as const;
 export const MEMORY_CATEGORIES = ['工作', '學習', '家庭', '健康', '興趣', '心情', '目標', '人際', '生活'] as const;
 const MAX_MEMORIES = 300;
 
@@ -73,7 +73,7 @@ export const PICO_INSTRUCTIONS =
   'ask to change, move, rename, cancel or delete appointments they already have (e.g. 「把所有醒獅團的時間都改到18:00～20:00」' +
   '「取消週三的會議」「把明天的看牙醫改到後天」); "command" when they ask to see or open something the secretary has: ' +
   'calendar (行事曆, upcoming appointments), todo (待辦, 備忘), organize (整理 the kept messages now), member (會員中心, ' +
-  '秘書設定, 方案), inbox (訊息通知, 收到的訊息, 串接), memory (皮可記得的事), focus (專注訓練) — else command "none"; ' +
+  '秘書設定, 方案), inbox (訊息通知, 收到的訊息, 串接), memory (皮可記得的事) — else command "none"; ' +
   'otherwise "chat". edit (fill it only for "edit", else op "update" and every other field ""): op = "delete" to ' +
   'cancel or delete, else "update"; match = the word to find the appointments by, as it appears in their titles ' +
   '(e.g. 醒獅團, 會議, 看牙醫), "" if only a date was given; from / to = YYYY-MM-DD when they name a date or range ' +

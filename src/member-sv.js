@@ -100,6 +100,23 @@ export function svView(ctx, startJob) {
     }
   }
 
+  // 每月 5 支、整理 5 段語音以外，加購 1 支（LINE Pay，回到這一頁；加購的不會過期，也多 1 段語音整理）。
+  function buyButton(price = 19) {
+    const b = btn(`加購 1 支 NT$${price}（LINE Pay）`, 'ghost', async () => {
+      b.disabled = true;
+      try {
+        const r = await api('sub_create', { product: 'sv_extra', returnTo: 'member' });
+        if (!r.order?.paymentUrl) throw Error('無法建立付款，請稍後再試');
+        location.href = r.order.paymentUrl;
+      } catch (e) {
+        note = '⚠️ ' + e.message;
+        b.disabled = false;
+        ctx.render();
+      }
+    });
+    return b;
+  }
+
   function listView() {
     if (!list) return [panel(h('p', { class: 'muted' }, '讀取中…'))];
     const file = h('input', { type: 'file', accept: 'audio/*,.m4a,.mp3,.wav', class: 'sv-file', onchange: (e) => upload(e.target.files?.[0]) });
@@ -108,7 +125,11 @@ export function svView(ctx, startJob) {
         h('h2', {}, '🎬 語音轉短影音'),
         h('p', { class: 'muted' }, '在 LINE 傳超過 1 分鐘的語音，或在這裡上傳語音檔。皮可會挑出 30–60 秒的精華，你確認文字和段落、選一個風格，就會做成直式短影音傳到 LINE。'),
         list.paid
-          ? [h('label', { class: 'btn3d sv-upload' }, '🎙️ 上傳語音檔（1–10 分鐘）', file), h('p', { class: 'muted' }, `本月還可以做 ${list.left} 支。`)]
+          ? [
+              h('label', { class: 'btn3d sv-upload' }, '🎙️ 上傳語音檔（1–10 分鐘）', file),
+              h('p', { class: 'muted' }, `本月還可以做 ${list.month} 支` + (list.extra ? `，加購的還有 ${list.extra} 支` : '') + (list.voices != null ? `；語音還可以整理 ${list.voices} 段。` : '。')),
+              buyButton(list.price),
+            ]
           : h('p', { class: 'muted' }, '這是會員功能，加入會員後就能使用。'),
         busy ? h('p', { class: 'muted' }, busy) : null,
         note ? h('p', { class: 'sv-note' }, note) : null,
@@ -144,7 +165,7 @@ export function svView(ctx, startJob) {
       meter.classList.toggle('bad', !ok);
       count.textContent = `已選 ${Math.round(t)} 秒 / 建議 ${MIN}–${MAX} 秒`;
       go.disabled = !ok || d.left <= 0;
-      go.textContent = d.left > 0 ? `開始製作（本月剩 ${d.left} 支）` : '這個月的額度用完了';
+      go.textContent = d.month > 0 ? `開始製作（本月剩 ${d.month} 支）` : d.extra > 0 ? `開始製作（用加購的，剩 ${d.extra} 支）` : `這個月的 5 支用完了，可到列表加購`;
     }
     const title = h('input', { id: 'sv-title', value: d.job.title || '', maxlength: '20' });
     const cards = segs.map((s) => {

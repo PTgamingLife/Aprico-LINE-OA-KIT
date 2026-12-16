@@ -1,6 +1,7 @@
 import { BILLING_ACTIONS, billingAction } from '../_shared/oaw-billing.ts';
 import { MEMBER_ACTIONS, memberAction } from '../_shared/aprico-member.ts';
 import { KM_ACTIONS, kmAction } from '../_shared/aprico-km.ts';
+import { KM_OFF } from '../_shared/aprico-km-model.ts';
 import { SV_ACTIONS, svAction, svWorker, type SvEnv } from '../_shared/aprico-sv.ts';
 import { VAULT_ACTIONS, vaultAction } from '../_shared/aprico-vault.ts';
 import { CENTER_LIFF } from '../../../src/center-menu.ts';
@@ -240,6 +241,7 @@ Deno.serve(async (req: Request) => {
       return await billingAction(b, db, identity.sub, response, (k) => Deno.env.get(k));
     if (IC_ACTIONS.includes(b.action))
       return await icAction(b, await picoDbFor(db, identity.sub), identity.sub, response, Deno.env.get('ANTHROPIC_API_KEY') || '');
+    if (KM_ACTIONS.includes(b.action) && KM_OFF) return response({ error: '專注訓練目前暫停開放', code: 'KM_OFF' }, 410);
     if (KM_ACTIONS.includes(b.action))
       return await kmAction(b, db, identity.sub, response, Deno.env.get('ANTHROPIC_API_KEY') || '', Date.now(), fetch, {
         owner: Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '',

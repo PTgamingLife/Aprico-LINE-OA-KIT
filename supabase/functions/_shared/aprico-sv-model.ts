@@ -13,8 +13,12 @@ export const SV_MAX_SOURCE = 600;
 export const SV_PICK_MIN = 30;
 export const SV_PICK_MAX = 60;
 /** Videos made per member per month (Taipei), and voice messages written out per month. */
-export const SV_MONTH = 10;
-export const SV_TRY_MONTH = 30;
+export const SV_MONTH = 5;
+/** One more video beyond the month's, bought with LINE Pay (product sv_extra); bought ones do not expire. */
+export const SV_EXTRA_PRICE = 19;
+/** Voices written out per member per month (Taipei), plus one for each bought video not used yet.
+ *  A voice that failed before any text came out does not count. */
+export const SV_TRY_MONTH = 5;
 /** Finished videos are kept this long. */
 export const SV_KEEP_DAYS = 30;
 const MAX_SEGS = 150;

@@ -13,7 +13,7 @@ let gcal_state; // undefined until asked; kept across re-renders of the page
 export function gcalPanel(ctx, me) {
   const { h, panel, api } = ctx;
   const head = h('h2', {}, '📥 讀入 Google 行事曆');
-  if (!me.paid) return panel(head, h('p', { class: 'muted' }, '會員可以把 Google 行事曆的行程讀進來，整理、提醒和專注訓練都會用到。'));
+  if (!me.paid) return panel(head, h('p', { class: 'muted' }, '會員可以把 Google 行事曆的行程讀進來，整理和提醒都會用到。'));
   const box = h('div', { class: 'gcal' });
   const note = h('p', { class: 'error', role: 'status' });
   const when = (t) => {
