@@ -1,5 +1,5 @@
 // The Aprico OA is itself a secretary. A new friend is walked through five messages (not
-// counted), then has 10 free messages for life; a referral gift opens a 3-day trial, and
+// counted), then a 3-day trial starts by itself, then 10 free messages for life; a referral gift adds 3 trial days, and
 // members (NT$180 a month) have 20 a day. During the tour each message is answered at once;
 // after it, messages are kept and organised at the friend's 整理時間 (aprico-sec-tick.ts),
 // and questions are answered at once. 「行事曆」 lists entries (free). What a user types is
@@ -181,7 +181,7 @@ export function limitCard(take: { kind: string }) {
   if (take.kind === 'free')
     return card(
       `免費 ${SEC_FREE_AFTER} 則用完了`,
-      '成為會員（每月 NT$180）每天可以傳 20 則，秘書還會準時推播提醒。之後也能把秘書搬進你自己的官方帳號。\n\n推薦 1 位朋友，還能先拿到 3 天試用。',
+      '成為會員（每月 NT$180）每天可以傳 20 則，秘書還會準時推播提醒。之後也能把秘書搬進你自己的官方帳號。\n\n推薦 1 位朋友，可以再多試用 3 天。',
       { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true },
     );
   return { type: 'text', text: `🐣 ${TIRED[Math.floor(Math.random() * TIRED.length)]} 💤\n（今天的 20 則用完了，明天再陪你；早晚整理和提醒照常）` };
@@ -313,7 +313,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
             card(
               '🎁 有朋友用你的會員碼登記推薦',
               data.refs === 1
-                ? '你得到一顆禮物光球，到會員中心打開它，可以試用 3 天。'
+                ? '你得到一顆禮物光球，到會員中心打開它，試用再加 3 天。'
                 : `你已經推薦 ${data.refs} 位朋友。${data.refs >= 5 ? '會員費 8 折。' : data.refs >= 3 ? '會員費 9 折。' : ''}`,
               { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true },
             ),
@@ -482,7 +482,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     next.done
       ? [
           main,
-          card('🎉 五項功能都試過了', TOUR_SUMMARY + '\n\n推薦 1 位朋友，還能先拿到 3 天試用。', { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true }),
+          card('🎉 五項功能都試過了', TOUR_SUMMARY + '\n\n推薦 1 位朋友，試用再加 3 天。', { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true }),
           // The tour is over: from now on 「皮可」 shows every command.
           card('🐣 你現在可以呼叫秘書皮可', `忘記怎麼用的時候，輸入「${PICO_WORD}」，我會把所有指令變成按鈕給你選。`, { chips: [PICO_WORD], sun: true }),
         ]

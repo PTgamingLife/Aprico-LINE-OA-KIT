@@ -320,7 +320,7 @@ test('after the tour: a message is kept for 整理時間 and counted; a question
   const t = fixture([{ allowed: true, kind: 'free', left: 11, used: 4 }, { allowed: true, kind: 'free', left: 10, used: 5 }]);
   await secretaryGateway(msg('我這週有什麼事？'), t.deps(ai(turn({ kind: 'ask', reply: '週五開會。' }))));
   assert.match(JSON.stringify(t.sent), /五項功能都試過了/);
-  assert.match(JSON.stringify(t.sent), /10 則免費訊息/);
+  assert.match(JSON.stringify(t.sent), /3 天免費試用.*10 則免費訊息/);
 });
 
 const pic = { type: 'message', replyToken: 'r', source: { type: 'user', userId: U }, message: { type: 'image', id: '123456' } };

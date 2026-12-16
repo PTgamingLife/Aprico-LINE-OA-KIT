@@ -129,7 +129,7 @@ function member() {
 function memberInfo() {
   const status = h('p', { class: 'error' });
   const left = me.tour
-    ? '先完成五步教學（不算次數），之後有 10 則免費訊息。'
+    ? '先完成五步教學（不算次數），之後送 3 天試用（每天 20 則），再加 10 則免費訊息。'
     : me.kind === 'free' ? `免費訊息還剩 ${me.left} 則` : me.kind === 'trial' ? `試用中・今天還有 ${me.left} 則` : `今天還有 ${me.left} 則`;
   const out = [
     hero(),
@@ -209,7 +209,7 @@ function memberInfo() {
 function gift() {
   const orb = h('button', { class: me.gift === 'locked' ? 'locked' : '', type: 'button', 'aria-label': '禮物光球' });
   const note = h('p', { class: 'muted' },
-    me.gift === 'locked' ? '推薦 1 位朋友，就會得到一顆禮物光球。' : me.gift === 'ready' ? '你有一顆禮物光球，點一下打開：3 天試用，每天 20 則。' : me.trialUntil ? '禮物光球已打開，試用進行中。' : '禮物光球已經打開過了。');
+    me.gift === 'locked' ? '推薦 1 位朋友，就會得到一顆禮物光球：試用再加 3 天。' : me.gift === 'ready' ? '你有一顆禮物光球，點一下打開：試用再加 3 天，每天 20 則。' : me.trialUntil ? '禮物光球已打開，試用進行中。' : '禮物光球已經打開過了。');
   orb.addEventListener('click', async () => {
     if (me.gift === 'locked') return document.getElementById('refer-code')?.scrollIntoView({ behavior: 'smooth' });
     if (me.gift !== 'ready') return;
@@ -224,7 +224,7 @@ function gift() {
 }
 
 function refer() {
-  const text = `我在用 Aprico AI 秘書，LINE 上直接用，跟著五步教學就會用，之後還有 10 則免費。加好友後輸入我的會員碼 ${me.refCode}：${OA_ADD}`;
+  const text = `我在用 Aprico AI 秘書，LINE 上直接用，跟著五步教學就會用，之後送 3 天免費試用。加好友後輸入我的會員碼 ${me.refCode}：${OA_ADD}`;
   const share = h('button', { class: 'btn3d', type: 'button' }, '分享給朋友');
   share.addEventListener('click', async () => {
     try {
@@ -243,7 +243,7 @@ function refer() {
     panel(
       h('h2', {}, `已推薦 ${me.refs} 位`),
       steps,
-      row('1 位', '禮物光球：3 天試用', me.refs >= 1 ? 'ok' : 'wait'),
+      row('1 位', '禮物光球：試用加 3 天', me.refs >= 1 ? 'ok' : 'wait'),
       row('3 位', '會員費 9 折', me.refs >= 3 ? 'ok' : 'wait'),
       row('5 位', '會員費 8 折', me.refs >= 5 ? 'ok' : 'wait'),
     ),
