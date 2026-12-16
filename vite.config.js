@@ -26,6 +26,7 @@ export default defineConfig({
           'member',
           'games',
           'connect',
+          'pico',
         ].map((n) => [n, fileURLToPath(new URL(`./${n}.html`, import.meta.url))]),
       ),
     },

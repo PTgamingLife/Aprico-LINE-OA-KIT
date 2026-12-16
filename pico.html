@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0F1E3D" />
+    <title>皮可秘書｜工作、帶組織，最有幫助的 LINE 秘書</title>
+    <meta name="description" content="行程、待辦、跟進提醒，在 LINE 跟皮可說一句就好。不用下載 App，拉進群組也能幫你整理。" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="皮可秘書｜工作、帶組織，最有幫助的 LINE 秘書" />
+    <meta property="og:description" content="行程、待辦、跟進提醒，在 LINE 跟皮可說一句就好。不用下載 App。" />
+    <meta property="og:image" content="https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/pico/og.png" />
+    <style>
+      :root {
+        --pk-navy: #0f1e3d; --pk-navy2: #16294f; --pk-navy3: #1e3566; --pk-line: #06c755; --pk-line-dark: #05a647;
+        --pk-sun: #ffc94d; --pk-text: #ffffff; --pk-muted: #b8c3da; --pk-faint: #7f8db0; --pk-radius: 20px;
+      }
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      body { margin: 0; background: var(--pk-navy); color: var(--pk-text);
+        font: 16px/1.7 system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+        -webkit-font-smoothing: antialiased; padding-bottom: 88px; }
+      a { color: inherit; }
+      .pk-wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+      .pk-top { position: sticky; top: 0; z-index: 10; background: rgba(15, 30, 61, .92); backdrop-filter: blur(8px);
+        border-bottom: 1px solid rgba(255, 255, 255, .06); }
+      .pk-top .pk-wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+      .pk-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .02em; }
+      .pk-brand img { width: 28px; height: 28px; object-fit: contain; }
+      .pk-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--pk-line); color: #fff;
+        text-decoration: none; font-weight: 700; border-radius: 999px; transition: background .15s, transform .15s; }
+      .pk-btn:hover { background: var(--pk-line-dark); }
+      .pk-btn:active { transform: scale(.98); }
+      .pk-btn-sm { padding: 7px 14px; font-size: 14px; }
+      .pk-btn-lg { padding: 16px 28px; font-size: 18px; box-shadow: 0 10px 30px rgba(6, 199, 85, .35); }
+      .pk-line-ico { width: 22px; height: 22px; }
+
+      .pk-hero { padding: 40px 0 24px; display: grid; gap: 24px; align-items: center; }
+      .pk-eyebrow { display: inline-block; color: var(--pk-sun); font-weight: 700; font-size: 14px; letter-spacing: .06em;
+        border: 1px solid rgba(255, 201, 77, .4); border-radius: 999px; padding: 3px 12px; }
+      .pk-hero h1 { font-size: clamp(30px, 8vw, 52px); line-height: 1.25; margin: 14px 0 14px; font-weight: 900; letter-spacing: .01em; }
+      .pk-hero h1 em { font-style: normal; color: var(--pk-line); }
+      .pk-sub { color: var(--pk-muted); font-size: 17px; margin: 0 0 24px; }
+      .pk-note { color: var(--pk-faint); font-size: 14px; margin-top: 12px; }
+      .pk-stage { position: relative; display: grid; place-items: center; min-height: 300px; }
+      .pk-stage::before { content: ""; position: absolute; width: 260px; height: 260px; border-radius: 50%;
+        background: radial-gradient(circle, rgba(255, 201, 77, .28), rgba(255, 201, 77, 0) 70%); }
+      .pk-stage img { position: relative; width: 210px; filter: drop-shadow(0 18px 30px rgba(0, 0, 0, .35)); animation: pk-bob 3.2s ease-in-out infinite; }
+      .pk-float { position: absolute; background: #fff; color: #1f2a44; font-size: 14px; font-weight: 600; padding: 8px 12px;
+        border-radius: 14px; box-shadow: 0 8px 20px rgba(0, 0, 0, .25); white-space: nowrap; }
+      .pk-float b { color: var(--pk-line-dark); }
+      .pk-f1 { top: 18px; left: 2%; } .pk-f2 { top: 120px; right: 0; } .pk-f3 { top: 220px; left: 0; }
+      @keyframes pk-bob { 50% { transform: translateY(-8px); } }
+
+      section { padding: 44px 0; }
+      .pk-h2 { font-size: clamp(24px, 6vw, 34px); line-height: 1.3; margin: 0 0 8px; font-weight: 900; }
+      .pk-h2 em { font-style: normal; color: var(--pk-sun); }
+      .pk-lead { color: var(--pk-muted); margin: 0 0 24px; }
+
+      .pk-cases { display: grid; gap: 18px; }
+      .pk-case { background: var(--pk-navy2); border: 1px solid rgba(255, 255, 255, .06); border-radius: var(--pk-radius); padding: 20px; }
+      .pk-case h3 { margin: 0 0 4px; font-size: 20px; }
+      .pk-case p { margin: 0 0 14px; color: var(--pk-muted); font-size: 15px; }
+      .pk-tag { color: var(--pk-sun); font-size: 13px; font-weight: 700; letter-spacing: .08em; }
+      .pk-chat { background: #8cabd9; background: linear-gradient(180deg, #92b0db, #7f9ccb); border-radius: 16px; padding: 14px 12px;
+        display: flex; flex-direction: column; gap: 8px; font-size: 14.5px; line-height: 1.55; color: #1b1b1b; }
+      .pk-chat .pk-head { font-size: 12px; color: #1f2f52; text-align: center; opacity: .75; }
+      .pk-msg { max-width: 82%; padding: 8px 12px; border-radius: 16px; }
+      .pk-me { align-self: flex-end; background: #a6e97c; border-top-right-radius: 4px; }
+      .pk-bot { align-self: flex-start; background: #fff; border-top-left-radius: 4px; display: flex; gap: 8px; }
+      .pk-row { display: flex; gap: 6px; align-items: flex-start; }
+      .pk-row img { width: 30px; height: 30px; border-radius: 50%; background: #fff; object-fit: contain; flex: none; }
+      .pk-who { font-size: 11px; color: #22345a; margin-bottom: 2px; }
+      .pk-other { align-self: flex-start; background: #fff; border-top-left-radius: 4px; }
+
+      .pk-why { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+      .pk-tile { background: var(--pk-navy2); border-radius: 16px; padding: 16px; border: 1px solid rgba(255, 255, 255, .06); }
+      .pk-tile .pk-ico { font-size: 24px; }
+      .pk-tile h3 { margin: 6px 0 4px; font-size: 16px; }
+      .pk-tile p { margin: 0; color: var(--pk-muted); font-size: 14px; line-height: 1.6; }
+
+      .pk-plans { display: grid; gap: 14px; }
+      .pk-plan { border-radius: var(--pk-radius); padding: 22px; background: var(--pk-navy2); border: 1px solid rgba(255, 255, 255, .08); }
+      .pk-plan.pk-pro { background: linear-gradient(160deg, #1e3566, #16294f); border: 1.5px solid var(--pk-sun); }
+      .pk-plan h3 { margin: 0; font-size: 18px; }
+      .pk-price { font-size: 34px; font-weight: 900; margin: 6px 0 8px; }
+      .pk-price small { font-size: 15px; font-weight: 500; color: var(--pk-muted); }
+      .pk-plan ul { margin: 0; padding-left: 0; list-style: none; color: var(--pk-muted); font-size: 15px; }
+      .pk-plan li { padding-left: 24px; position: relative; margin: 4px 0; }
+      .pk-plan li::before { content: "✓"; position: absolute; left: 0; color: var(--pk-line); font-weight: 900; }
+
+      .pk-faq details { background: var(--pk-navy2); border-radius: 14px; padding: 14px 18px; margin-bottom: 10px; border: 1px solid rgba(255, 255, 255, .06); }
+      .pk-faq summary { cursor: pointer; font-weight: 700; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+      .pk-faq summary::-webkit-details-marker { display: none; }
+      .pk-faq summary::after { content: "+"; color: var(--pk-sun); font-weight: 900; }
+      .pk-faq details[open] summary::after { content: "−"; }
+      .pk-faq p { color: var(--pk-muted); margin: 10px 0 0; font-size: 15px; }
+
+      .pk-final { text-align: center; background: radial-gradient(ellipse at top, #1e3566, var(--pk-navy) 70%); border-radius: 28px; padding: 40px 20px; }
+      .pk-final img { width: 110px; }
+      footer { color: var(--pk-faint); font-size: 13px; text-align: center; padding: 28px 0 12px; }
+      .pk-sticky { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+        background: linear-gradient(180deg, rgba(15, 30, 61, 0), rgba(15, 30, 61, .96) 35%); display: flex; justify-content: center; }
+      .pk-sticky .pk-btn { width: 100%; max-width: 420px; padding: 15px 20px; font-size: 17px; }
+
+      @media (min-width: 820px) {
+        .pk-hero { grid-template-columns: 1.15fr .85fr; padding: 72px 0 40px; }
+        .pk-stage { min-height: 420px; } .pk-stage img { width: 260px; } .pk-f3 { top: auto; bottom: 14px; left: 8%; }
+        .pk-cases { grid-template-columns: repeat(3, 1fr); }
+        .pk-why { grid-template-columns: repeat(4, 1fr); }
+        .pk-plans { grid-template-columns: 1fr 1fr; }
+        .pk-sticky { display: none; } body { padding-bottom: 0; }
+      }
+    </style>
+  </head>
+  <body data-page="pico">
+    <header class="pk-top">
+      <div class="pk-wrap">
+        <div class="pk-brand"><img src="./mascot/secretary.png" alt="" />皮可秘書</div>
+        <a class="pk-btn pk-btn-sm" href="https://line.me/R/ti/p/@228srwlt" data-pk-cta="top">加好友</a>
+      </div>
+    </header>
+
+    <main class="pk-wrap">
+      <div class="pk-hero">
+        <div>
+          <span class="pk-eyebrow">給忙工作、帶團隊的你</span>
+          <h1>工作、帶組織<br />最有幫助的<br /><em>LINE 秘書</em></h1>
+          <p class="pk-sub">行程、待辦、跟進提醒，在 LINE 跟皮可說一句就好。<br />不用下載 App，拉進群組也能幫你整理。</p>
+          <a class="pk-btn pk-btn-lg" href="https://line.me/R/ti/p/@228srwlt" data-pk-cta="hero">
+            <svg class="pk-line-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3C6.5 3 2 6.6 2 11c0 3.9 3.5 7.2 8.3 7.9.3.1.8.2.9.5.1.3.1.7 0 1l-.1.9c0 .3-.2 1 .9.5s5.9-3.5 8.1-6C21.4 14.3 22 12.7 22 11c0-4.4-4.5-8-10-8z"/></svg>
+            加 LINE 好友，免費試用
+          </a>
+          <div class="pk-note">免費試用・不用綁卡・不用下載 App</div>
+        </div>
+        <div class="pk-stage" aria-hidden="true">
+          <img src="./mascot/secretary.png" alt="" />
+          <div class="pk-float pk-f1">📅 週四 15:00 <b>已排入</b></div>
+          <div class="pk-float pk-f2">⏰ 週五提醒你跟進</div>
+          <div class="pk-float pk-f3">✅ 群組待辦整理好了</div>
+        </div>
+      </div>
+
+      <section id="cases">
+        <h2 class="pk-h2">說一句話，<em>皮可幫你記好、排好</em></h2>
+        <p class="pk-lead">像跟助理傳訊息一樣，事情就不會漏掉。</p>
+        <div class="pk-cases">
+          <article class="pk-case">
+            <div class="pk-tag">開會</div>
+            <h3>開完會，一句話記下來</h3>
+            <p>會議時間、要準備的東西，直接丟給皮可。</p>
+            <div class="pk-chat">
+              <div class="pk-msg pk-me">週四下午三點跟小美談新人培訓，記得帶資料</div>
+              <div class="pk-row"><img src="./mascot/secretary.png" alt="" />
+                <div class="pk-msg pk-other">好的！已加進行事曆：<br />📅 週四 15:00 和小美談新人培訓<br />📝 待辦：帶資料</div></div>
+            </div>
+          </article>
+          <article class="pk-case">
+            <div class="pk-tag">帶團隊</div>
+            <h3>跟進夥伴，一個都不漏</h3>
+            <p>誰該追進度、哪天要問，交給皮可提醒你。</p>
+            <div class="pk-chat">
+              <div class="pk-msg pk-me">週五早上提醒我問阿傑上週的拜訪結果</div>
+              <div class="pk-row"><img src="./mascot/secretary.png" alt="" />
+                <div class="pk-msg pk-other">記下了 ✅<br />週五早上會提醒你問阿傑拜訪結果。</div></div>
+            </div>
+          </article>
+          <article class="pk-case">
+            <div class="pk-tag">群組</div>
+            <h3>拉進群組，重點自動整理</h3>
+            <p>群組訊息太多？皮可把行程、待辦挑出來給你。</p>
+            <div class="pk-chat">
+              <div class="pk-head">團隊夥伴群組</div>
+              <div><div class="pk-who">小美</div><div class="pk-msg pk-other">下週二晚上七點聚會，大家記得報名</div></div>
+              <div><div class="pk-who">阿傑</div><div class="pk-msg pk-other">新人資料我週三前整理好</div></div>
+              <div class="pk-row"><img src="./mascot/secretary.png" alt="" />
+                <div class="pk-msg pk-other">整理好了：行程 1 筆、待辦 1 筆，按「同意」就幫你加進去。</div></div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="why">
+        <h2 class="pk-h2">為什麼用<em>皮可</em></h2>
+        <p class="pk-lead">你每天都開 LINE，秘書就該在 LINE 裡。</p>
+        <div class="pk-why">
+          <div class="pk-tile"><div class="pk-ico">💬</div><h3>在 LINE 就能用</h3><p>加好友就開始，不用下載、不用學新 App。</p></div>
+          <div class="pk-tile"><div class="pk-ico">🗣️</div><h3>一句話就懂</h3><p>用平常說話的方式講，皮可幫你分好行程和待辦。</p></div>
+          <div class="pk-tile"><div class="pk-ico">👥</div><h3>群組也能幫忙</h3><p>拉進團隊群組，幫你挑出跟你有關的事。</p></div>
+          <div class="pk-tile"><div class="pk-ico">🌙</div><h3>早晚幫你整理</h3><p>每天整理行事曆和待辦，準時提醒你。</p></div>
+        </div>
+      </section>
+
+      <section id="plans">
+        <h2 class="pk-h2">先免費用，<em>好用再升級</em></h2>
+        <p class="pk-lead">加好友完成簡單教學，就能開始免費試用。</p>
+        <div class="pk-plans">
+          <div class="pk-plan">
+            <h3>免費試用</h3>
+            <div class="pk-price">NT$0</div>
+            <ul><li>加 LINE 好友就開始</li><li>行程、待辦、備忘、提醒都能用</li><li>不用綁卡</li></ul>
+          </div>
+          <div class="pk-plan pk-pro">
+            <h3>皮可會員</h3>
+            <div class="pk-price">NT$180<small> / 月</small></div>
+            <ul><li>每天可以用得更多</li><li>準時推播提醒</li><li>年繳多送 2 個月・到期不自動扣款</li></ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="faq" class="pk-faq">
+        <h2 class="pk-h2">常見問題</h2>
+        <details><summary>需要下載 App 嗎？</summary><p>不用。加皮可的 LINE 好友就能直接用，手機和電腦版 LINE 都可以。</p></details>
+        <details><summary>跟 ChatGPT 有什麼不一樣？</summary><p>ChatGPT 是跟你聊天，皮可是幫你做事：直接排進行事曆、記好待辦、時間到提醒你，全部在 LINE 裡完成。</p></details>
+        <details><summary>拉進群組，大家的對話會一直被保存嗎？</summary><p>群組訊息只保留 24 小時。皮可挑出來的行程和待辦，要你按「同意」才會加進去。</p></details>
+        <details><summary>會員會自動扣款嗎？</summary><p>不會。會員用 LINE Pay 付款，到期後要你自己續訂才會再收費。</p></details>
+      </section>
+
+      <section>
+        <div class="pk-final">
+          <img src="./mascot/secretary.png" alt="" />
+          <h2 class="pk-h2">讓皮可幫你<em>顧好每件事</em></h2>
+          <p class="pk-lead">加好友 10 秒完成，今天就開始。</p>
+          <a class="pk-btn pk-btn-lg" href="https://line.me/R/ti/p/@228srwlt" data-pk-cta="final">加 LINE 好友，免費試用</a>
+        </div>
+      </section>
+    </main>
+
+    <footer>皮可秘書 · Aprico</footer>
+
+    <div class="pk-sticky"><a class="pk-btn" href="https://line.me/R/ti/p/@228srwlt" data-pk-cta="sticky">加 LINE 好友，免費試用</a></div>
+  </body>
+</html>
