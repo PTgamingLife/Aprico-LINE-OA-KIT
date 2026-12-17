@@ -18,6 +18,7 @@ function world() {
     ],
     lm_challenge_members: [],
     lm_challenges: [],
+    pico_ai_usage: [],
   };
   const state = { quota: { allowed: true, kind: 'member' } as any, commits: 0 };
   const from = (t: string) => {
@@ -31,6 +32,7 @@ function world() {
       order: () => q,
       limit: () => q,
       delete: () => ((del = true), q),
+      insert: (rs: any[]) => (tables[t].push(...rs), Promise.resolve({})),
       upsert: (p: any) => {
         tables[t] = tables[t].filter((r) => r.user_id !== p.user_id).concat([p]);
         return Promise.resolve({});
@@ -71,7 +73,13 @@ function world() {
     const body = JSON.parse(init.body);
     calls.push([url.split('/').pop(), body]);
     if (url.endsWith('lm-challenge-ai'))
-      return new Response(JSON.stringify({ draft: { process: ['走路 30 分鐘'], restrict_rules: ['不熬夜'], metric_name: '走路分鐘', metric_unit: '分鐘', daily_target: 30, direction: 'up', reason: '溫和起步' } }));
+      return new Response(
+        JSON.stringify({
+          draft: { process: ['走路 30 分鐘'], restrict_rules: ['不熬夜'], metric_name: '走路分鐘', metric_unit: '分鐘', daily_target: 30, direction: 'up', reason: '溫和起步' },
+          // 改過的草稿：lm-challenge-ai 新版會回 usage；舊版沒有，用估計。
+          ...(String(body.goal).includes('修改要求') ? { model: 'claude-sonnet-5-5', usage: { input_tokens: 1000, output_tokens: 500 } } : {}),
+        }),
+      );
     if (body.action === 'create') return new Response(JSON.stringify({ challenge_id: 'cid', invites_sent: 2 }));
     if (body.action === 'checkin') return new Response(JSON.stringify({ checkin_id: 'k', day_no: 2, score: 86.7, confirmers_notified: 1 }));
     return new Response('{}', { status: 400 });
@@ -111,6 +119,11 @@ test('發起挑戰 walks from category to the invites, and AI drafts count once 
   assert.equal(create.start_date, '2026-12-17');
   assert.deepEqual(create.invitees, [{ member_id: F1, role: 'supervisor' }, { member_id: F2, role: 'partner' }]);
   assert.equal(w.state.commits, 2);
+  // 每份草稿的 AI 費用都記進每月額度：第一份沒回 usage 用估計，第二份用實際 usage。
+  assert.deepEqual(
+    w.tables.pico_ai_usage.map((u) => [u.line_user_id, u.purpose, u.usd]),
+    [[ME, 'challenge', 0.011], [ME, 'challenge', 0.007]],
+  );
   assert.equal(w.tables.lm_ch_drafts.length, 0);
   assert.match((await w.tap('use'))![0].text, /過期/);
 });
@@ -122,6 +135,7 @@ test('no allowance: no AI call, the limit card, and the draft is dropped', async
   await w.tap('cat:assets');
   assert.equal((await w.say('存錢'))![0].text, 'LIMIT free');
   assert.equal(w.calls.length, 0);
+  assert.equal(w.tables.pico_ai_usage.length, 0);
   assert.equal(w.tables.lm_ch_drafts.length, 0);
 });
 
