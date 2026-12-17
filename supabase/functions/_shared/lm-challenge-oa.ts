@@ -1,8 +1,10 @@
 // lm-challenge-oa.ts: 皮可秘書裡的 7 天挑戰指令（日常管理 lm_）。
 // 「發起挑戰」「打卡 3」「我的挑戰」「取消挑戰」和按鈕 lm_ch=...；所有人可用。
-// AI 草稿算 1 則（pico_take），打卡和查看不算。邀請和確認推播由 lm-challenge 發出。
+// AI 草稿算 1 則（pico_take），會員／試用者另把這次 AI 費用記進 pico_ai_usage（purpose challenge），
+// 扣每月 AI 額度；打卡和查看不算。邀請和確認推播由 lm-challenge 發出。
 // 發起到一半的狀態存在 public.lm_ch_drafts，30 分鐘後作廢。
 import { shareFriends } from './aprico-sec-share.ts';
+import { logUsage } from './pico-brain.ts';
 
 export const LM_POSTBACK = 'lm_ch=';
 const LM_START = '發起挑戰';
@@ -18,6 +20,9 @@ const LM_SKY = '#E4E8FF';
 const LM_INK = '#2B2A4A';
 const LM_PAPER = '#FFFFFF';
 const LM_BLUE = '#5B6CFF';
+/** lm-challenge-ai 沒回 usage 時的估計（Sonnet、effort low，一份草稿約 NT$0.35）。 */
+export const LM_DRAFT_MODEL = 'claude-sonnet-5-5';
+export const LM_DRAFT_USAGE = { input_tokens: 1500, output_tokens: 800 };
 
 export type LmDeps = {
   now: number;
@@ -214,6 +219,10 @@ async function lmMakeDraft(uid: string, data: any, db: any, deps: LmDeps) {
     ];
   }
   await db.rpc('pico_take', { p_user: uid, p_commit: true });
+  // 這份草稿的 AI 費用算進每月額度（會員／試用者看的是費用，不是則數）。
+  const u = r.data.usage;
+  const known = u && (Number(u.input_tokens) > 0 || Number(u.output_tokens) > 0);
+  await logUsage(db, uid, 'challenge', { model: String(r.data.model || LM_DRAFT_MODEL), usage: known ? u : LM_DRAFT_USAGE }).catch(() => {});
   const next = { category: data.category, goal, edit: data.edit ?? '', ai: r.data.draft };
   await lmSaveDraft(db, uid, 'draft', next, deps.now);
   return [lmDraftCard(next)];
