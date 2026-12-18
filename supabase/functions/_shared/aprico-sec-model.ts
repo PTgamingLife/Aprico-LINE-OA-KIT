@@ -17,6 +17,8 @@ export type Timed = { on: boolean; time: string };
  * told once that their own OA is connected and Aprico's reminders were turned off. `here`: their
  * own OA is connected but they still want to use the Aprico secretary. `ownPaused`: the secretary in
  * their own OA is paused (no replies, no AI, no reminders or 整理 there) until they turn it back on.
+ * `ownRef`: the Supabase project of the OA they built before the build center closed (set by the
+ * operator, never by the friend) — while it is closed, 會員中心 shows how to stop that OA there.
  */
 export type SecSettings = {
   organize: string;
@@ -26,7 +28,9 @@ export type SecSettings = {
   moved: boolean;
   here: boolean;
   ownPaused: boolean;
+  ownRef: string | null;
 };
+const REF = /^[a-z]{20}$/;
 const HALF = /^([01]\d|2[0-3]):(00|30)$/;
 const LAYOUTS = ['wall', 'list', 'timeline'] as const;
 const half = (v: unknown, fallback: string) => (typeof v === 'string' && HALF.test(v) ? v : fallback);
@@ -49,6 +53,7 @@ export function secSettings(raw: any): SecSettings {
     moved: raw?.moved === true,
     here: raw?.here === true,
     ownPaused: raw?.ownPaused === true,
+    ownRef: typeof raw?.ownRef === 'string' && REF.test(raw.ownRef) ? raw.ownRef : null,
   };
 }
 /**

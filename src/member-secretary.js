@@ -114,14 +114,21 @@ export function secretaryTab(ctx, start) {
       note,
     );
   }
-  // 個人 OA 的秘書: one button pauses (or resumes) the secretary in the friend's own OA. Saved at once.
+  // 個人 OA: one button pauses (or resumes) the secretary in the friend's own OA. Saved at once.
+  // While the build center is closed (me.settings.ownRef set, no key here) Aprico cannot reach that
+  // OA: the button marks it stopped and shows how to pause its Supabase project (links use ownRef).
   function ownPanel(me) {
-    if (!me.connected) return null;
+    const ref = me.connected ? null : me.settings.ownRef;
+    if (!me.connected && !ref) return null;
     const paused = me.settings.ownPaused === true;
     const msg = h('p', { class: 'muted', role: 'status' });
-    const b = h('button', { class: `btn3d ${paused ? '' : 'ghost'}`, type: 'button' }, paused ? '▶️ 恢復個人 OA 的秘書' : '⏸️ 暫停個人 OA 的秘書');
+    const label = ref ? (paused ? '▶️ 恢復我的官方帳號' : '⏹️ 停止我的官方帳號') : paused ? '▶️ 恢復個人 OA 的秘書' : '⏸️ 暫停個人 OA 的秘書';
+    const b = h('button', { class: `btn3d ${paused ? '' : 'ghost'}`, type: 'button' }, label);
     b.addEventListener('click', async () => {
-      if (!paused && !confirm('暫停後，你自己官方帳號的秘書不會回覆、不會整理、也不會傳提醒，直到你按「恢復」。資料都會保留。確定暫停？')) return;
+      const ask = ref
+        ? '停止後，你自己官方帳號的串接和推播都會停下來，Aprico 的秘書照常可以用。接下來會顯示步驟，要你到 Supabase 按一下暫停。確定停止？'
+        : '暫停後，你自己官方帳號的秘書不會回覆、不會整理、也不會傳提醒，直到你按「恢復」。資料都會保留。確定暫停？';
+      if (!paused && !confirm(ask)) return;
       b.disabled = true;
       try {
         await saveSettings({ ownPaused: !paused });
@@ -132,6 +139,7 @@ export function secretaryTab(ctx, start) {
         b.disabled = false;
       }
     });
+    if (ref) return panel(h('h2', {}, '🔌 我的官方帳號'), ...ownSteps(ref, paused), b, msg);
     return panel(
       h('h2', {}, '🔌 個人官方帳號的秘書'),
       h('p', {}, paused ? '⏸️ 目前已暫停' : '✅ 運作中'),
@@ -141,6 +149,27 @@ export function secretaryTab(ctx, start) {
       b,
       msg,
     );
+  }
+  // The steps for an OA built before the build center closed: its Supabase project runs the
+  // webhook and the pushes, so pausing that project stops both; restoring it starts them again.
+  function ownSteps(ref, paused) {
+    const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+    const step = (...kids) => h('li', {}, ...kids);
+    if (!paused) {
+      return [
+        h('p', {}, '✅ 你自己的官方帳號還在運作（串接、推播都會繼續）'),
+        h('p', { class: 'muted' }, '想停止使用的話，按下面的按鈕，再照步驟到 Supabase 暫停專案。資料會保留，之後想用可以恢復。'),
+      ];
+    }
+    return [
+      h('p', {}, '⏹️ 你已選擇停止，請照下面步驟完成（Aprico 沒辦法替你按）：'),
+      h('ol', { class: 'own-steps' },
+        step('用建立官方帳號時的帳號登入 Supabase，打開 ', link(`https://supabase.com/dashboard/project/${ref}/settings/general`, '你的專案設定'), '。'),
+        step('拉到最下面按「Pause project」並確認。暫停後，官方帳號不再回覆，也不再傳推播。'),
+        step('（可選）到 ', link('https://manager.line.biz/', 'LINE 官方帳號管理頁'), ' →「設定」→「回應設定」，把 Webhook 關掉，改用「聊天」自己回覆。'),
+      ),
+      h('p', { class: 'muted' }, `想再用的話：打開 `, link(`https://supabase.com/dashboard/project/${ref}`, '你的專案'), ' 按「Restore project」，再按下面「恢復」。Supabase 免費方案暫停超過 90 天可能就不能恢復。'),
+    ];
   }
   function settings() {
     if (sub === 'memory') return memory();

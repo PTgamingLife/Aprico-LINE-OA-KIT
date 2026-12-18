@@ -103,6 +103,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
       here: pick('here'),
       ownPaused: pick('ownPaused'),
       moved: old.moved,
+      ownRef: old.ownRef, // operator-set: the friend cannot change it
     };
     const { error } = await db.from('pico_users').update({ settings }).eq('line_user_id', subject);
     if (error) return respond({ error: '暫時無法儲存，請稍後再試' }, 503);
