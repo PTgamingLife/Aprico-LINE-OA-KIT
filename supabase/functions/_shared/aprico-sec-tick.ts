@@ -14,7 +14,7 @@ import { kmAutoPick, kmFetch } from './aprico-km-ext.ts';
 import { KM_AUTOPICK_TIME, KM_FETCH_TIME } from './aprico-km-ext-model.ts';
 import { KM_OFF, kmIsSunday } from './aprico-km-model.ts';
 import { gcalTick } from './aprico-sec-gcal.ts';
-import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
+import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningAt, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 import { brainAfter, brainAsk, knownFor } from './aprico-sec-brain.ts';
 import type { Brain } from './pico-brain.ts';
@@ -153,9 +153,11 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
   if (pushTo.size) {
     const ids = [...pushTo];
     const at = (t: { on: boolean; time: string }) => t.on && t.time === slot.time;
-    const calMorning = ids.filter((id) => at(settings.get(id)!.cal.morning));
+    // 早上: one 早安 at the earlier of the two morning times, with both pieces that are on.
+    const morningNow = ids.filter((id) => morningAt(settings.get(id)!) === slot.time);
+    const calMorning = morningNow.filter((id) => settings.get(id)!.cal.morning.on);
     const calNight = ids.filter((id) => at(settings.get(id)!.cal.night));
-    const todoMorning = ids.filter((id) => at(settings.get(id)!.todo.morning));
+    const todoMorning = morningNow.filter((id) => settings.get(id)!.todo.morning.on);
     const tomorrow = new Date(Date.parse(slot.day + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
     const cols = 'line_user_id,kind,day,time,end_time,title,location';
     const eventsOn = (who: string[], day: string) =>
@@ -175,7 +177,7 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     // 收到的訊息: waiting items and answers ride along with the morning / evening reminder.
     const news = await inboxNews(db, [...new Set([...morning, ...calNight])], now).catch(() => new Map<string, string>());
     const withNews = (text: string, id: string) => [text, news.get(id) ?? ''].filter(Boolean).join('\n\n');
-    // Morning: one message when both pieces remind at the same time.
+    // Morning: one message with both pieces.
     for (const id of morning) {
       const text = withNews(morningText(calMorning.includes(id) ? of(today, id) : null, todoMorning.includes(id) ? of(todos, id) : null), id);
       news.delete(id);

@@ -51,6 +51,13 @@ export function secSettings(raw: any): SecSettings {
     ownPaused: raw?.ownPaused === true,
   };
 }
+/**
+ * The one morning reminder's time: the earlier of 行事曆 早上 and 待辦 早上 that are on (null = both
+ * off). Today's events and the open to-dos go out together then, as one 早安 — never two.
+ */
+export function morningAt(s: SecSettings) {
+  return [s.cal.morning, s.todo.morning].filter((t) => t.on).map((t) => t.time).sort()[0] ?? null;
+}
 /** Does Aprico push reminders to this friend? Once their own OA is connected, only if they turned it back on. */
 export const remindOn = (s: SecSettings, ownOa: boolean) => (s.remind === null ? !ownOa : s.remind);
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { digestRows, digestText, isQuestion, keptText, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from '../supabase/functions/_shared/aprico-sec-model.ts';
+import { digestRows, digestText, isQuestion, keptText, morningAt, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from '../supabase/functions/_shared/aprico-sec-model.ts';
 import { secTick } from '../supabase/functions/_shared/aprico-sec-tick.ts';
 import { memberAction } from '../supabase/functions/_shared/aprico-member.ts';
 import { secretaryMenu } from '../src/center-menu.ts';
@@ -143,6 +143,36 @@ test('sec-tick: 整理 for everyone at their time; members get the summary, the 
   // The tick is used up: a second call is refused.
   const again = await secTick(new Request('https://x/sec-tick', { method: 'POST', headers: { 'x-sec-tick': tick } }), db, 'k', async () => {}, now);
   assert.equal(again.status, 401);
+});
+
+test('morningAt: the earlier of the two morning times that are on', () => {
+  assert.equal(morningAt(secSettings(null)), '07:00'); // defaults 07:00 / 08:00
+  assert.equal(morningAt(secSettings({ cal: { morning: { on: true, time: '08:00' } }, todo: { morning: { on: true, time: '09:30' } } })), '08:00');
+  assert.equal(morningAt(secSettings({ cal: { morning: { on: false, time: '06:00' } }, todo: { morning: { on: true, time: '09:30' } } })), '09:30');
+  assert.equal(morningAt(secSettings({ cal: { morning: { on: false } }, todo: { morning: { on: false } } })), null);
+});
+
+test('sec-tick: 行程 08:00 and 待辦 09:30 send one 早安 at 08:00, nothing at 09:30', async () => {
+  const tables: Record<string, any[]> = {
+    line_oa_kit_subscriptions: [{ line_subject: U, status: 'active', paid_until: '2027-01-01' }],
+    line_oa_kit_runtime_keys: [],
+    pico_users: [{ line_user_id: U, settings: { remind: true, cal: { morning: { on: true, time: '08:00' } }, todo: { morning: { on: true, time: '09:30' } } } }],
+    pico_messages: [],
+    pico_events: [
+      { line_user_id: U, kind: 'event', day: '2026-12-18', time: '', title: 'RC', archived: false },
+      { line_user_id: U, kind: 'todo', day: '', time: '', title: '上架影片', archived: false },
+    ],
+  };
+  const run = async (tick: string, iso: string) => {
+    const { db } = tickDb(tables, tick);
+    const pushed: string[] = [];
+    await secTick(new Request('https://x/sec-tick', { method: 'POST', headers: { 'x-sec-tick': tick } }), db, 'k', async (_to, m) => void pushed.push(m[0].text), Date.parse(iso));
+    return pushed.filter((t) => t.includes('早安'));
+  };
+  const at8 = await run('c'.repeat(64), '2026-12-18T00:00:02Z'); // 08:00 Taipei
+  assert.equal(at8.length, 1);
+  assert.match(at8[0], /早安，今天的安排：\n整天 RC[\s\S]*還沒完成的待辦：\n・上架影片/);
+  assert.equal((await run('d'.repeat(64), '2026-12-18T01:30:02Z')).length, 0); // 09:30 Taipei
 });
 
 test('sec-tick: when the AI fails the messages wait for the next 整理時間', async () => {

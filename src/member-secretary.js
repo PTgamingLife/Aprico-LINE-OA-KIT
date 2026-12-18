@@ -61,9 +61,12 @@ export function secretaryTab(ctx, start) {
   function settingsPanel(me) {
     const s = me.settings;
     const organize = pick('sec-organize', s.organize);
-    const cm = timedRow('sec-cal-morning', '早上提醒今天的行程', s.cal.morning);
+    // 早上提醒: one time for one 早安; it can carry today's 行程, the open 待辦, or both.
+    const firstOn = [s.cal.morning, s.todo.morning].filter((t) => t.on).map((t) => t.time).sort()[0];
+    const morning = pick('sec-morning', firstOn ?? s.cal.morning.time);
+    const cm = toggle('sec-cal-morning', s.cal.morning.on, '附上今天的行程');
+    const tm = toggle('sec-todo-morning', s.todo.morning.on, '附上還沒完成的待辦');
     const cn = timedRow('sec-cal-night', '晚上提醒明天的行程', s.cal.night);
-    const tm = timedRow('sec-todo-morning', '早上把待辦傳給我', s.todo.morning);
     const lay = h('select', { id: 'sec-layout' }, LAYOUTS.map(([k, name]) => h('option', k === s.todo.layout ? { value: k, selected: '' } : { value: k }, name)));
     const remind = toggle('sec-remind', me.remind, '讓 Aprico 秘書傳提醒給我');
     const here = toggle('sec-here', me.settings.here, '在 Aprico 使用秘書');
@@ -77,8 +80,8 @@ export function secretaryTab(ctx, start) {
       try {
         await saveSettings({
           organize: organize.value,
-          cal: { morning: cm.get(), night: cn.get() },
-          todo: { morning: tm.get(), layout: lay.value },
+          cal: { morning: { on: cm.box.checked, time: morning.value }, night: cn.get() },
+          todo: { morning: { on: tm.box.checked, time: morning.value }, layout: lay.value },
           ...(me.paid ? { remind: remind.box.checked } : {}),
           ...(me.connected ? { here: here.box.checked } : {}),
         });
@@ -94,11 +97,13 @@ export function secretaryTab(ctx, start) {
       h('h2', {}, '⚙️ 秘書設定'),
       h('p', { class: 'muted' }, '把行程、待辦、想記的事傳到聊天室，秘書會在整理時間幫你放進「行事曆・待辦」；想馬上整理就說「整理」。句尾加「？」可以直接問秘書，說「皮可」可以聊天。'),
       field('sec-organize', '每天幾點整理', organize),
-      h('h3', { class: 'sec-sub' }, '行事曆'),
+      h('h3', { class: 'sec-sub' }, '早上提醒'),
+      field('sec-morning', '每天早上幾點傳早安', morning),
       cm.row,
+      tm.row,
+      h('h3', { class: 'sec-sub' }, '行事曆'),
       cn.row,
       h('h3', { class: 'sec-sub' }, '待辦備忘'),
-      tm.row,
       field('sec-layout', '版型', lay),
       h('h3', { class: 'sec-sub' }, '提醒'),
       me.paid ? remind.row : h('p', { class: 'muted' }, '提醒推播只有會員才會收到；整理每個人都有。'),
