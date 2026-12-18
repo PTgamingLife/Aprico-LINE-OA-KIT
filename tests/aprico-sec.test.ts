@@ -20,7 +20,10 @@ test('settings: the same fields as the own-OA 行事曆 and 待辦備忘 pieces;
     moved: false,
     here: false,
     ownPaused: false,
+    ownRef: null,
   });
+  // ownRef: only a Supabase project ref (20 lowercase letters) is kept.
+  assert.deepEqual([secSettings({ ownRef: 'abcdefghijklmnopqrst' }).ownRef, secSettings({ ownRef: 'https://evil' }).ownRef], ['abcdefghijklmnopqrst', null]);
   // Older settings had one 早上提醒 time for both: it carries over to both pieces.
   const old = secSettings({ organize: '21:30', morning: '06:30', remind: false, moved: true, here: true });
   assert.deepEqual([old.organize, old.cal.morning.time, old.todo.morning.time, old.remind, old.moved, old.here], ['21:30', '06:30', '06:30', false, true, true]);
@@ -214,7 +217,7 @@ test('member actions: notes and 庫存, a long press moves only the friend’s o
   calls.length = 0;
   db.rpc = async (name: string) => (calls.push(['rpc', name]), { data: { settings: { organize: '21:00', remind: false, moved: true, here: true } } });
   // One piece's 設定 is sent: only that changes; `moved` and what was not sent are kept.
-  const s = await (await memberAction({ action: 'sec_settings', settings: { cal: { night: { on: false, time: '22:30' } }, todo: { layout: 'wall' }, features: [], moved: false } }, db, U, respond)).json();
+  const s = await (await memberAction({ action: 'sec_settings', settings: { cal: { night: { on: false, time: '22:30' } }, todo: { layout: 'wall' }, features: [], moved: false, ownRef: 'abcdefghijklmnopqrst' } }, db, U, respond)).json();
   assert.deepEqual(s.settings, {
     organize: '21:00',
     cal: { morning: { on: true, time: '07:00' }, night: { on: false, time: '22:30' } },
@@ -222,6 +225,7 @@ test('member actions: notes and 庫存, a long press moves only the friend’s o
     remind: false,
     here: true,
     ownPaused: false,
+    ownRef: null,
     moved: true,
   });
   assert.deepEqual(calls[1][1][0], ['update', { settings: s.settings }]);
