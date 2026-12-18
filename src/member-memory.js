@@ -170,7 +170,7 @@ export function memoryView(ctx, back) {
       back(),
       panel(
         h('h2', {}, '💫 皮可記得的事'),
-        h('p', { class: 'muted' }, cat ? '點主題看全部重點，點小星星看一件事；不想被記得就按「忘記」。' : '說「皮可」後的 5 分鐘裡聊的事，皮可會記下重點。點一個類別飛進去看看。'),
+        h('p', { class: 'muted' }, cat ? '點主題看全部重點，點小星星看一件事；不想被記得就按「忘記」。' : '跟皮可聊天時說到的事，皮可會記下重點。點一個類別飛進去看看。'),
         busy && h('p', { class: 'muted' }, busy),
         list.length ? tabs : null,
         body,

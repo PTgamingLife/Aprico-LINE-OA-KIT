@@ -168,18 +168,23 @@ test('行程的結束時間: shown in lists, the phone calendar and kept by 整�
   assert.deepEqual(rows.map((r: any) => r.end_time), ['20:00', '']);
 });
 
-test('「皮可 ＋ 一句話」: the window opens and the rest is handled by 皮可 at once', async () => {
+test('no 「皮可」 needed: with or without it, a 1:1 message is handled by 皮可 at once', async () => {
   const { tables, sent, payloads, deps } = setup();
-  tables.pico_users[0].pico_until = null; // the window is closed
+  tables.pico_users[0].pico_until = null; // no 5-minute window any more
   payloads.push(pico({ match: '醒獅團', time: '18:00', end: '20:00' }));
   await secretaryGateway(msg('皮可 把所有醒獅團的時間都改到18:00～20:00'), deps);
   assert.match(sent[0].altText, /確認修改 2 筆/);
-  assert.ok(Date.parse(tables.pico_users[0].pico_until) > NOW);
+  assert.equal(tables.pico_users[0].pico_until, null); // no window is opened
+  // Without 「皮可」 too.
+  payloads.push(pico({ match: '醒獅團', time: '18:00', end: '20:00' }));
+  await secretaryGateway(msg('把所有醒獅團的時間都改到18:00～20:00'), deps);
+  assert.match(sent[1].altText, /確認修改 2 筆/);
   // 「皮可，行事曆」 works too; 「皮可」 alone still shows the help card.
   await secretaryGateway(msg('皮可，行事曆'), deps);
-  assert.match(JSON.stringify(sent[1]), /接下來 7 天/);
+  assert.match(JSON.stringify(sent[2]), /接下來 7 天/);
   await secretaryGateway(msg('皮可'), deps);
-  assert.match(JSON.stringify(sent[2]), /皮可在這裡/);
+  assert.match(JSON.stringify(sent[3]), /皮可在這裡/);
+  assert.doesNotMatch(JSON.stringify(sent[3]), /5 分鐘/);
   assert.equal(payloads.length, 0);
 });
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanMemories, picoCharge, picoCounts } from '../supabase/functions/_shared/aprico-sec-pico.ts';
+import { cleanMemories } from '../supabase/functions/_shared/aprico-sec-pico.ts';
 import { secretaryGateway } from '../supabase/functions/_shared/aprico-secretary.ts';
 import { TIRED } from '../supabase/functions/_shared/aprico-sec-model.ts';
 import { memberAction } from '../supabase/functions/_shared/aprico-member.ts';
@@ -73,29 +73,16 @@ test('皮可 memories: a known category, short, nothing secret; a repeat points 
   ]);
 });
 
-test('each message in the window counts 0.2: the 1st, 6th, 11th count as one', async () => {
-  assert.deepEqual([0, 1, 4, 5, 6, 10].map(picoCounts), [true, false, false, true, false, true]);
-  const { db } = fakeDb({ pico_users: [{ line_user_id: U, pico_units: 3 }] }, () => null);
-  let committed = 0;
-  const take = await picoCharge(db, U, 3, Date.parse('2026-12-04T04:00:00Z'), async () => (committed++, { kind: 'member' }))();
-  assert.equal(committed, 0);
-  assert.deepEqual(take, { kind: 'pico' });
-  assert.equal(db.from('pico_users') && (await db.from('pico_users').select().eq('line_user_id', U).maybeSingle()).data.pico_units, 4);
-});
-
-test('皮可聊天模式: small talk is answered and remembered; a record is kept; 6 messages count as 2', async () => {
+test('私訊不用呼叫皮可: small talk is answered and remembered; a record is kept; each message is checked and counted once', async () => {
   const tables: Record<string, any[]> = { pico_users: [], pico_memories: [], pico_messages: [], pico_events: [], line_oa_kit_runtime_keys: [] };
-  const { db, calls } = fakeDb(tables, () => ({ allowed: true, kind: 'member', left: 18, used: 2 }));
+  const { db, calls } = fakeDb(tables, () => ({ allowed: true, kind: 'member', left: 90, used: 20 }));
   const sent: any[] = [];
-  let now = Date.parse('2026-12-04T04:00:00Z');
+  const now = Date.parse('2026-12-04T04:00:00Z');
   const payloads: any[] = [];
   const deps = () => ({ authenticated: true, db, aiKey: 'k', fetcher: ai(payloads), now: () => now, reply: async (_t: string, m: any[]) => void sent.push(...m) });
-  // Outside the window, small talk is just kept (no AI sorting).
-  await secretaryGateway(msg('皮可'), deps());
-  assert.ok(Date.parse(tables.pico_users[0].pico_until) > now);
+  // No 「皮可」 first: 皮可 answers small talk straight away.
   const chat = { type: 'chat', reply: '爬山好棒！記得帶水 💪', memories: [{ category: '興趣', topic: '爬山', fact: '喜歡爬山', same: 0 }] };
   payloads.push(chat);
-  sent.length = 0;
   await secretaryGateway(msg('我最近好喜歡爬山'), deps());
   assert.deepEqual(sent, [{ type: 'text', text: '爬山好棒！記得帶水 💪' }]);
   assert.deepEqual(tables.pico_memories.map((m) => [m.category, m.topic, m.fact]), [['興趣', '爬山', '喜歡爬山']]);
@@ -105,36 +92,39 @@ test('皮可聊天模式: small talk is answered and remembered; a record is kep
   await secretaryGateway(msg('今天又去爬山'), deps());
   assert.equal(tables.pico_memories.length, 1);
   assert.equal(tables.pico_memories[0].weight, 2);
-  // A record in the window goes the usual way (kept for 整理時間).
+  // A record goes the usual way (kept for 整理時間).
   payloads.push({ type: 'record', reply: '', memories: [] });
   sent.length = 0;
   await secretaryGateway(msg('明天九點看牙醫'), deps());
   assert.deepEqual(tables.pico_messages.map((m) => m.text), ['明天九點看牙醫']);
   assert.match(JSON.stringify(sent), /我記下了/);
   for (let i = 0; i < 3; i++) payloads.push(chat), await secretaryGateway(msg('哈哈'), deps());
-  // 6 messages in the window: the 1st and the 6th counted.
-  assert.equal(calls.filter((c) => c[0] === 'pico_take' && c[1].p_commit).length, 2);
-  // 5 minutes after the last message the window is closed: back to the usual way, no AI.
-  now += 6 * 60000;
+  // 6 messages: each one checked against the allowance and counted once.
+  assert.equal(calls.filter((c) => c[0] === 'pico_take' && !c[1].p_commit).length, 6);
+  assert.equal(calls.filter((c) => c[0] === 'pico_take' && c[1].p_commit).length, 6);
+  // Hours later, still no 「皮可」 needed.
   sent.length = 0;
-  await secretaryGateway(msg('哈哈'), deps());
-  assert.match(JSON.stringify(sent), /我記下了/);
+  payloads.push(chat);
+  await secretaryGateway(msg('哈哈'), { ...deps(), now: () => now + 3 * 3600000 });
+  assert.deepEqual(sent, [{ type: 'text', text: '爬山好棒！記得帶水 💪' }]);
   assert.equal(payloads.length, 0);
+  // 「皮可」 alone still shows the commands and opens no window.
+  sent.length = 0;
+  await secretaryGateway(msg('皮可'), deps());
+  assert.match(JSON.stringify(sent), /皮可在這裡/);
+  assert.equal(tables.pico_users[0].pico_until, undefined);
 });
 
-test('皮可聊天模式: when the allowance is used up, the prepaid messages of the window still work', async () => {
+test('私訊: when the allowance is used up, the AI is not called (even right after a chat)', async () => {
   const tables: Record<string, any[]> = { pico_users: [{ line_user_id: U, settings: {}, pico_until: '2026-12-04T04:03:00Z', pico_units: 2 }], pico_memories: [], line_oa_kit_runtime_keys: [] };
-  const { db } = fakeDb(tables, () => ({ allowed: false, kind: 'member', left: 0, used: 20 }));
+  const { db } = fakeDb(tables, () => ({ allowed: false, kind: 'member', left: 0, used: 20, reason: 'day' }));
   const sent: any[] = [];
   const payloads: any[] = [{ type: 'chat', reply: '加油！', memories: [] }];
   const deps = { authenticated: true, db, aiKey: 'k', fetcher: ai(payloads), now: () => Date.parse('2026-12-04T04:00:00Z'), reply: async (_t: string, m: any[]) => void sent.push(...m) };
   await secretaryGateway(msg('好累喔'), deps);
-  assert.deepEqual(sent, [{ type: 'text', text: '加油！' }]);
-  tables.pico_users[0].pico_units = 5; // the next one would count: refused
-  sent.length = 0;
-  await secretaryGateway(msg('好累喔'), deps);
   assert.match(JSON.stringify(sent), /今天的額度用完了/);
   assert.ok(TIRED.some((t) => sent[0].text.includes(t)));
+  assert.equal(payloads.length, 1); // no AI call
 });
 
 test('皮可記得的事: the friend sees only their own, and can forget one or a whole topic', async () => {

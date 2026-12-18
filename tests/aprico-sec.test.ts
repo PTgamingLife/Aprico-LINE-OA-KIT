@@ -39,7 +39,7 @@ test('the clock: Taipei time rounded to the half hour; 定時提醒 fall in thei
 test('questions are answered at once; other messages wait', () => {
   for (const t of ['我這週有什麼事？', '明天要開會嗎', '請問停車費繳了沒', '我明天幾點出門']) assert.equal(isQuestion(t), true, t);
   for (const t of ['明天九點看牙醫', '記得繳停車費', '老婆鞋子 24 號']) assert.equal(isQuestion(t), false, t);
-  assert.match(keptText(secSettings({ organize: '21:00' }), { kind: 'free', left: 7 }), /21:00.*免費還剩 7 則/s);
+  assert.match(keptText(secSettings({ organize: '21:00' }), { kind: 'free', left: 7 }), /21:00.*這週的免費額度還剩 7%/s);
   assert.doesNotMatch(keptText(secSettings(null), { kind: 'member', left: 19 }), /免費/);
 });
 
