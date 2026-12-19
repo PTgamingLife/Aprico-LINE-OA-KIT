@@ -113,22 +113,44 @@ async function authorizeView() {
 }
 
 /** 皮可的連接網址：在 Claude 等 app 新增「自訂連接器」時貼上。 */
-function urlCard() {
-  const copy = h('button', { class: 'btn main', type: 'button' }, '複製連接網址');
-  copy.addEventListener('click', async () => {
+/** 給 Meta Muse 等會先問「怎麼接」的 AI：一段完整的連線說明（沒有任何金鑰）。 */
+const AI_BRIEF = [
+  `endpoint: ${MCP_URL}`,
+  '傳輸: Streamable HTTP（回 JSON，不用 SSE）',
+  '驗證: OAuth 2.1（自動註冊 DCR + PKCE S256），登入用 LINE；沒有 API key 或固定 Bearer token',
+  '工具: pico_rules（規則）、pico_search（搜尋大腦）、pico_agenda（行程待辦）、pico_propose（提議寫入）、pico_write（限時寫入）',
+  '權限: 可讀；寫入只能提議（我在 LINE 按「記住」才寫入），我開放寫入期間才能直接寫；不能刪除',
+].join('\n');
+
+/** 一個「複製」按鈕：成功顯示已複製，失敗請使用者長按上面的文字。 */
+function copyButton(label, text) {
+  const btn = h('button', { class: 'btn main', type: 'button' }, label);
+  btn.addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(MCP_URL);
-      copy.textContent = '已複製 ✓';
+      await navigator.clipboard.writeText(text);
+      btn.textContent = '已複製 ✓';
     } catch {
-      copy.textContent = '請長按上面的網址複製';
+      btn.textContent = '請長按上面的文字複製';
     }
   });
-  return h('section', { class: 'card' },
-    h('h2', {}, '怎麼連接'),
-    h('p', { class: 'muted' }, '在 Claude 等 AI app 的設定裡新增「自訂連接器」，貼上下面的網址，再用 LINE 登入並按「允許」。'),
-    h('code', { class: 'url' }, MCP_URL),
-    copy,
-  );
+  return btn;
+}
+
+function urlCard() {
+  return [
+    h('section', { class: 'card' },
+      h('h2', {}, '怎麼連接'),
+      h('p', { class: 'muted' }, '在 Claude 等 AI app 的設定裡新增「自訂連接器」，貼上下面的網址，再用 LINE 登入並按「允許」。'),
+      h('code', { class: 'url' }, MCP_URL),
+      copyButton('複製連接網址', MCP_URL),
+    ),
+    h('section', { class: 'card' },
+      h('h2', {}, '給 Muse 等 AI 的連線說明'),
+      h('p', { class: 'muted' }, 'Meta Muse 等 AI 會先問「怎麼接」，把下面整段貼給它。裡面沒有任何金鑰，連上時一樣要你用 LINE 登入並按「允許」。'),
+      h('pre', { class: 'url brief' }, AI_BRIEF),
+      copyButton('複製連線說明', AI_BRIEF),
+    ),
+  ];
 }
 
 /** 開放寫入：開放中顯示到幾點、寫了幾筆與「立即結束」；否則三個時間選項。 */
