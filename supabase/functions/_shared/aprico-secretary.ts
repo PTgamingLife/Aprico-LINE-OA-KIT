@@ -21,6 +21,7 @@ import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } f
 import { sendShare } from './aprico-sec-share.ts';
 import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
 import { picoAct } from './aprico-sec-pico-act.ts';
+import { GUIDE_INSTRUCTIONS, isHowTo, PICO_GUIDE } from './pico-guide.ts';
 import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
 import { lmChallengeOA } from './lm-challenge-oa.ts';
@@ -398,7 +399,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   if (pico.open) commit = picoCharge(deps.db, userId, pico.units, now, commit);
   if (image) return pictureTurn(deps, userId, event.message.id, inTour, today, reply, commit);
-  let kind: 'record' | 'question' = isQuestion(text) ? 'question' : 'record';
+  // 問皮可自己的用法（「群組要說什麼」）也馬上回答，不等整理時間。
+  const howTo = isHowTo(text);
+  let kind: 'record' | 'question' = isQuestion(text) || howTo ? 'question' : 'record';
   // 皮可大腦：有 AI 回覆的訊息（皮可聊天、提問）回覆前先查。
   let rec: Recall | null = null;
   if (pico.open) {
@@ -448,8 +451,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   if (deps.brain && asking && !rec) rec = await recall(deps.db, deps.brain, userId, text);
   const ask = brainAsk(
     {
-      instructions: TOUR_INSTRUCTIONS,
-      input: { today: `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, message: text, records },
+      // 問用法時才帶使用說明（pico-guide.ts），平常的提問不多花 token。
+      instructions: TOUR_INSTRUCTIONS + (howTo ? GUIDE_INSTRUCTIONS : ''),
+      input: { today: `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, message: text, records, ...(howTo ? { guide: PICO_GUIDE } : {}) },
       schema: TOUR_SCHEMA,
     },
     !!deps.brain,
