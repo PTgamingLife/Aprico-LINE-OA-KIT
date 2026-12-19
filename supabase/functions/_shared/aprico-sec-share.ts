@@ -1,5 +1,5 @@
 // 串接 and 收到的訊息 (members only): two members link with each other's 會員碼 — one asks, the
-// other agrees, then it works both ways and each names the other (小明, 小張…). In 皮可聊天模式
+// other agrees, then it works both ways and each names the other (小明, 小張…). In a 1:1 chat with 皮可
 // a member can send a 行程・待辦・備忘 (or a whole day of 行程) to a linked friend by name; it
 // waits in the friend's 收到的訊息 until they agree (then it is theirs) or decline. The sender
 // sees the answer on the same page, and the morning / evening reminders mention what is new.

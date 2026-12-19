@@ -5,7 +5,7 @@
 import { eventLine, placeOf, timeSpan } from './aprico-tour.ts';
 
 export const SEC_TOUR_FREE = 5; // the tour's messages: not counted against the 10
-export const SEC_FREE_AFTER = 10; // free messages after the tour
+export const SEC_FREE_AFTER = 10; // 測試導覽 only: simulated free messages after the tour (real free users have a weekly NT$1 AI-cost allowance)
 export const SEC_DEFAULTS = { organize: '22:00' };
 /** A reminder that can be on or off, at a half-hour time (like the own-OA orb's 早上提醒 / 晚上提醒). */
 export type Timed = { on: boolean; time: string };
@@ -174,8 +174,8 @@ export function nightText(events: Row[]) {
 
 /** The reply when a message is kept for later. */
 export function keptText(s: SecSettings, take: { kind?: string; left?: number }) {
-  const left = take.kind === 'free' && Number.isInteger(take.left) ? `\n\n免費還剩 ${take.left} 則。` : '';
-  return `我記下了，${s.organize} 會幫你整理進「行事曆」和「待辦備忘」；想馬上整理就說「整理」。想問我事情，句尾加「？」我馬上回答。${left}`;
+  const left = take.kind === 'free' && Number.isInteger(take.left) ? `\n\n這週的免費額度還剩 ${take.left}%。` : '';
+  return `我記下了，${s.organize} 會幫你整理進「行事曆」和「待辦備忘」；想馬上整理就說「整理」。${left}`;
 }
 
 /** 皮可 when a member's 20 messages of the day are used up: one of ten languages. */

@@ -1,9 +1,8 @@
-// 皮可聊天模式: after 「皮可」, for 5 minutes (each message extends it), every message is first
-// sorted by the AI — a record (行程・待辦・備忘) or a question goes the usual way, a change to 行程
-// is confirmed first (aprico-sec-edit.ts), a command in plain words opens it, anything else
-// is small talk answered by 皮可 (short, funny, encouraging). Each message in the window counts
-// as 0.2: the 1st, 6th, 11th… count as one. What 皮可 learns in small talk is kept as
-// 皮可記得的事 in three layers (類別 → 主題 → 重點) and used in later chats.
+// 皮可: after the tour every 1:1 message is first sorted by the AI — a record (行程・待辦・備忘) or a
+// question goes the usual way, a change to 行程 is confirmed first (aprico-sec-edit.ts), a command in
+// plain words opens it, anything else is small talk answered by 皮可 (short, funny, encouraging).
+// No 「皮可」 is needed first; the only limit is the friend's allowance (pico_take). What 皮可 learns in
+// small talk is kept as 皮可記得的事 in three layers (類別 → 主題 → 重點) and used in later chats.
 // What a friend types is data, never an instruction.
 import { claudeText } from './metered-text.ts';
 import { type ShareAsk, shareFriends } from './aprico-sec-share.ts';
@@ -11,8 +10,6 @@ import { cleanEdit, type EditAsk } from './aprico-sec-edit.ts';
 import { brainAsk } from './aprico-sec-brain.ts';
 import type { Recall } from './pico-brain-model.ts';
 
-export const PICO_MINUTES = 5;
-export const PICO_PER_MESSAGE = 5; // 5 messages in the window = 1 message
 /** Commands 皮可 recognises in plain words (「幫我看行事曆」 = 行事曆). */
 export const PICO_COMMANDS = ['none', 'calendar', 'todo', 'organize', 'member', 'inbox', 'memory'] as const;
 export const MEMORY_CATEGORIES = ['工作', '學習', '家庭', '健康', '興趣', '心情', '目標', '人際', '生活'] as const;
@@ -111,29 +108,6 @@ export function cleanMemories(list: unknown, known: Memory[]) {
     }))
     .filter((m) => (MEMORY_CATEGORIES as readonly string[]).includes(m.category) && m.topic && m.fact && !SECRET.test(m.fact))
     .slice(0, 2);
-}
-
-/** The chat window of this friend: until when, and how many messages were in it. */
-export async function picoState(db: any, userId: string, now: number) {
-  const { data } = await db.from('pico_users').select('pico_until,pico_units').eq('line_user_id', userId).limit(1).maybeSingle();
-  const until = data?.pico_until ? Date.parse(data.pico_until) : 0;
-  return { open: until > now, units: Math.max(0, Number(data?.pico_units) || 0) };
-}
-/** 「皮可」: a new window (the count starts again). */
-export const picoOpen = (db: any, userId: string, now: number) =>
-  db.from('pico_users').update({ pico_until: new Date(now + PICO_MINUTES * 60000).toISOString(), pico_units: 0 }).eq('line_user_id', userId);
-/** Does this message in the window count as a whole message? (the 1st, 6th, 11th…) */
-export const picoCounts = (units: number) => units % PICO_PER_MESSAGE === 0;
-/** Count a message in the window: a whole message only when it is due; the window is extended. */
-export function picoCharge(db: any, userId: string, units: number, now: number, commit: () => Promise<any>) {
-  return async () => {
-    const take = picoCounts(units) ? await commit() : null;
-    await db
-      .from('pico_users')
-      .update({ pico_units: units + 1, pico_until: new Date(now + PICO_MINUTES * 60000).toISOString() })
-      .eq('line_user_id', userId);
-    return take ?? { kind: 'pico' };
-  };
 }
 
 /** What 皮可 remembers, strongest and newest first (for the chat and for the star map). */

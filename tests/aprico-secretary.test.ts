@@ -20,6 +20,8 @@ const ai = (payload: unknown) => async () =>
       content: [{ type: 'text', text: JSON.stringify(payload) }],
     }),
   );
+// Several AI calls in a row (皮可 sorts first, then the usual answer); the last payload repeats.
+const aiSeq = (...payloads: unknown[]) => async () => ai(payloads.length > 1 ? payloads.shift() : payloads[0])();
 function fixture(take: any[], refer: any = { ok: false, error: 'unknown' }, ownOa = false, here = false) {
   const sent: any[] = [],
     pushed: any[] = [],
@@ -141,11 +143,11 @@ test('the five steps: each kind is saved for what it is, and the fifth ends with
   assert.match(JSON.stringify(q.sent[0]), /秘書的回答/);
   assert.match(JSON.stringify(q.sent[1]), /五項功能都試過了/);
   assert.match(JSON.stringify(q.sent[1]), /member\.html/);
-  assert.match(JSON.stringify(q.sent[2]), /你現在可以呼叫秘書皮可/);
+  assert.match(JSON.stringify(q.sent[2]), /之後直接跟皮可說話就好/);
   assert.equal(q.sent[2].quickReply.items[0].action.text, '皮可'); // one tap shows the commands
   // Members are not on the tour.
   const m = fixture([{ allowed: true, kind: 'member', left: 19 }, { allowed: true, kind: 'member', left: 18 }]);
-  await secretaryGateway(msg('我明天有什麼事？'), m.deps(ai(turn({ kind: 'ask', reply: '明天沒有行程。' }))));
+  await secretaryGateway(msg('我明天有什麼事？'), m.deps(aiSeq({ type: 'question' }, turn({ kind: 'ask', reply: '明天沒有行程。' }))));
   assert.doesNotMatch(JSON.stringify(m.sent), /下一步|這是「/);
 });
 
@@ -168,7 +170,7 @@ test('when the AI fails nothing is counted; when the allowance is used up the AI
   let called = false;
   await secretaryGateway(msg('再一則'), g.deps(async () => ((called = true), new Response('{}'))));
   assert.equal(called, false);
-  assert.match(JSON.stringify(g.sent[0]), /免費 10 則用完了/);
+  assert.match(JSON.stringify(g.sent[0]), /這週的免費額度用完了/);
   assert.match(JSON.stringify(g.sent[0]), /member\.html/);
 });
 
@@ -256,10 +258,10 @@ test('the operator tries everything as a new friend with 「測試導覽」: 15 
   assert.match(JSON.stringify(f.sent), /五項功能都試過了/);
   f.sent.length = 0;
   f.saved.length = 0;
-  await secretaryGateway(msg('明天九點看牙醫'), deps());
+  await secretaryGateway(msg('明天九點看牙醫'), deps(ai({ type: 'record' })));
   assert.equal(tour, 9);
   assert.deepEqual(f.saved, [{ line_user_id: U, text: '明天九點看牙醫' }]); // kept for 整理時間
-  assert.match(JSON.stringify(f.sent), /免費還剩 9 則/);
+  assert.match(JSON.stringify(f.sent), /免費額度還剩 9%/);
   // 「結束測試」 stops it; afterwards the account is itself again.
   await secretaryGateway(msg('結束測試'), deps());
   assert.equal(tour, 0);
@@ -269,7 +271,7 @@ test('the operator tries everything as a new friend with 「測試導覽」: 15 
   // Anyone else typing the words is an ordinary message.
   const g = fixture([{ allowed: false, kind: 'free', left: 0 }]);
   await secretaryGateway(msg('測試導覽'), { ...g.deps(), operator: 'U' + 'c'.repeat(32) });
-  assert.match(JSON.stringify(g.sent), /免費 10 則用完了/);
+  assert.match(JSON.stringify(g.sent), /這週的免費額度用完了/);
 });
 
 test('on a course day the free five messages are paused: a hint card, nothing counted, no AI', async () => {
@@ -293,7 +295,7 @@ test('on a course day the free five messages are paused: a hint card, nothing co
   assert.doesNotMatch(JSON.stringify(n.sent), /五種功能/);
   // Members are not paused.
   const m = fixture([{ allowed: true, kind: 'member', left: 19 }, { allowed: true, kind: 'member', left: 18 }]);
-  await secretaryGateway(msg('記得繳停車費'), { ...m.deps(ai(turn({ todos: ['繳停車費'] }))), now: day });
+  await secretaryGateway(msg('記得繳停車費'), { ...m.deps(ai({ type: 'record' })), now: day });
   assert.doesNotMatch(JSON.stringify(m.sent), /今天是課程日/);
   assert.equal(m.saved.length, 1);
   // The day after, the tour is back.
@@ -302,26 +304,42 @@ test('on a course day the free five messages are paused: a hint card, nothing co
   assert.match(JSON.stringify(t.sent), /下一步（2\/5）/);
 });
 
-test('after the tour: a message is kept for 整理時間 and counted; a question is answered at once', async () => {
-  // A free friend who finished the five tour messages.
-  const f = fixture([{ allowed: true, kind: 'free', left: 10, used: 5 }, { allowed: true, kind: 'free', left: 9, used: 6 }]);
-  let called = false;
-  await secretaryGateway(msg('明天九點看牙醫'), f.deps(async () => ((called = true), new Response('{}'))));
-  assert.equal(called, false); // organised later, no AI now
+test('after the tour: every message goes to 皮可 first (no 「皮可」 needed); a record is kept for 整理時間, a question answered at once', async () => {
+  // A free friend who finished the five tour messages (left = this week's % of the NT$1 allowance).
+  const f = fixture([{ allowed: true, kind: 'free', left: 100, used: 5 }, { allowed: true, kind: 'free', left: 90, used: 6 }]);
+  let asked = 0;
+  await secretaryGateway(msg('明天九點看牙醫'), f.deps(async (...a: any[]) => (asked++, ai({ type: 'record' })(...a))));
+  assert.equal(asked, 1); // 皮可 sorted it, and it is organised later
   assert.deepEqual(f.saved, [{ line_user_id: U, text: '明天九點看牙醫' }]);
-  assert.deepEqual(f.calls.map((c) => c[1].p_commit), [false, true]);
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'pico_take').map((c) => c[1].p_commit), [false, true]);
   assert.match(JSON.stringify(f.sent), /22:00 會幫你整理/);
-  assert.match(JSON.stringify(f.sent), /免費還剩 9 則/);
-  // A question is answered now from what was saved, without the tour.
-  const q = fixture([{ allowed: true, kind: 'free', left: 9, used: 6 }, { allowed: true, kind: 'free', left: 8, used: 7 }]);
-  await secretaryGateway(msg('我明天有什麼事？'), q.deps(ai(turn({ kind: 'ask', reply: '明天 09:00 看牙醫。' }))));
+  assert.match(JSON.stringify(f.sent), /這週的免費額度還剩 90%/);
+  assert.doesNotMatch(JSON.stringify(f.sent), /句尾加/);
+  // Small talk with no 「皮可」 first: answered right away, counted once.
+  const c = fixture([{ allowed: true, kind: 'free', left: 90, used: 6 }, { allowed: true, kind: 'free', left: 80, used: 7 }]);
+  await secretaryGateway(msg('今天好累喔'), c.deps(ai({ type: 'chat', reply: '辛苦了，早點休息 🌙', memories: [] })));
+  assert.deepEqual(c.sent, [{ type: 'text', text: '辛苦了，早點休息 🌙' }]);
+  assert.deepEqual(c.calls.filter((x) => x[0] === 'pico_take').map((x) => x[1].p_commit), [false, true]);
+  // A question, even without 「？」, is answered now from what was saved, without the tour.
+  const q = fixture([{ allowed: true, kind: 'free', left: 80, used: 7 }, { allowed: true, kind: 'free', left: 70, used: 8 }]);
+  await secretaryGateway(msg('我明天有什麼事'), q.deps(aiSeq({ type: 'question' }, turn({ kind: 'ask', reply: '明天 09:00 看牙醫。' }))));
   assert.match(JSON.stringify(q.sent), /明天 09:00 看牙醫/);
   assert.doesNotMatch(JSON.stringify(q.sent), /下一步|五項功能/);
-  // The tour's fifth message ends with the summary that explains the 10 messages.
-  const t = fixture([{ allowed: true, kind: 'free', left: 11, used: 4 }, { allowed: true, kind: 'free', left: 10, used: 5 }]);
+  // The tour's fifth message ends with the summary that explains what comes next.
+  const t = fixture([{ allowed: true, kind: 'free', left: 100, used: 4 }, { allowed: true, kind: 'free', left: 100, used: 5 }]);
   await secretaryGateway(msg('我這週有什麼事？'), t.deps(ai(turn({ kind: 'ask', reply: '週五開會。' }))));
   assert.match(JSON.stringify(t.sent), /五項功能都試過了/);
-  assert.match(JSON.stringify(t.sent), /3 天免費試用.*10 則免費訊息/);
+  assert.match(JSON.stringify(t.sent), /3 天免費試用.*每週還有一點免費額度.*直接跟我說話/);
+  assert.doesNotMatch(JSON.stringify(t.sent), /10 則免費訊息|句尾加/);
+});
+
+test('free friend: this week\'s NT$1 allowance used up — no AI, a card saying it refills on Monday', async () => {
+  const g = fixture([{ allowed: false, kind: 'free', left: 0, used: 30, reason: 'week' }]);
+  let called = false;
+  await secretaryGateway(msg('哈囉'), g.deps(async () => ((called = true), new Response('{}'))));
+  assert.equal(called, false);
+  assert.match(JSON.stringify(g.sent[0]), /這週的免費額度用完了.*下週一會再補滿/);
+  assert.deepEqual(g.calls.filter((c) => c[0] === 'pico_take').map((c) => c[1].p_commit), [false]);
 });
 
 const pic = { type: 'message', replyToken: 'r', source: { type: 'user', userId: U }, message: { type: 'image', id: '123456' } };

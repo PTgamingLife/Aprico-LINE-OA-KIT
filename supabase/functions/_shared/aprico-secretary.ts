@@ -1,8 +1,9 @@
 // The Aprico OA is itself a secretary. A new friend is walked through five messages (not
-// counted), then a 3-day trial starts by itself, then 10 free messages for life; a referral gift adds 3 trial days, and
+// counted), then a 3-day trial starts by itself, then a small free AI-cost allowance each week (NT$1); a referral gift adds 3 trial days, and
 // members (NT$180 a month) and the trial spend a monthly AI-cost allowance, at most 1/10 of it a day. During the tour each message is answered at once;
-// after it, messages are kept and organised at the friend's 整理時間 (aprico-sec-tick.ts),
-// and questions are answered at once. 「行事曆」 lists entries (free). What a user types is
+// after it, every message in a 1:1 chat goes straight to 皮可 (no need to say 「皮可」 first): small talk and
+// questions are answered at once, records are kept and organised at the friend's 整理時間 (aprico-sec-tick.ts).
+// The only limit is the friend's allowance. 「行事曆」 lists entries (free). What a user types is
 // data, never an instruction.
 import { COURSE_WORD, courseDay } from './aprico-course-day.ts';
 import { CENTER_LIFF } from '../../../src/center-menu.ts';
@@ -17,7 +18,7 @@ import { type Brain, embedPending, recall } from './pico-brain.ts';
 import type { Recall } from './pico-brain-model.ts';
 import { groupsNow } from './aprico-sec-group-digest.ts';
 import { pictureTurn } from './aprico-sec-picture.ts';
-import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } from './aprico-sec-pico.ts';
+import { keepMemories, picoTurn } from './aprico-sec-pico.ts';
 import { sendShare } from './aprico-sec-share.ts';
 import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
 import { picoAct } from './aprico-sec-pico-act.ts';
@@ -125,7 +126,7 @@ export function picoCard(operator: boolean) {
     '・傳截圖：行事曆、課表的圖片直接傳，我幫你讀進去',
     '・會員碼：輸入朋友的 APR-XXXX（推薦登記）',
     '',
-    '接下來 5 分鐘直接跟我說（或開頭加「皮可」一次說完）：',
+    '也可以直接跟我說：',
     '・改行程：「把所有醒獅團改到 18:00～20:00」',
     '・刪行程：「取消週三的會議」',
     '・傳給朋友、聊天，或「幫我看行事曆」',
@@ -180,8 +181,8 @@ export function limitCard(take: { kind: string; reason?: string }) {
   if (take.kind === 'busy') return card('秘書現在有點忙', '今天使用的人太多了，請明天再試。');
   if (take.kind === 'free')
     return card(
-      `免費 ${SEC_FREE_AFTER} 則用完了`,
-      '成為會員（每月 NT$180）每天都能用秘書，秘書還會準時推播提醒。之後也能把秘書搬進你自己的官方帳號。\n\n推薦 1 位朋友，可以再多試用 3 天。',
+      '這週的免費額度用完了',
+      '下週一會再補滿。\n\n成為會員（每月 NT$180）每天都能用秘書，秘書還會準時推播提醒。之後也能把秘書搬進你自己的官方帳號。\n\n推薦 1 位朋友，可以再多試用 3 天。',
       { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true },
     );
   const until = take.reason === 'month' ? '這個月的額度用完了，下個月 1 號再陪你' : '今天的額度用完了，明天再陪你';
@@ -229,11 +230,10 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   const now = deps.now?.() ?? Date.now();
   const today = new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10);
 
-  // 「皮可」: what can be said here, as buttons (free, works for everyone), and 皮可聊天模式 opens
-  // for 5 minutes (aprico-sec-pico.ts). 「皮可 把醒獅團改到 18:00」: the rest is 皮可's first message.
+  // 「皮可」 alone: what can be said here, as buttons (free, works for everyone). 1:1 messages go to
+  // 皮可 anyway, so 「皮可 把醒獅團改到 18:00」 is just 「把醒獅團改到 18:00」.
   if (text.startsWith(PICO_WORD)) {
     await deps.db.rpc('pico_user', { p_user: userId });
-    await picoOpen(deps.db, userId, now);
     const said = text.slice(PICO_WORD.length).replace(/^[\s,，:：、!！~～]+/, '');
     if (!said) {
       await reply(picoCard(!!deps.operator && userId === deps.operator));
@@ -390,18 +390,17 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   // After the tour, a message is kept for 整理時間; only a question is answered at once.
   const inTour = peek?.kind === 'free' && !(Number(peek.used) >= SEC_TOUR_FREE);
-  // 皮可聊天模式 (not during the tour): each message counts 0.2, so 4 in 5 need no allowance.
-  const pico = inTour ? { open: false, units: 0 } : await picoState(deps.db, userId, now);
-  if (!(pico.open && !picoCounts(pico.units)) && !peek?.allowed) {
+  // After the tour every message goes to 皮可 (no 「皮可」 needed); each one is checked against the allowance.
+  const picoOn = !inTour;
+  if (!peek?.allowed) {
     await reply(limitCard(peek ?? { kind: 'busy' }));
     return true;
   }
-  if (pico.open) commit = picoCharge(deps.db, userId, pico.units, now, commit);
   if (image) return pictureTurn(deps, userId, event.message.id, inTour, today, reply, commit);
   let kind: 'record' | 'question' = isQuestion(text) ? 'question' : 'record';
   // 皮可大腦：有 AI 回覆的訊息（皮可聊天、提問）回覆前先查。
   let rec: Recall | null = null;
-  if (pico.open) {
+  if (picoOn) {
     if (deps.brain) rec = await recall(deps.db, deps.brain, userId, text);
     const bctx: { on: boolean; rec: Recall | null; r?: any; out?: any } = { on: !!deps.brain, rec };
     const turn = await picoTurn(deps, userId, text, `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, now, bctx);
@@ -484,8 +483,8 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
       ? [
           main,
           card('🎉 五項功能都試過了', TOUR_SUMMARY + '\n\n推薦 1 位朋友，試用再加 3 天。', { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true }),
-          // The tour is over: from now on 「皮可」 shows every command.
-          card('🐣 你現在可以呼叫秘書皮可', `忘記怎麼用的時候，輸入「${PICO_WORD}」，我會把所有指令變成按鈕給你選。`, { chips: [PICO_WORD], sun: true }),
+          // The tour is over: from now on every message goes to 皮可; 「皮可」 shows every command.
+          card('🐣 之後直接跟皮可說話就好', `聊天、問問題、記行程都直接傳。忘記怎麼用的時候，輸入「${PICO_WORD}」，我會把所有指令變成按鈕給你選。`, { chips: [PICO_WORD], sun: true }),
         ]
       : [main],
   );
