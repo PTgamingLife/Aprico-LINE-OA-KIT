@@ -11,6 +11,7 @@ import { logUsage } from './pico-brain.ts';
 import { isPaidMember } from './aprico-sec-ics.ts';
 import { TIRED } from './aprico-sec-model.ts';
 import { digestMember, type GroupMember, MEMBER_COLS } from './aprico-sec-group-digest.ts';
+import { LM_POSTBACK, lmAutoCard, lmAutoTap } from './lm-challenge-oa.ts';
 
 type Deps = {
   authenticated: boolean;
@@ -88,6 +89,16 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
     await db.from('pico_group_msgs').delete().eq('group_id', gid);
     return true;
   }
+  // 聊天自動打卡的確認卡：只有卡片上的本人按得動（lm-challenge-oa.ts）。
+  if (event.type === 'postback') {
+    const data = String(event.postback?.data ?? '');
+    const presser = UID.test(src.userId ?? '') ? src.userId : '';
+    if (presser && (data.startsWith(LM_POSTBACK + 'ak:') || data.startsWith(LM_POSTBACK + 'an:')))
+      await reply(
+        await lmAutoTap(data.slice(LM_POSTBACK.length), presser, db, { now, fetcher: deps.fetcher, limit: () => text(''), memberUrl: deps.pageUrl ?? '' }, true),
+      );
+    return true;
+  }
   if (event.type !== 'message' || event.message?.type !== 'text') return true;
   const said = String(event.message.text ?? '').trim().slice(0, 500);
   const uid: string = UID.test(src.userId ?? '') ? src.userId : '';
@@ -105,6 +116,17 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
       await db.from('pico_group_msgs').insert(
         members.map((m) => ({ group_id: gid, message_id, line_user_id: m.line_user_id, sender_id: uid || null, sender, text: said })),
       );
+    }
+    // 群組裡提到自己挑戰的數字：在群組回一張確認卡（不寫挑戰內容），不用先「皮可 加入」。
+    if (uid && said) {
+      const card = await lmAutoCard(db, uid, said, {
+        aiKey: deps.aiKey,
+        now,
+        fetcher: deps.fetcher,
+        group: true,
+        who: () => senderName(db, gid, uid, deps),
+      }).catch(() => null);
+      if (card) await reply(card);
     }
     return true;
   }

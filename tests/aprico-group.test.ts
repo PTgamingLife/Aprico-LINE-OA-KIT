@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+
+(globalThis as any).Deno ??= { env: { get: () => undefined } };
 import { GROUP_HELLO, groupGateway } from '../supabase/functions/_shared/aprico-sec-group.ts';
 import { groupCleanup, groupRows, groupTick } from '../supabase/functions/_shared/aprico-sec-group-digest.ts';
 import { memberAction } from '../supabase/functions/_shared/aprico-member.ts';
@@ -229,4 +231,38 @@ test('會員中心 👥 群組: own bindings only; save, leave; messages kept 24
   await call({ action: 'sec_group_leave', id });
   assert.deepEqual(tables.pico_group_members.map((m) => m.line_user_id), [V]);
   assert.deepEqual(tables.pico_group_msgs.filter((m) => m.group_id === G && m.line_user_id === U), []); // U's copy went with them
+});
+
+test('群組聊天自動打卡：提到自己挑戰的數字就在群組跳確認卡，不寫挑戰內容；只有本人按得動', async () => {
+  const { tables, sent, deps } = setup();
+  const ch = '11111111-2222-3333-4444-555555555555';
+  tables.lm_challenges = [{ id: ch, goal: '每天走路', category: 'health', metric_name: '走路分鐘', metric_unit: '分鐘', daily_target: 30, direction: 'up', start_date: '2026-12-04', end_date: '2026-12-10', status: 'active', created_at: '2026-12-04T00:00:00Z' }];
+  tables.lm_challenge_members = [{ challenge_id: ch, member_id: V, role: 'owner', status: 'accepted' }];
+  const calls: any[] = [];
+  deps.fetcher = (async (url: string, init: any) => {
+    const body = JSON.parse(init.body);
+    calls.push([String(url), body]);
+    if (String(url).includes('anthropic'))
+      return new Response(JSON.stringify({ model: 'm', stop_reason: 'end_turn', usage: { input_tokens: 300, output_tokens: 10 }, content: [{ type: 'text', text: JSON.stringify({ match: 0, value: 40 }) }] }));
+    return new Response(JSON.stringify({ checkin_id: 'k', day_no: 2, score: 100, confirmers_notified: 1 }));
+  }) as any;
+  // 沒有挑戰的人、沒數字的訊息：不問 AI、不回
+  await groupGateway(said(U, '今天走了 40 分鐘'), deps);
+  await groupGateway(said(V, '今天好累'), deps);
+  assert.equal(calls.length, 0);
+  assert.equal(sent.length, 0);
+  // 小華（沒「皮可 加入」）提到數字：群組裡跳卡片
+  await groupGateway(said(V, '剛剛走了四十分鐘'), deps);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].altText, /小華，要把 40 分鐘 記到你的挑戰今天嗎/);
+  assert.doesNotMatch(sent[0].altText, /每天走路/);
+  assert.deepEqual(tables.pico_ai_usage.map((u: any) => [u.line_user_id, u.purpose]), [[V, 'challenge_auto']]);
+  const data = sent[0].contents.footer.contents[0].action.data;
+  const tap = (user: string) => ({ type: 'postback', replyToken: 'r', source: { type: 'group', groupId: G, userId: user }, postback: { data } });
+  await groupGateway(tap(U), deps);
+  assert.match(sent[1].text, /不是給你的/);
+  await groupGateway(tap(V), deps);
+  assert.match(sent[2].text, /記好了，第 2 天/);
+  const checkin = calls.find((c) => c[1].action === 'checkin')[1];
+  assert.deepEqual(checkin, { action: 'checkin', challenge_id: ch, member_id: V, value: 40 });
 });
