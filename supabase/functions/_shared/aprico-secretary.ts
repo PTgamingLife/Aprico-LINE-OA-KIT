@@ -24,7 +24,7 @@ import { picoAct } from './aprico-sec-pico-act.ts';
 import { GUIDE_INSTRUCTIONS, isHowTo, PICO_GUIDE } from './pico-guide.ts';
 import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
-import { lmChallengeOA } from './lm-challenge-oa.ts';
+import { lmAutoCard, lmChallengeOA } from './lm-challenge-oa.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 
 export type Deps = {
@@ -193,7 +193,14 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   if (!deps.authenticated || !deps.db || event?.source?.type !== 'user') return false;
   const userId: string = event.source.userId ?? '';
   if (!/^U[0-9a-f]{32}$/.test(userId) || !event.replyToken) return false;
-  const reply = (...m: any[]) => deps.reply(event.replyToken, m.flat());
+  // 聊天自動打卡：提到挑戰數字時，這則回覆後面多一張確認卡（lmAutoCard，和主要回覆同時進行）。
+  let auto: Promise<any | null> | null = null;
+  const reply = async (...m: any[]) => {
+    // 最多等 8 秒，判斷太慢就照常回覆、不跳卡。
+    const extra = auto ? await Promise.race([auto, new Promise((ok) => setTimeout(() => ok(null), 8000))]) : null;
+    auto = null;
+    return deps.reply(event.replyToken, [...m.flat(), ...(extra ? [extra] : [])].slice(0, 5));
+  };
   if (event.type === 'follow') {
     await deps.db.rpc('pico_user', { p_user: userId });
     // On a course day the five-step tour waits: new friends follow the class instead.
@@ -211,6 +218,8 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // 7 天挑戰（日常管理 lm_）: 「發起挑戰」「打卡 3」「我的挑戰」and lm_ch= buttons (lm-challenge-oa.ts).
   const lm = await lmChallengeOA(event, userId, deps.db, { now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher, limit: limitCard, memberUrl: MEMBER_URL });
   if (lm) return (await reply(lm), true);
+  if (event.type === 'message' && event.message?.type === 'text' && deps.aiKey)
+    auto = lmAutoCard(deps.db, userId, String(event.message.text ?? ''), { aiKey: deps.aiKey, now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher }).catch(() => null);
   // A voice message longer than a minute becomes a short video (aprico-sv.ts); shorter ones are not ours.
   if (event.type === 'message' && event.message?.type === 'audio')
     return svFromLine(event, userId, deps.db, {

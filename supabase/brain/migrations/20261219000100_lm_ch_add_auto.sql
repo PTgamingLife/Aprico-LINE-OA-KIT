@@ -105,3 +105,8 @@ revoke all on function public.lm_ch_create(jsonb, timestamp with time zone) from
 grant execute on function public.lm_ch_create(jsonb, timestamp with time zone) to service_role;
 revoke all on function public.lm_ch_add(text, uuid, jsonb, timestamp with time zone) from public, anon, authenticated;
 grant execute on function public.lm_ch_add(text, uuid, jsonb, timestamp with time zone) to service_role;
+
+-- 聊天自動打卡：AI 判斷的費用記成 purpose challenge_auto，會員／試用者扣每月額度（pico_take 只排除 backfill、embed）。
+alter table pico.pico_ai_usage drop constraint if exists pico_ai_usage_purpose_check;
+alter table pico.pico_ai_usage add constraint pico_ai_usage_purpose_check
+  check (purpose in ('chat','question','record','organize','image','backfill','embed','group','group_digest','challenge','challenge_auto'));

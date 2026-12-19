@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 (globalThis as any).Deno ??= { env: { get: () => undefined } };
-const { lmChallengeOA } = await import('../supabase/functions/_shared/lm-challenge-oa.ts');
+const { lmChallengeOA, lmAutoCard, lmAutoTap, lmHasNumber, LM_AUTO_DAILY } = await import('../supabase/functions/_shared/lm-challenge-oa.ts');
 
 const ME = 'U' + 'a'.repeat(32);
 const F1 = 'U' + 'b'.repeat(32);
@@ -19,14 +19,17 @@ function world() {
     lm_challenge_members: [],
     lm_challenges: [],
     pico_ai_usage: [],
+    lm_challenge_checkins: [],
   };
-  const state = { quota: { allowed: true, kind: 'member' } as any, commits: 0 };
+  const state = { quota: { allowed: true, kind: 'member' } as any, commits: 0, ai: null as any };
   const from = (t: string) => {
     const where: ((r: any) => boolean)[] = [];
     let del = false;
+    let counting = false;
     const rows = () => tables[t].filter((r) => where.every((w) => w(r)));
     const q: any = {
-      select: () => q,
+      select: (_c?: string, o?: any) => ((counting = !!o?.count), q),
+      gte: (c: string, v: any) => (where.push((r) => r[c] >= v), q),
       eq: (c: string, v: any) => (where.push((r) => r[c] === v), q),
       in: (c: string, v: any[]) => (where.push((r) => v.includes(r[c])), q),
       order: () => q,
@@ -44,7 +47,7 @@ function world() {
           tables[t] = tables[t].filter((r) => !m.includes(r));
           return res({});
         }
-        return res({ data: m });
+        return res(counting ? { count: m.length } : { data: m });
       },
     };
     return q;
@@ -72,6 +75,10 @@ function world() {
   const fetcher: any = async (url: string, init: any) => {
     const body = JSON.parse(init.body);
     calls.push([url.split('/').pop(), body]);
+    if (url.includes('api.anthropic.com')) {
+      const ai = state.ai ?? { match: -1, value: 0 };
+      return new Response(JSON.stringify({ model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 400, output_tokens: 20 }, content: [{ type: 'text', text: JSON.stringify(ai) }] }));
+    }
     if (url.endsWith('lm-challenge-ai'))
       return new Response(
         JSON.stringify({
@@ -92,7 +99,7 @@ function world() {
   const say = (text: string) => lmChallengeOA({ type: 'message', message: { type: 'text', text } }, ME, db, deps);
   const tap = (data: string) => lmChallengeOA({ type: 'postback', postback: { data: 'lm_ch=' + data } }, ME, db, deps);
   const raw = (data: string) => lmChallengeOA({ type: 'postback', postback: { data } }, ME, db, deps);
-  return { tables, state, calls, say, tap, raw };
+  return { tables, state, calls, say, tap, raw, db, deps, fetcher };
 }
 const chips = (m: any) => (m.quickReply?.items ?? []).map((i: any) => i.action.data);
 
@@ -223,4 +230,64 @@ test('加入挑戰: 兩個以上可加人的挑戰先選一個；後端說超過
   await w.tap('f:0');
   await w.tap('r:supervisor');
   assert.match((await w.tap('done'))![0].text, /超過 24 小時/);
+});
+
+test('聊天自動打卡：先免費篩，符合才問 AI，判斷是就跳確認卡；只有本人按得動', async () => {
+  assert.equal(lmHasNumber('今天好累'), false);
+  assert.equal(lmHasNumber('一起吃飯吧'), false);
+  assert.equal(lmHasNumber('今天關心了三個朋友'), true);
+  assert.equal(lmHasNumber('走了 5000 步'), true);
+  assert.equal(lmHasNumber('喝了兩杯水'), true);
+  const w = world();
+  const o = { aiKey: 'k', now: NOW, fetcher: w.fetcher };
+  const ai = () => w.calls.filter((c) => c[0] === 'messages').length;
+  // 沒有進行中的挑戰：不問 AI
+  assert.equal(await lmAutoCard(w.db, ME, '今天關心了 4 個朋友', o), null);
+  assert.equal(ai(), 0);
+  const ch = '11111111-2222-3333-4444-555555555555';
+  w.tables.lm_challenge_members.push({ challenge_id: ch, member_id: ME, role: 'owner', status: 'accepted' });
+  w.tables.lm_challenges.push({ id: ch, goal: '每天關心五個朋友', category: 'contacts', metric_name: '主動關心朋友人數', metric_unit: '人', daily_target: 3, direction: 'up', start_date: '2026-12-15', end_date: '2026-12-21', status: 'active', created_at: '2026-12-15T00:00:00Z' });
+  // 沒數字：不問 AI
+  assert.equal(await lmAutoCard(w.db, ME, '今天跟小明聊很久', o), null);
+  assert.equal(ai(), 0);
+  // AI 說不是
+  assert.equal(await lmAutoCard(w.db, ME, '明天 3 點開會', o), null);
+  assert.equal(ai(), 1);
+  assert.deepEqual(w.tables.pico_ai_usage.map((u) => u.purpose), ['challenge_auto']);
+  // AI 說是：私訊卡片寫挑戰名稱和第幾天
+  w.state.ai = { match: 0, value: 4 };
+  const card = await lmAutoCard(w.db, ME, '今天關心了四個朋友', o);
+  assert.match(card.altText, /要把 4 人 記到「每天關心五個朋友」第 2 天嗎/);
+  const ak = card.contents.footer.contents[0].action.data;
+  assert.equal(ak, `lm_ch=ak:${ch}:4:${ME}`);
+  // 群組卡片不寫挑戰內容
+  const g = await lmAutoCard(w.db, ME, '今天關心了四個朋友', { ...o, group: true, who: async () => 'Poting' });
+  assert.match(g.altText, /Poting，要把 4 人 記到你的挑戰今天嗎？只有你本人按得動/);
+  assert.doesNotMatch(g.altText, /關心五個朋友/);
+  // 別人按：不打卡
+  assert.match((await lmAutoTap(ak.slice(6), F1, w.db, w.deps, true))[0].text, /不是給你的/);
+  assert.equal(w.calls.filter((c) => c[1].action === 'checkin').length, 0);
+  // 本人在群組按：打卡、回覆不寫挑戰內容
+  const done = (await lmAutoTap(ak.slice(6), ME, w.db, w.deps, true))[0].text;
+  assert.match(done, /記好了，第 2 天/);
+  assert.doesNotMatch(done, /主動關心/);
+  assert.deepEqual(w.calls.find((c) => c[1].action === 'checkin')[1], { action: 'checkin', challenge_id: ch, member_id: ME, value: 4 });
+  // 私訊按「記進去」走一般打卡回覆；「不是」不打卡
+  assert.match((await w.tap(`ak:${ch}:4:${ME}`))![0].text, /第 2 天記下了：4 人/);
+  assert.match((await w.tap(`an:${ME}`))![0].text, /沒有記/);
+  // 今天已確認：不再問
+  const before = ai();
+  w.tables.lm_challenge_checkins.push({ challenge_id: ch, member_id: ME, day_no: 2, confirmed_by: F1 });
+  assert.equal(await lmAutoCard(w.db, ME, '又關心了 2 個', o), null);
+  assert.equal(ai(), before);
+  w.tables.lm_challenge_checkins = [];
+  // 沒額度：不問 AI
+  w.state.quota = { allowed: false, kind: 'member', reason: 'month' };
+  assert.equal(await lmAutoCard(w.db, ME, '關心了 2 個', o), null);
+  assert.equal(ai(), before);
+  w.state.quota = { allowed: true, kind: 'member' };
+  // 每天上限
+  for (let i = 0; i < LM_AUTO_DAILY; i++) w.tables.pico_ai_usage.push({ line_user_id: ME, purpose: 'challenge_auto', at: new Date(NOW).toISOString() });
+  assert.equal(await lmAutoCard(w.db, ME, '關心了 2 個', o), null);
+  assert.equal(ai(), before);
 });
