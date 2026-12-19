@@ -1,5 +1,6 @@
 // lm-challenge-oa.ts: 皮可秘書裡的 7 天挑戰指令（日常管理 lm_）。
-// 「發起挑戰」「打卡 3」「我的挑戰」「取消挑戰」和按鈕 lm_ch=...；所有人可用。
+// 「發起挑戰」「加入挑戰」「打卡 3」「我的挑戰」「取消挑戰」和按鈕 lm_ch=...；所有人可用。
+// 「加入挑戰」：發起人在送出邀請後 24 小時內追加邀請串接的朋友，整組（含發起人）最多 10 人。
 // AI 草稿算 1 則（pico_take），會員／試用者另把這次 AI 費用記進 pico_ai_usage（purpose challenge），
 // 扣每月 AI 額度；打卡和查看不算。邀請和確認推播由 lm-challenge 發出。
 // 發起到一半的狀態存在 public.lm_ch_drafts，30 分鐘後作廢。
@@ -10,8 +11,13 @@ export const LM_POSTBACK = 'lm_ch=';
 const LM_START = '發起挑戰';
 const LM_MINE = '我的挑戰';
 const LM_CANCEL = '取消挑戰';
+const LM_ADD = '加入挑戰';
 const LM_TTL = 30 * 60 * 1000;
-const LM_MAX_INVITEES = 5;
+/** 整組人數上限（含發起人、監督者、還沒回覆的人；婉拒的不算）。 */
+export const LM_MAX_MEMBERS = 10;
+const LM_MAX_INVITEES = LM_MAX_MEMBERS - 1;
+/** 送出邀請後多久內還能用「加入挑戰」加人。 */
+export const LM_ADD_MS = 24 * 3600 * 1000;
 const LM_MAX_FRIEND_CHIPS = 11;
 const LM_CATS: Record<string, string> = { contacts: '人脈', health: '健康', assets: '資產', skills: '專長' };
 const LM_ROLE: Record<string, string> = { supervisor: '監督者', partner: '一起挑戰', owner: '發起人' };
@@ -157,6 +163,7 @@ export async function lmChallengeOA(event: any, userId: string, db: any, deps: L
   const text = String(event.message.text ?? '').trim().slice(0, 300);
   if (text === LM_START) return lmStart(userId, db, deps);
   if (text === LM_MINE) return lmMine(userId, db, deps.now);
+  if (text === LM_ADD) return lmAddStart(userId, db, deps.now);
   if (text === LM_CANCEL) {
     await lmDropDraft(db, userId);
     return [lmText('好，這次的挑戰草稿取消了。')];
@@ -253,6 +260,8 @@ function lmDraftCard(d: any) {
   ]);
 }
 
+const lmPickMax = (d: any) => Math.max(0, Math.min(LM_MAX_INVITEES, Number(d.left ?? LM_MAX_INVITEES)));
+
 function lmFriendPicker(d: any) {
   const invited: any[] = d.invitees ?? [];
   const chosen = new Set(invited.map((x) => x.member_id));
@@ -261,7 +270,8 @@ function lmFriendPicker(d: any) {
   if (invited.length) quick.push({ label: '選好了', data: 'done' });
   quick.push({ label: '取消', data: 'cancel' });
   const now = invited.length ? `\n已選：${invited.map((x) => `${x.name}（${LM_ROLE[x.role]}）`).join('、')}` : '';
-  const ask = invited.length ? '還要邀請誰？選好了就按「選好了」。' : `要邀請誰？最多 ${LM_MAX_INVITEES} 位。`;
+  const max = lmPickMax(d);
+  const ask = invited.length ? `還要邀請誰？選好了就按「選好了」。（還能再選 ${max - invited.length} 位）` : `要邀請誰？最多 ${max} 位。`;
   return lmText(`${ask}${now}`, quick);
 }
 
@@ -307,6 +317,9 @@ async function lmPostback(p: string, uid: string, db: any, deps: LmDeps): Promis
     await lmDropDraft(db, uid);
     return [lmText('好，這次的挑戰草稿取消了。')];
   }
+  if (p.startsWith('a:')) return lmAddPick(uid, p.slice(2), db, deps.now);
+  // 「我的挑戰」按鈕常在草稿刪掉之後才按，不需要草稿。
+  if (p === 'mine') return lmMine(uid, db, deps.now);
   const d = await lmGetDraft(db, uid, deps.now);
   if (!d) return [LM_GONE()];
   const now = deps.now;
@@ -354,12 +367,14 @@ async function lmPostback(p: string, uid: string, db: any, deps: LmDeps): Promis
     if (!f || !['supervisor', 'partner'].includes(role)) return [lmFriendPicker(d.data)];
     const invitees = [...(d.data.invitees ?? []).filter((x: any) => x.member_id !== f.id), { member_id: f.id, name: f.name, role }];
     const next = { ...d.data, invitees, pick: null };
-    const full = invitees.length >= LM_MAX_INVITEES || invitees.length >= (d.data.friends ?? []).length;
+    const full = invitees.length >= lmPickMax(d.data) || invitees.length >= (d.data.friends ?? []).length;
+    if (full && d.data.add) return lmAddSend(uid, next, db, deps);
     await lmSaveDraft(db, uid, full ? 'date' : 'friends', next, now);
     return [full ? lmDatePicker() : lmFriendPicker(next)];
   }
   if (p === 'done' && d.step === 'friends') {
     if (!(d.data.invitees ?? []).length) return [lmFriendPicker(d.data)];
+    if (d.data.add) return lmAddSend(uid, d.data, db, deps);
     await lmSaveDraft(db, uid, 'date', d.data, now);
     return [lmDatePicker()];
   }
@@ -404,13 +419,93 @@ async function lmPostback(p: string, uid: string, db: any, deps: LmDeps): Promis
     const miss = sent < (x.invitees ?? []).length ? '\n有邀請沒推播成功，可以直接跟朋友說一聲。' : '';
     return [
       lmText(
-        `✅ 邀請已送出給 ${names}。\n48 小時內有人接受，挑戰就會在 ${lmDayLabel(x.start_date)} 開始；沒人接受會自動取消並通知你。${miss}\n開始後每天打「打卡 數字」就好。`,
+        `✅ 邀請已送出給 ${names}。\n48 小時內有人接受，挑戰就會在 ${lmDayLabel(x.start_date)} 開始；沒人接受會自動取消並通知你。${miss}\n開始後每天打「打卡 數字」就好。\n24 小時內想再邀人，打「${LM_ADD}」（整組最多 ${LM_MAX_MEMBERS} 人）。`,
         [{ label: '我的挑戰', data: 'mine' }],
       ),
     ];
   }
-  if (p === 'mine') return lmMine(uid, db, now);
   return [lmText('這個按鈕已經過期了。打「發起挑戰」重新開始，或打「我的挑戰」看進度。')];
+}
+
+// ---------- 加入挑戰（發起人追加邀請） ----------
+const LM_ADD_ERR: Record<string, string> = {
+  add_closed: `送出邀請已經超過 24 小時，這個挑戰不能再加人了。`,
+  full: `這個挑戰已經 ${LM_MAX_MEMBERS} 人，不能再加人了。`,
+  challenge_closed: '這個挑戰已經結束或取消了，不能再加人。',
+  not_owner: '只有發起人可以邀請朋友加入挑戰。',
+  not_linked: '有朋友的串接已經解除了，請再打「加入挑戰」重新選人。',
+  already_in: '有朋友已經在這個挑戰裡了，請再打「加入挑戰」重新選人。',
+};
+const lmAddOpen = (c: any, now: number) => Date.parse(c.created_at) + LM_ADD_MS > now;
+const lmAddUntil = (c: any) => {
+  const d = new Date(Date.parse(c.created_at) + LM_ADD_MS + 8 * 3600 * 1000);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+};
+
+async function lmAddStart(uid: string, db: any, now: number): Promise<any[]> {
+  const list = (await lmMyChallenges(uid, db, ['pending', 'active'], ['owner'], ['accepted'])).filter((c) => lmAddOpen(c, now));
+  if (!list.length)
+    return [lmText(`你沒有可以加人的挑戰。送出邀請後 ${LM_ADD_MS / 3600000} 小時內，發起人才能打「${LM_ADD}」邀請更多朋友；想開新的，打「發起挑戰」。`)];
+  if (list.length === 1) return lmAddPick(uid, list[0].id, db, now);
+  return [
+    lmText(
+      '要在哪個挑戰加人？',
+      [...list.slice(0, 12).map((c) => ({ label: String(c.goal).slice(0, 20), data: `a:${c.id}` })), { label: '取消', data: 'cancel' }],
+    ),
+  ];
+}
+
+async function lmAddPick(uid: string, ch: string, db: any, now: number): Promise<any[]> {
+  const { data: c } = await db.from('lm_challenges').select('id,owner_id,goal,status,created_at').eq('id', ch).maybeSingle();
+  if (!c || c.owner_id !== uid) return [lmText(LM_ADD_ERR.not_owner)];
+  if (!['pending', 'active'].includes(c.status)) return [lmText(LM_ADD_ERR.challenge_closed)];
+  if (!lmAddOpen(c, now)) return [lmText(LM_ADD_ERR.add_closed)];
+  const { data: mem } = await db.from('lm_challenge_members').select('member_id,status').eq('challenge_id', ch).limit(50);
+  const rows = (mem ?? []) as any[];
+  const left = LM_MAX_MEMBERS - rows.filter((m) => m.status !== 'declined').length;
+  if (left <= 0) return [lmText(LM_ADD_ERR.full)];
+  const inIt = new Set(rows.map((m) => m.member_id));
+  const friends = (await shareFriends(db, uid))
+    .filter((f: any) => !inIt.has(f.friend))
+    .map((f: any) => ({ id: f.friend, name: String(f.name ?? '朋友').slice(0, 20) }));
+  if (!friends.length)
+    return [lmText('你串接的朋友都已經在這個挑戰裡了（婉拒過的不能再邀）。想邀別人，先到會員中心串接朋友。')];
+  const next = { add: true, ch, goal: String(c.goal).slice(0, 200), status: c.status, left, friends, invitees: [] };
+  await lmSaveDraft(db, uid, 'friends', next, now);
+  return [
+    lmText(`在「${next.goal}」加人，整組最多 ${LM_MAX_MEMBERS} 人，可以在 ${lmAddUntil(c)} 前邀請。`),
+    lmFriendPicker(next),
+  ];
+}
+
+async function lmAddSend(uid: string, x: any, db: any, deps: LmDeps): Promise<any[]> {
+  const r = await lmCall(
+    'lm-challenge',
+    {
+      action: 'add',
+      challenge_id: x.ch,
+      owner: uid,
+      invitees: (x.invitees ?? []).map((i: any) => ({ member_id: i.member_id, role: i.role })),
+    },
+    deps.fetcher ?? fetch,
+    20000,
+  );
+  if (!r.ok || !r.data?.challenge_id) {
+    const why = LM_ADD_ERR[r.data?.error] ?? '邀請暫時送不出去，請稍後再打「加入挑戰」。';
+    await lmDropDraft(db, uid);
+    return [lmText(why)];
+  }
+  await lmDropDraft(db, uid);
+  const names = (x.invitees ?? []).map((i: any) => i.name).join('、');
+  const sent = Number(r.data.invites_sent ?? 0);
+  const miss = sent < (x.invitees ?? []).length ? '\n有邀請沒推播成功，可以直接跟朋友說一聲。' : '';
+  const late =
+    r.data.status === 'active'
+      ? `\n挑戰已經開始（現在第 ${r.data.day_no} 天），晚加入的人前面的天數不算，7 天都確認才有 XP；邀請裡已經跟他們說了。`
+      : '';
+  return [
+    lmText(`✅ 已邀請 ${names} 加入「${x.goal}」，他們按接受就算加入。${late}${miss}`, [{ label: '我的挑戰', data: 'mine' }]),
+  ];
 }
 
 // ---------- 打卡 ----------
@@ -499,6 +594,8 @@ async function lmMine(uid: string, db: any, now: number): Promise<any[]> {
           ? `進行中，第 ${dayNo}/7 天（到 ${lmShort(c.end_date)}）`
           : '已結束';
     const lines = [`🏁 ${c.goal}（${LM_CATS[c.category] ?? ''}）`, state];
+    const mineOwn = (v.members ?? []).some((m: any) => m.me && m.role === 'owner');
+    if (mineOwn && c.status !== 'done' && lmAddOpen(c, now)) lines.push(`${lmAddUntil(c)} 前可打「${LM_ADD}」邀更多人`);
     for (const m of v.members ?? []) {
       const who = m.role === 'owner' && !m.me ? m.label : m.me ? '我' : m.label;
       if (m.status === 'invited') {

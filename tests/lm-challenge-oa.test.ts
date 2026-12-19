@@ -81,6 +81,10 @@ function world() {
         }),
       );
     if (body.action === 'create') return new Response(JSON.stringify({ challenge_id: 'cid', invites_sent: 2 }));
+    if (body.action === 'add')
+      return body.challenge_id === 'closed'
+        ? new Response(JSON.stringify({ error: 'add_closed' }), { status: 400 })
+        : new Response(JSON.stringify({ challenge_id: body.challenge_id, status: 'active', day_no: 2, invites_sent: body.invitees.length }));
     if (body.action === 'checkin') return new Response(JSON.stringify({ checkin_id: 'k', day_no: 2, score: 86.7, confirmers_notified: 1 }));
     return new Response('{}', { status: 400 });
   };
@@ -165,4 +169,58 @@ test('打卡 records today, asks which one when there are two, and 我的挑戰 
   const mine = (await w.say('我的挑戰'))![0];
   assert.match(mine.altText, /第 2\/7 天/);
   assert.match(mine.altText, /我　✅⏳/);
+});
+
+test('加入挑戰: the owner invites more linked friends within 24 hours, up to 10 in all', async () => {
+  const w = world();
+  const F3 = 'U' + 'd'.repeat(32);
+  w.tables.pico_links.push({ id: 3, owner: ME, friend: F3, status: 'active', nickname: null, their_name: '小美' });
+  // 沒有挑戰
+  assert.match((await w.say('加入挑戰'))![0].text, /沒有可以加人的挑戰/);
+  // 25 小時前送出的挑戰不能加
+  w.tables.lm_challenges.push({ id: 'old', owner_id: ME, goal: '早就開始', status: 'active', created_at: new Date(NOW - 25 * 3600000).toISOString() });
+  w.tables.lm_challenge_members.push({ challenge_id: 'old', member_id: ME, role: 'owner', status: 'accepted' });
+  assert.match((await w.say('加入挑戰'))![0].text, /沒有可以加人的挑戰/);
+  // 別人發起、我只是隊友的挑戰也不能加
+  w.tables.lm_challenges.push({ id: 'theirs', owner_id: F1, goal: '別人的', status: 'active', created_at: new Date(NOW - 3600000).toISOString() });
+  w.tables.lm_challenge_members.push({ challenge_id: 'theirs', member_id: ME, role: 'partner', status: 'accepted' });
+  assert.match((await w.say('加入挑戰'))![0].text, /沒有可以加人的挑戰/);
+  assert.match((await w.tap('a:theirs'))![0].text, /只有發起人/);
+  // 3 小時前送出：F1 已在裡面，F2 婉拒過，只剩 F3 可以邀
+  w.tables.lm_challenges.push({ id: 'c9', owner_id: ME, goal: '每天關心朋友', status: 'active', created_at: new Date(NOW - 3 * 3600000).toISOString() });
+  w.tables.lm_challenge_members.push(
+    { challenge_id: 'c9', member_id: ME, role: 'owner', status: 'accepted' },
+    { challenge_id: 'c9', member_id: F1, role: 'partner', status: 'accepted' },
+    { challenge_id: 'c9', member_id: F2, role: 'partner', status: 'declined' },
+  );
+  const [intro, pick] = (await w.say('加入挑戰'))!;
+  assert.match(intro.text, /在「每天關心朋友」加人，整組最多 10 人，可以在 12\/17 17:00 前邀請/);
+  assert.deepEqual(chips(pick), ['lm_ch=f:0', 'lm_ch=cancel']);
+  assert.match(pick.text, /最多 8 位/);
+  await w.tap('f:0');
+  // 只剩一位朋友可選：選完角色就直接送出，不用選日期
+  const done = (await w.tap('r:partner'))![0];
+  assert.match(done.text, /已邀請 小美 加入「每天關心朋友」/);
+  assert.match(done.text, /現在第 2 天/);
+  const add = w.calls.find((c) => c[1].action === 'add')[1];
+  assert.deepEqual(add, { action: 'add', challenge_id: 'c9', owner: ME, invitees: [{ member_id: F3, role: 'partner' }] });
+  assert.equal(w.tables.lm_ch_drafts.length, 0);
+  assert.equal(w.state.commits, 0, '加人不扣額度');
+  // 滿 10 人
+  for (let i = 0; i < 8; i++) w.tables.lm_challenge_members.push({ challenge_id: 'c9', member_id: 'x' + i, role: 'partner', status: 'invited' });
+  assert.match((await w.tap('a:c9'))![0].text, /已經 10 人/);
+  // 「我的挑戰」按鈕不需要草稿
+  assert.match((await w.tap('mine'))![0].altText, /我的挑戰/);
+});
+
+test('加入挑戰: 兩個以上可加人的挑戰先選一個；後端說超過 24 小時就告訴發起人', async () => {
+  const w = world();
+  for (const id of ['closed', 'c2'])
+    w.tables.lm_challenges.push({ id, owner_id: ME, goal: '挑戰' + id, status: 'pending', created_at: new Date(NOW - 3600000).toISOString() }),
+      w.tables.lm_challenge_members.push({ challenge_id: id, member_id: ME, role: 'owner', status: 'accepted' });
+  assert.deepEqual(chips((await w.say('加入挑戰'))![0]), ['lm_ch=a:closed', 'lm_ch=a:c2', 'lm_ch=cancel']);
+  await w.tap('a:closed');
+  await w.tap('f:0');
+  await w.tap('r:supervisor');
+  assert.match((await w.tap('done'))![0].text, /超過 24 小時/);
 });
