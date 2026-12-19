@@ -9,7 +9,7 @@ declare
   personal text[] := array['pico_users','pico_events','pico_messages','pico_memories','pico_iching',
     'pico_gcal','pico_vault','pico_vault_keys','pico_vault_log','pico_inbox','pico_links','pico_invites',
     'pico_group_members','pico_group_notes','pico_entities','pico_relations','pico_profile','pico_connections','pico_access_log',
-    'pico_reports','pico_proposals','pico_write_log'];
+    'pico_reports','pico_proposals','pico_write_log','pico_pg_pages'];
   t text; n bigint; checks int := 0; bad text; ea bigint; eb bigint; evb bigint; lb bigint; res jsonb;
 begin
   -- 1. Structure: every pico_* table except system ones has line_user_id, forced RLS and a policy.
@@ -75,6 +75,9 @@ begin
   insert into pico.pico_reports (line_user_id, title, body) values (a, 'a', 'a'), (b, 'b', 'b');
   insert into pico.pico_proposals (line_user_id, items) values (a, '[{"kind":"todo"}]'), (b, '[{"kind":"todo"}]');
   insert into pico.pico_write_log (line_user_id, table_name, row_id, op) values (a, 'pico_events', 1, 'insert'), (b, 'pico_events', 2, 'insert');
+  insert into pico.pico_pg_pages (line_user_id, pg_title, pg_template, pg_modules, pg_range_kind, pg_range_from, pg_range_to, pg_days, pg_expires_at)
+    values (a, 'A', 'custom', '[{"type":"events"}]', 'today', current_date, current_date, 1, now() + interval '1 day'),
+           (b, 'B', 'custom', '[{"type":"events"}]', 'today', current_date, current_date, 1, now() + interval '1 day');
 
   -- 3. No identity → zero rows everywhere.
   perform set_config('request.jwt.claims', '', true);

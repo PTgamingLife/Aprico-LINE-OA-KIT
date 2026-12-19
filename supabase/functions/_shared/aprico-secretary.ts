@@ -160,6 +160,13 @@ export const FOCUS_WORD = '專注';
 export const GAME_WORD = '小遊戲';
 export const GAMES_URL = 'https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/games.html';
 export const TODO_WORD = '待辦';
+/** 限時頁（pg）: these exact words open 會員中心 → 📄 限時頁. No AI, nothing counted. */
+export const PG_WORDS = ['開一頁', '做一頁', '限時頁'];
+export const PG_URL = `${MEMBER_URL}?tab=member&view=pg`;
+export const pgCard = () =>
+  card('📄 限時頁', '把這幾天想看的行程、待辦、記帳或統計放在同一頁，1 到 5 天後自動到期。點下面的按鈕開一頁。', {
+    button: { label: '打開限時頁', uri: PG_URL },
+  });
 const MAX_LINES = 12;
 const more = (lines: string[]) =>
   lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), `…還有 ${lines.length - MAX_LINES} 筆`] : lines;
@@ -256,6 +263,8 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   if (text === FOCUS_WORD) return (await reply(card('🎯 專注訓練', '專注訓練目前暫停開放。')), true);
   // 「小遊戲」: 小遊戲專區 is not on the menu; the word opens it.
   if (text === GAME_WORD) return (await reply(card('🎮 小遊戲專區', '休息一下，點下面的按鈕開始玩。', { button: { label: '打開小遊戲', uri: GAMES_URL } })), true);
+  // 「開一頁」「限時頁」: the 限時頁 page of 會員中心 (aprico-pg.ts), free for everyone to open.
+  if (PG_WORDS.includes(text)) return (await reply(pgCard()), true);
   // 「行事曆」 / 「待辦」: like the same words in the friend's own OA — the next 7 days or the
   // open to-dos and memos, with a button to the page.
   if (text === CAL_WORD) {

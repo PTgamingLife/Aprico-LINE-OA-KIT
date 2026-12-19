@@ -1,4 +1,4 @@
-// 會員中心 (member.html) of the Aprico OA. Four tabs, like the OA menu's four cards:
+// 會員中心 (member.html) of the Aprico OA (會員中心 has 📄 限時頁, member-pg.js). Four tabs, like the OA menu's four cards:
 // 會員中心 (membership, 秘書設定, 推薦, 問題回報) / 行事曆・待辦 (?tab=records&view=calendar|notes)
 // / 訊息通知 (串接). Older links (?tab=secretary…, refer, report) still land right. Every call carries the LIFF ID token; the studio function checks it and
 // scopes everything to that LINE user.
@@ -8,6 +8,7 @@ import { RECORD_VIEWS, secretaryTab } from './member-secretary.js';
 import { groupView } from './member-group.js';
 import { svView } from './member-sv.js';
 import { vaultView } from './member-vault.js';
+import { pgView } from './member-pg.js';
 import { APRICO_BUILD_CENTER_OPEN, APRICO_STUDIO_API } from './aprico-api.js';
 const LIFF_ID = '2012197506-Vmb4O5iT';
 const API = APRICO_STUDIO_API;
@@ -30,8 +31,8 @@ const OLD = { calendar: 'records', notes: 'records', focus: 'member', inbox: 'in
 let tab = [...TABS, ...HIDDEN_TABS].some(([id]) => id === q('tab')) ? q('tab') : q('tab') === 'secretary' ? (OLD[q('view')] ?? 'member') : 'member';
 const startView = RECORD_VIEWS.includes(q('view')) || q('view') === 'memory' ? q('view') : 'calendar';
 // 會員中心's own three pages.
-const MEMBER_PAGES = [['info', '👤 會員資訊'], ['secretary', '⚙️ 秘書設定'], ['sv', '🎬 短影音'], ['groups', '👥 群組'], ['refer', '🎁 推薦・回報']];
-let memberPage = q('tab') === 'sv' ? 'sv' : ['refer', 'report'].includes(q('tab')) ? 'refer' : q('view') === 'groups' ? 'groups' : q('tab') === 'secretary' && !OLD[q('view')] ? 'secretary' : 'info';
+const MEMBER_PAGES = [['info', '👤 會員資訊'], ['secretary', '⚙️ 秘書設定'], ['sv', '🎬 短影音'], ['groups', '👥 群組'], ['pg', '📄 限時頁'], ['refer', '🎁 推薦・回報']];
+let memberPage = q('tab') === 'sv' ? 'sv' : ['refer', 'report'].includes(q('tab')) ? 'refer' : q('view') === 'groups' ? 'groups' : q('view') === 'pg' ? 'pg' : q('tab') === 'secretary' && !OLD[q('view')] ? 'secretary' : 'info';
 let plan = 'month';
 let me = null;
 
@@ -118,9 +119,10 @@ function promo() {
 function member() {
   const tabs = h('div', { class: 'sec-layouts mc-tabs', role: 'group', 'aria-label': '會員中心' },
     MEMBER_PAGES.map(([k, name]) =>
-      h('button', { type: 'button', class: k === memberPage ? 'on' : '', 'aria-pressed': String(k === memberPage), onclick: () => (secretary.home(), (memberPage = k), render()) }, name)));
+      h('button', { type: 'button', class: k === memberPage ? 'on' : '', 'aria-pressed': String(k === memberPage), onclick: () => (secretary.home(), k === 'pg' && pg.reset(), (memberPage = k), render()) }, name)));
   if (memberPage === 'secretary') return [tabs, ...secretary.settings()];
   if (memberPage === 'groups') return [tabs, ...groups()];
+  if (memberPage === 'pg') return [tabs, ...pg()];
   if (memberPage === 'sv') return [tabs, ...shorts.view()];
   if (memberPage === 'refer') return [tabs, gift(), ...refer(), ...report()];
   return [tabs, ...memberInfo()];
@@ -275,6 +277,7 @@ let secretary = null;
 let groups = null;
 let shorts = null;
 let vault = null;
+let pg = null;
 function render(notice) {
   const pages = { member, records: secretary.records, inbox: secretary.inbox, focus: secretary.focus, vault: vault.view };
   root.replaceChildren(
@@ -330,6 +333,8 @@ async function main() {
   groups = groupView({ h, panel, api, me: () => me, render: () => render() });
   vault = vaultView({ h, panel, api, render: (notice) => render(notice) });
   shorts = svView({ h, panel, api, render: () => render() }, q('job'));
+  // 限時頁: ?view=pg opens the list, &pg=<id> one page.
+  pg = pgView({ h, panel, api, render: () => render() }, /^[1-9]\d{0,15}$/.test(q('pg') ?? '') ? Number(q('pg')) : null);
   render(notice);
 }
 main().catch((e) => root.replaceChildren(h('p', { class: 'error' }, e?.message || '載入失敗，請關閉後再開一次。')));
