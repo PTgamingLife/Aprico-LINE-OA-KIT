@@ -21,7 +21,7 @@ type Deps = {
   reply: (token: string, messages: any[]) => Promise<unknown>;
   groupName?: (groupId: string) => Promise<string>;
   memberName?: (groupId: string, userId: string) => Promise<string>;
-  /** 會員中心 → 👥 群組. */
+  /** 會員中心 → 👥 群組 (no longer sent in the group; kept so callers need no change). */
   pageUrl?: string;
   fetcher?: typeof fetch;
   now?: () => number;
@@ -33,24 +33,13 @@ const text = (t: string) => ({ type: 'text', text: t.slice(0, 4900) });
 
 export const GROUP_HELLO =
   '大家好，我是 Aprico 的 AI 秘書皮可 🐣\nAprico 會員說「皮可 加入」，我就幫你把群組裡的行程和待辦整理到你自己的帳號（訊息只存 24 小時）。';
-/** 「皮可 加入」 done: two short lines and a button to 👥 群組 (no long link in the chat). */
-export function joinedCard(name: string, url = '') {
-  const line = `✅ ${name || '你'}加入了！行程和待辦會整理到你的「訊息通知」，按同意才加入。`;
-  if (!url) return text(line);
-  return {
-    type: 'flex',
-    altText: line,
-    contents: {
-      type: 'bubble',
-      size: 'kilo',
-      body: { type: 'box', layout: 'vertical', contents: [{ type: 'text', text: line, wrap: true, size: 'sm', color: '#2B2A4A' }] },
-      footer: {
-        type: 'box',
-        layout: 'vertical',
-        contents: [{ type: 'button', style: 'primary', height: 'sm', color: '#5866D6', action: { type: 'uri', label: '選要收集什麼', uri: url } }],
-      },
-    },
-  };
+/** 「皮可 加入」 done: text only. No button in the group, so nobody thinks others can open their data;
+ *  each member checks the details in their own 會員中心 → 👥 群組. */
+export function joinedCard(name: string) {
+  return text(
+    `✅ ${name || '你'}加入了！皮可只會把行程和待辦整理給你自己，群組其他人看不到。\n` +
+      '要收集什麼，請到你自己的會員中心「👥 群組」確認；整理到的會先放進你的「訊息通知」，你按同意才會加入。',
+  );
 }
 export const GROUP_HELP =
   '🐣 群組裡可以說：\n・皮可 整理：馬上整理，結果在你的「訊息通知」\n・皮可 ＋問題：根據群組最近的訊息回答（算 1 則）\n・回覆某則訊息再說「皮可 …」：針對那則訊息回答\n・皮可 退出：不再幫你整理這個群組\n要收集什麼，到會員中心的「👥 群組」設定。';
@@ -130,7 +119,7 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
     await reply(
       error || !joined?.ok
         ? text('暫時加入不了，請稍後再說一次。')
-        : joinedCard(name, deps.pageUrl),
+        : joinedCard(name),
     );
     return true;
   }

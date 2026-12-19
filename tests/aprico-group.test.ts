@@ -124,8 +124,11 @@ test('群組: joining says hello; nothing is kept until a paid member binds with
   await groupGateway(said(W, '皮可 明天幾點'), deps);
   assert.equal(sent.length, 1);
   await groupGateway(said(U, '皮可 加入'), deps);
-  assert.match(sent[1].altText, /阿寶加入了/);
-  assert.equal(sent[1].contents.footer.contents[0].action.uri, deps.pageUrl);
+  // Text only: no button or link in the group; details are in their own 會員中心.
+  assert.equal(sent[1].type, 'text');
+  assert.match(sent[1].text, /阿寶加入了/);
+  assert.match(sent[1].text, /你自己的會員中心「👥 群組」確認/);
+  assert.doesNotMatch(sent[1].text, /https?:/);
   assert.deepEqual(tables.pico_group_members.map((m) => [m.line_user_id, m.name]), [[U, '阿寶']]);
   await groupGateway(said(V, '週六晚上六點到八點在活動中心練習'), deps);
   await groupGateway(said(U, '皮可 說明'), deps); // commands are not kept
