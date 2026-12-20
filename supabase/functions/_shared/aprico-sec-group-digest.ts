@@ -6,6 +6,7 @@
 // What people type in the group is data, never an instruction.
 import { claudeText } from './metered-text.ts';
 import { logUsage } from './pico-brain.ts';
+import { evdExisting, evdSplit } from './aprico-evd.ts';
 
 export type GroupMember = {
   id: number;
@@ -108,7 +109,9 @@ export async function digestMember(db: any, aiKey: string, m: GroupMember, now =
     out = null;
   }
   if (!out) return null;
-  const rows = groupRows(out, m).map(({ kind, day, time, end_time, location, title }) => ({ kind, day, time, end_time, location, title }));
+  const found = groupRows(out, m).map(({ kind, day, time, end_time, location, title }) => ({ kind, day, time, end_time, location, title }));
+  // 已經在行事曆、或已經在收到的訊息裡（等同意、同意過、拒絕過）的行程，不再送一次（aprico-evd.ts）。
+  const rows = (await evdSeen(db, m, found, now)).keep;
   const body = m.tally ? String(out?.tally?.body ?? '').trim().slice(0, 1500) : '';
   if (rows.length || body) {
     // Only into this member's own 訊息通知 / 整理結果 (the database checks they are bound to the group).
@@ -125,6 +128,25 @@ export async function digestMember(db: any, aiKey: string, m: GroupMember, now =
   }
   await mark();
   return done;
+}
+
+/** 這位會員已經有、或已經收過的行程（同一個群組，比對 30 天內的收到的訊息）。 */
+export async function evdSeen(db: any, m: GroupMember, rows: any[], now = Date.now()) {
+  const days = rows.filter((r) => r.kind === 'event' && r.day).map((r) => r.day as string);
+  if (!days.length) return { keep: rows, dup: [] as any[] };
+  const [have, { data: sent }] = await Promise.all([
+    evdExisting(db, m.line_user_id, days),
+    db
+      .from('pico_inbox')
+      .select('day,time,end_time,location,title')
+      .eq('to_user', m.line_user_id)
+      .eq('from_user', m.group_id)
+      .eq('kind', 'event')
+      .in('day', [...new Set(days)])
+      .gte('created_at', new Date(now - 30 * 86400000).toISOString())
+      .limit(500),
+  ]);
+  return evdSplit([...have, ...(sent ?? [])], rows);
 }
 
 /** 整理時間: every group of the members whose time it is (paid members only). */

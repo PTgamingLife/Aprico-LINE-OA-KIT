@@ -4,6 +4,7 @@
 // after it, messages are kept and organised at the friend's 整理時間 (aprico-sec-tick.ts),
 // and questions are answered at once. 「行事曆」 lists entries (free). What a user types is
 // data, never an instruction.
+import { EVD_AGAIN_WORD, evdAgain, evdCheck, evdFill, evdNote, evdRemember } from './aprico-evd.ts';
 import { COURSE_WORD, courseDay } from './aprico-course-day.ts';
 import { CENTER_LIFF } from '../../../src/center-menu.ts';
 import { claudeText } from './metered-text.ts';
@@ -273,6 +274,11 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     await reply(calendarCard(data ?? []));
     return true;
   }
+  // 「還是要新增」: 剛剛因為已經有了而沒存的行程，照原樣另外存一筆（免費、不用 AI）。
+  if (text === EVD_AGAIN_WORD) {
+    await reply({ type: 'text', text: await evdAgain(deps.db, userId, now) });
+    return true;
+  }
   if (text === TODO_WORD) {
     const { data } = await deps.db
       .from('pico_events')
@@ -482,9 +488,18 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   const take: any = await commit();
   const turn = cleanTurn(out);
-  const rows = rowsOf(turn, userId, today);
+  // 已經有的行程不再存一次（aprico-evd.ts），舊的缺地點就補上。
+  const { keep: rows, dup } = await evdCheck(deps.db, userId, rowsOf(turn, userId, today));
   if (rows.length) await deps.db.from('pico_events').insert(rows);
+  await evdFill(deps.db, userId, dup);
+  await evdRemember(deps.db, userId, dup, now);
   const result = resultText(turn);
+  if (dup.length) {
+    const kept = rows.filter((r: any) => r.kind === 'event');
+    if (turn.kind === 'event' && !kept.length) result.title = '🔁 這個行程已經有了';
+    if (turn.kind === 'event') result.body = kept.map(eventLine).join('\n');
+    result.body = [result.body, evdNote(dup)].filter(Boolean).join('\n\n');
+  }
   // The tour's messages: `used` after this one tells which of the five it was.
   const step = !inTour || take?.kind !== 'free' ? 0 : Number.isInteger(take.used) ? take.used : TOUR.length - take.left;
   const next = tourNext(step, turn.kind);

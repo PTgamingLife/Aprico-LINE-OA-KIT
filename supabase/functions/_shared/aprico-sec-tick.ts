@@ -6,6 +6,7 @@
 //   * 推播佇列 (ob_, everyone): what waits in ob_queue (外部 AI 提議、整理結果、挑戰通知、續費提醒) goes out with
 //     the morning or evening message, at each person's own two times: at most two pushes a day.
 // Once a member's own OA is connected, Aprico's reminders are off unless they turn them back on.
+import { evdCheck, evdFill, evdNote, evdRemember } from './aprico-evd.ts';
 import { claudeText } from './metered-text.ts';
 import { useTick } from './aprico-member.ts';
 import { inboxNews } from './aprico-sec-share.ts';
@@ -83,11 +84,15 @@ export async function organizeUser(db: any, aiKey: string, id: string, list: any
     out = null;
   }
   if (!out) return null;
-  const rows = digestRows(out, id, new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10));
+  // 已經有的行程不再存一次（aprico-evd.ts）：舊的缺地點就補上，24 小時內說「還是要新增」可以另外存。
+  const { keep, dup } = await evdCheck(db, id, digestRows(out, id, new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10)));
+  const rows = Object.assign(keep, { dup });
   if (rows.length) {
     const { error } = await db.from('pico_events').insert(rows);
     if (error) return null;
   }
+  await evdFill(db, id, dup);
+  await evdRemember(db, id, dup, now);
   await db
     .from('pico_messages')
     .update({ digested_at: new Date(now).toISOString() })
@@ -127,8 +132,8 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
         if (!rows) return;
         organised++;
         // 整理結果排進佇列：跟早上或晚上那一則一起送（整理時間剛好是早晚時間就這次一起送）。
-        if (pushTo.has(id) && rows.length)
-          await obQueue(db, 'organize')(id, [{ type: 'text', text: `🗂️ 秘書幫你整理好了\n\n${digestText(rows)}`.slice(0, 4900) }]).then(() => queued.push(id), () => {});
+        if (pushTo.has(id) && (rows.length || rows.dup.length))
+          await obQueue(db, 'organize')(id, [{ type: 'text', text: `🗂️ 秘書幫你整理好了\n\n${[digestText(rows), evdNote(rows.dup)].filter(Boolean).join('\n\n')}`.slice(0, 4900) }]).then(() => queued.push(id), () => {});
       }),
     );
   }

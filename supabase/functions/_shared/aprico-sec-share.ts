@@ -6,6 +6,8 @@
 // Linking is not a referral. Every query is scoped to the verified LINE user; anything that writes
 // a friend's rows is a database function (pico_link_*, pico_share_send) acting only as that user.
 
+import { evdCheck, evdFill } from './aprico-evd.ts';
+
 type Respond = (data: unknown, status?: number) => Response;
 export const MAX_LINKS = 20;
 export const INBOX_DAYS = 7; // a waiting item older than this can no longer be accepted
@@ -128,8 +130,7 @@ async function decide(b: any, db: any, subject: string, respond: Respond, now: n
     const today = new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10);
     const groups = await groupNames(db, list.map((r) => r.from_user));
     const name = (id: string) => groups.get(id) ?? shown(mine.find((l) => l.friend === id) ?? {});
-    const { error } = await db.from('pico_events').insert(
-      list.map((r) => ({
+    const made = list.map((r) => ({
         line_user_id: subject,
         kind: r.kind,
         day: r.day ?? today,
@@ -141,9 +142,12 @@ async function decide(b: any, db: any, subject: string, respond: Respond, now: n
         location: r.kind === 'event' ? (r.location ?? '') : '',
         source_kind: r.kind === 'event' ? (groups.has(r.from_user) ? 'group' : 'friend') : 'self',
         source_name: r.kind === 'event' ? clip(name(r.from_user).replace(/^👥 /, ''), 40) : '',
-      })),
-    );
+      }));
+    // 已經有的行程不再加一筆（aprico-evd.ts），只把舊的缺的地點補上。
+    const { keep, dup } = await evdCheck(db, subject, made);
+    const { error } = keep.length ? await db.from('pico_events').insert(keep) : { error: null };
     if (error) return respond({ error: '暫時無法加入，請稍後再試' }, 503);
+    await evdFill(db, subject, dup);
   }
   if (list.length)
     await db
