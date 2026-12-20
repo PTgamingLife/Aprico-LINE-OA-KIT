@@ -3,6 +3,8 @@
 //     待辦備忘 (everyone; members are also sent the summary).
 //   * 提醒 (members only): 行事曆 早上/晚上, 待辦備忘 早上 (each with its own switch and time),
 //     and each 定時提醒 at its time.
+//   * 推播佇列 (ob_, everyone): what waits in ob_queue (外部 AI 提議、整理結果、挑戰通知、續費提醒) goes out with
+//     the morning or evening message, at each person's own two times: at most two pushes a day.
 // Once a member's own OA is connected, Aprico's reminders are off unless they turn them back on.
 import { claudeText } from './metered-text.ts';
 import { useTick } from './aprico-member.ts';
@@ -18,6 +20,8 @@ import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningAt, 
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 import { brainAfter, brainAsk, knownFor } from './aprico-sec-brain.ts';
 import type { Brain } from './pico-brain.ts';
+import { obCleanup, obFlush, obQueue, obWaiting } from './aprico-ob.ts';
+import { obDueAt } from './aprico-ob-model.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
 const WEEK = '日一二三四五六';
@@ -111,7 +115,8 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     .limit(3000);
   const byUser = new Map<string, any[]>();
   for (const m of waiting ?? []) byUser.set(m.line_user_id, [...(byUser.get(m.line_user_id) ?? []), m]);
-  const settings = await settingsOf(db, [...new Set([...byUser.keys(), ...paid.ids])]);
+  const queued = await obWaiting(db).catch(() => [] as string[]);
+  const settings = await settingsOf(db, [...new Set([...byUser.keys(), ...paid.ids, ...queued])]);
   // Who gets pushes: paid members with reminders on.
   const pushTo = new Set(paid.ids.filter((id) => remindOn(settings.get(id)!, paid.own.has(id))));
   const due = [...byUser.keys()].filter((id) => settings.get(id)?.organize === slot.time).slice(0, MAX_USERS);
@@ -121,10 +126,9 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
         const rows = await organizeUser(db, aiKey, id, byUser.get(id)!, now, fetcher, brain);
         if (!rows) return;
         organised++;
-        if (pushTo.has(id) && rows.length) {
-          await push(id, [{ type: 'text', text: `🗂️ 秘書幫你整理好了\n\n${digestText(rows)}`.slice(0, 4900) }]).catch(() => {});
-          pushed++;
-        }
+        // 整理結果排進佇列：跟早上或晚上那一則一起送（整理時間剛好是早晚時間就這次一起送）。
+        if (pushTo.has(id) && rows.length)
+          await obQueue(db, 'organize')(id, [{ type: 'text', text: `🗂️ 秘書幫你整理好了\n\n${digestText(rows)}`.slice(0, 4900) }]).then(() => queued.push(id), () => {});
       }),
     );
   }
@@ -150,6 +154,9 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
   await gcalTick(db, now, fetcher).catch(() => 0);
 
   // 提醒: members only — 行事曆 早上 (today) / 晚上 (tomorrow), 待辦備忘 早上, and each 定時提醒.
+  // 早上、晚上的內容先放進 lead，最後和佇列一起，每人送一次。
+  const lead = new Map<string, string[]>();
+  const addLead = (id: string, text: string) => text && lead.set(id, [...(lead.get(id) ?? []), text]);
   if (pushTo.size) {
     const ids = [...pushTo];
     const at = (t: { on: boolean; time: string }) => t.on && t.time === slot.time;
@@ -179,18 +186,21 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     const withNews = (text: string, id: string) => [text, news.get(id) ?? ''].filter(Boolean).join('\n\n');
     // Morning: one message with both pieces.
     for (const id of morning) {
-      const text = withNews(morningText(calMorning.includes(id) ? of(today, id) : null, todoMorning.includes(id) ? of(todos, id) : null), id);
+      addLead(id, withNews(morningText(calMorning.includes(id) ? of(today, id) : null, todoMorning.includes(id) ? of(todos, id) : null), id));
       news.delete(id);
-      if (text) await push(id, [{ type: 'text', text: text.slice(0, 4900) }]).catch(() => {}), pushed++;
     }
-    for (const id of calNight) {
-      const text = withNews(nightText(of(next, id)), id);
-      if (text) await push(id, [{ type: 'text', text: text.slice(0, 4900) }]).catch(() => {}), pushed++;
-    }
+    for (const id of calNight) addLead(id, withNews(nightText(of(next, id)), id));
+    // 定時提醒: the time the person chose themselves — sent at that time, not counted in the two.
     for (const r of (reminds ?? []).filter((r: any) => remindSlot(r.time) === slot.time)) {
       await push(r.line_user_id, [{ type: 'text', text: `⏰ 提醒你：${r.title}` }]).catch(() => {});
       pushed++;
     }
   }
+
+  // 早上／晚上這一則：lead ＋ 佇列（排隊的人只在自己的早上或晚上時間送），每人一次推播。
+  const dueQueue = [...new Set(queued)].filter((id) => obDueAt(settings.get(id) ?? secSettings(null), slot.time));
+  for (const id of new Set([...lead.keys(), ...dueQueue]))
+    pushed += await obFlush(db, push, id, (lead.get(id) ?? []).join('\n\n'), now).catch(() => 0);
+  if (slot.time === '04:00') await obCleanup(db, now).catch(() => {});
   return Response.json({ slot: slot.time, organised, pushed });
 }

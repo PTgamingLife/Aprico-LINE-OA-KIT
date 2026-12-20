@@ -124,7 +124,7 @@ test('發起挑戰 walks from category to the invites, and AI drafts count once 
   await w.tap('f:1');
   assert.deepEqual(chips((await w.tap('r:partner'))![0]), ['lm_ch=d:0', 'lm_ch=d:1', 'lm_ch=d:2', 'lm_ch=cancel']);
   assert.match((await w.tap('d:1'))![0].altText, /12\/17（四） 到 12\/23（三）/);
-  assert.match((await w.tap('send'))![0].text, /邀請已送出給 小明、阿華/);
+  assert.match((await w.tap('send'))![0].text, /邀請排好了，會在 小明、阿華 自己設定的早上或晚上時間送到/);
   const create = w.calls.find((c) => c[1].action === 'create')[1].challenge;
   assert.equal(create.owner, ME);
   assert.equal(create.start_date, '2026-12-17');

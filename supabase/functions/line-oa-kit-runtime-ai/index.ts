@@ -10,6 +10,7 @@ import { oawConnect } from '../_shared/oaw-connect.ts';
 import { healthScan } from '../_shared/oaw-health.ts';
 import { visionScan } from '../_shared/oaw-vision.ts';
 import { billingReminders } from '../_shared/oaw-billing.ts';
+import { obQueue } from '../_shared/aprico-ob.ts';
 
 // OAW template apps call /status, /design, /digest, /connect and /health-scan under this function.
 const OAW_ROUTES = new Set(['status', 'design', 'digest', 'settings', 'link', 'compose', 'orb', 'tally', 'unlock', 'voice', 'fit', 'study', 'morning', 'night', 'speak', 'review', 'impact', 'image', 'suggest']);
@@ -31,16 +32,8 @@ Deno.serve((req) => {
   if (route === 'health-scan') return healthScan(req, db, key);
   if (route === 'vision') return visionScan(req, db, key); // 讀圖: one picture → events, expenses, todos
   if (route === 'billing-reminders')
-    return billingReminders(req, db, (to, messages) =>
-      fetch('https://api.line.me/v2/bot/message/push', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${Deno.env.get('LINE_OA_KIT_MESSAGING_ACCESS_TOKEN') || ''}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ to, messages }),
-      }),
-    );
+    // 續費提醒排進推播佇列：跟早上或晚上那一則一起送。
+    return billingReminders(req, db, obQueue(db, 'billing'));
   if (route === 'report-digest')
     return reportDigest(req, db, key, Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '', (to, messages) =>
       fetch('https://api.line.me/v2/bot/message/push', {
@@ -54,13 +47,8 @@ Deno.serve((req) => {
     );
   // 皮可大腦補抽：自己的排程（每 10 分鐘一批），和 sec-tick 分開，各有自己的 CPU 額度。
   if (route === 'pico-brain')
-    return picoBrainTick(req, db, key, openaiBrain(Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '', fetch, embedLogger(db)), (to, messages) =>
-      fetch('https://api.line.me/v2/bot/message/push', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${Deno.env.get('LINE_OA_KIT_MESSAGING_ACCESS_TOKEN') || ''}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to, messages }),
-      }),
-    );
+    // 開放寫入結束摘要（全部復原）排進推播佇列：跟早上或晚上那一則一起送。
+    return picoBrainTick(req, db, key, openaiBrain(Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '', fetch, embedLogger(db)), obQueue(db, 'pico_write'));
   if (route === 'sec-tick')
     // The Aprico OA secretary's half-hour clock: 整理 for everyone, reminders for members.
     return secTick(req, db, key, (to, messages) =>
