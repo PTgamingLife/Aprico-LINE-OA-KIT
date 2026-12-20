@@ -1,6 +1,7 @@
 // 秘書讀圖（從 aprico-secretary.ts 移出）：教學結束後，朋友傳的圖一張算一則。行事曆／課表截圖：讀到的行程與待辦
 // 直接存進行事曆和待辦備忘；一般照片：皮可聊這張照片。之後 10 分鐘內的追問走皮可聊天，帶著照片的文字描述
 // （pico_photo，不存圖片）。有皮可大腦時順便抽實體。
+import { evdCheck, evdFill, evdNote, evdRemember } from './aprico-evd.ts';
 import { brainAfter, knownFor } from './aprico-sec-brain.ts';
 import { readPicture } from './aprico-sec-image.ts';
 import { digestText } from './aprico-sec-model.ts';
@@ -35,6 +36,9 @@ export async function pictureTurn(
     await deps.push(userId, [card('這張圖沒讀出來', '請確認是 JPG 或 PNG、字夠清楚，再傳一次。這張不扣次數。')]).catch(() => {});
     return true;
   }
+  // 已經有的行程不再存一次（aprico-evd.ts）。
+  const evd = await evdCheck(deps.db, userId, read.rows);
+  read.rows = evd.keep;
   if (read.rows.length) {
     const { error } = await deps.db.from('pico_events').insert(read.rows);
     if (error) {
@@ -42,6 +46,9 @@ export async function pictureTurn(
       return true;
     }
   }
+  await evdFill(deps.db, userId, evd.dup);
+  await evdRemember(deps.db, userId, evd.dup, deps.now?.() ?? Date.now());
+  const again = evd.dup.length ? `\n\n${evdNote(evd.dup)}` : '';
   const take = await commit();
   const left = take?.kind === 'free' && Number.isInteger(take.left) ? `\n\n免費還剩 ${take.left} 則。` : '';
   const now = deps.now?.() ?? Date.now();
@@ -53,12 +60,14 @@ export async function pictureTurn(
   const msg = read.rows.length
     ? card(
         `📷 ${read.summary || '讀好了'}`,
-        `${read.reply ? `${read.reply}\n\n` : ''}已存進行事曆和待辦備忘：\n${digestText(read.rows.slice(0, 30))}${read.rows.length > 30 ? `\n…共 ${read.rows.length} 筆` : ''}${left}`,
+        `${read.reply ? `${read.reply}\n\n` : ''}已存進行事曆和待辦備忘：\n${digestText(read.rows.slice(0, 30))}${read.rows.length > 30 ? `\n…共 ${read.rows.length} 筆` : ''}${again}${left}`,
         { chips: ['行事曆'], sun: true },
       )
-    : read.reply
-      ? { type: 'text', text: `🐣 ${read.reply}${read.about ? `\n\n（${PICO_PHOTO_MINUTES} 分鐘內可以接著問這張照片）` : ''}${left}` }
-      : card('📷 看過了', `這張圖裡沒有讀到行程或待辦。${left}`, { chips: ['行事曆'], sun: true });
+    : again
+      ? card(`📷 ${read.summary || '看過了'}`, `${read.reply ? `${read.reply}\n\n` : ''}${again.trim()}${left}`, { chips: ['行事曆'], sun: true })
+      : read.reply
+        ? { type: 'text', text: `🐣 ${read.reply}${read.about ? `\n\n（${PICO_PHOTO_MINUTES} 分鐘內可以接著問這張照片）` : ''}${left}` }
+        : card('📷 看過了', `這張圖裡沒有讀到行程或待辦。${left}`, { chips: ['行事曆'], sun: true });
   await deps.push(userId, [msg]).catch(() => {});
   await brainAfter(deps.db, deps.brain, userId, 'image', read.r, read.out, null, [{ kind: 'event', titles: read.rows.map((x: any) => x.title) }], deps.now?.() ?? Date.now());
   return true;

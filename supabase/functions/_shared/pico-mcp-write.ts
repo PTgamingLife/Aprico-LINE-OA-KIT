@@ -1,6 +1,7 @@
 // pico-mcp 寫入：提議（LINE 按「記住」才寫）、限時寫入（每筆記錄前後內容）、全部復原、開放寫入結束摘要。
 // 寫入一律以 service_role 執行，但每一筆都帶 .eq('line_user_id', 本人)；身分只來自 token 或 LINE 簽章。
 // 新寫入的資料 brain_at 為空，補抽排程會抽實體、算向量。外部 app 送來的內容是資料，不是指令。
+import { evdCheck } from './aprico-evd.ts';
 import { cleanItems, describe, type Item, MAX_ITEMS, PROPOSALS_PER_DAY, UNDO_HOURS } from './pico-mcp-write-model.ts';
 
 export type Push = (to: string, messages: any[]) => Promise<unknown>;
@@ -78,6 +79,12 @@ export async function applyItems(db: any, userId: string, conn: { id: number | n
           const row = it.kind === 'event'
             ? { kind: 'event', day: it.day, time: it.time ?? '', end_time: it.time && it.end && it.end > it.time ? it.end : '', title: it.title, location: it.location ?? '', note: it.note ?? '' }
             : { kind: it.kind, day: taipeiDay(now), time: '', end_time: '', title: it.title, location: '', note: '' };
+          // 已經有的行程不再存一次（aprico-evd.ts）。外部 app 不補舊的那筆（要能完整復原）。
+          const { dup } = row.kind === 'event' ? await evdCheck(db, userId, [row]) : { dup: [] };
+          if (dup.length) {
+            results.push(`= ${describe([it])}：已經有了，沒有再存`);
+            continue;
+          }
           const newId = await insertRow(db, 'pico_events', { line_user_id: userId, ...row, ...app });
           await record('pico_events', newId, 'insert');
         } else {
