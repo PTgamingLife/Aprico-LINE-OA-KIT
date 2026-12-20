@@ -9,6 +9,8 @@ type Respond = (data: unknown, status?: number) => Response;
 
 export const PG_ACTIONS = ['pg_list', 'pg_create', 'pg_get', 'pg_delete'];
 export const PG_MAX_ACTIVE = 3;
+/** 24 小時內最多建立幾頁（含已刪除的），擋住「刪了又開」洗資料表。 */
+export const PG_MAX_PER_DAY = 10;
 export const PG_MAX_MODULES = 6;
 export const PG_MAX_RANGE_DAYS = 31;
 export const PG_KEEP_DAYS = 30;
@@ -195,7 +197,14 @@ export async function pgAction(b: any, db: any, subject: string, respond: Respon
     if (b.again !== undefined) {
       const again = Number(b.again);
       if (!Number.isSafeInteger(again) || again < 1) return respond({ error: '資料格式不正確' }, 400);
-      const { data: old } = await db.from('pico_pg_pages').select(PG_COLS).eq('pg_id', again).eq('line_user_id', subject).limit(1).maybeSingle();
+      const { data: old } = await db
+        .from('pico_pg_pages')
+        .select(PG_COLS)
+        .eq('pg_id', again)
+        .eq('line_user_id', subject)
+        .is('pg_deleted_at', null) // 刪掉的頁不能再拿來沿用
+        .limit(1)
+        .maybeSingle();
       if (!old) return respond({ error: '找不到這一頁' }, 404);
       const span = spanDays(old.pg_range_from, old.pg_range_to);
       ask = {
@@ -220,6 +229,14 @@ export async function pgAction(b: any, db: any, subject: string, respond: Respon
       .gt('pg_expires_at', new Date(now).toISOString());
     if (countError) return respond({ error: '暫時無法建立，請稍後再試' }, 503);
     if ((live?.length ?? 0) >= PG_MAX_ACTIVE) return respond({ error: `同時最多 ${PG_MAX_ACTIVE} 頁，先刪掉一頁或等它到期。`, code: 'full' }, 409);
+    const { data: recent, error: recentError } = await db
+      .from('pico_pg_pages')
+      .select('pg_id')
+      .eq('line_user_id', subject)
+      .gt('pg_created_at', new Date(now - DAY_MS).toISOString())
+      .limit(PG_MAX_PER_DAY + 1);
+    if (recentError) return respond({ error: '暫時無法建立，請稍後再試' }, 503);
+    if ((recent?.length ?? 0) >= PG_MAX_PER_DAY) return respond({ error: `24 小時內最多開 ${PG_MAX_PER_DAY} 頁，明天再試。`, code: 'daily' }, 429);
     const { data, error } = await db
       .from('pico_pg_pages')
       .insert({

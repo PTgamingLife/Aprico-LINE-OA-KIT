@@ -48,6 +48,9 @@ export function pgView(ctx, startId = null) {
   let busy = '';
   let note = '';
   let draft = null;
+  // 從背景回到畫面時重畫一次，到期的頁就不再顯示內容。
+  if (typeof document !== 'undefined')
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && screen === 'page' && shown && ctx.render());
 
   const say = () => (busy || note) && h('p', { class: note.startsWith('⚠️') ? 'error' : 'muted', role: 'status' }, busy || note);
   async function load(action, extra = {}, after = '') {
@@ -283,7 +286,8 @@ export function pgView(ctx, startId = null) {
     const back = h('button', { class: 'sec-back', type: 'button', onclick: () => go('list') }, '‹ 我的限時頁');
     if (!shown) return [back, panel(say() || h('p', { class: 'muted' }, '讀取中…'))];
     const p = shown.page;
-    if (!shown.modules)
+    // 頁面開著跨過到期時間：畫面也跟著收起資料，不留舊內容。
+    if (!shown.modules || Date.parse(p.expiresAt) <= Date.now())
       return [
         back,
         panel(

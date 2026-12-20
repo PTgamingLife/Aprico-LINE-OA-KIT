@@ -1,7 +1,7 @@
 // 限時頁（pg）: validation, date ranges, module content, and the four actions against a fake database.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PG_MAX_ACTIVE, pgAction, pgClean, pgExpiresAt, pgModules, pgRange, pgStats, pgToday } from '../supabase/functions/_shared/aprico-pg.ts';
+import { PG_MAX_ACTIVE, PG_MAX_PER_DAY, pgAction, pgClean, pgExpiresAt, pgModules, pgRange, pgStats, pgToday } from '../supabase/functions/_shared/aprico-pg.ts';
 
 const U = 'U' + 'a'.repeat(32);
 const V = 'U' + 'b'.repeat(32);
@@ -194,6 +194,23 @@ test('pg_get：只讀自己的、範圍內的紀錄；到期後不給內容；pg
   assert.equal(r.data.note, '已刪除');
   assert.equal((await pgAction({ action: 'pg_get', id }, db, U, respond, NOW)).status, 404);
   assert.equal((await pgAction({ action: 'pg_get', id: 'x' }, db, U, respond, NOW)).status, 400);
+  // A deleted page cannot be reopened with 沿用設定.
+  assert.equal((await pgAction({ action: 'pg_create', again: id }, db, U, respond, NOW + 8 * 86400000)).status, 404);
+});
+
+test('pg_create：24 小時內最多建立 PG_MAX_PER_DAY 頁，刪了又開也算', async () => {
+  const tables = member();
+  const db = fakeDb(tables);
+  for (let i = 0; i < PG_MAX_PER_DAY; i++) {
+    const r = await pgAction({ action: 'pg_create', template: 'expense', modules: ['expense'], days: 1 }, db, U, respond, NOW + i);
+    assert.equal(r.status, 200);
+    await pgAction({ action: 'pg_delete', id: r.data.page.id }, db, U, respond, NOW + i);
+  }
+  const r = await pgAction({ action: 'pg_create', template: 'expense', modules: ['expense'], days: 1 }, db, U, respond, NOW + 60000);
+  assert.equal(r.status, 429);
+  assert.equal(r.data.code, 'daily');
+  // A day later there is room again.
+  assert.equal((await pgAction({ action: 'pg_create', template: 'expense', modules: ['expense'], days: 1 }, db, U, respond, NOW + 25 * 3600000)).status, 200);
 });
 
 test('LINE 說「開一頁」「限時頁」會回限時頁卡片，按鈕開會員中心的限時頁', async () => {

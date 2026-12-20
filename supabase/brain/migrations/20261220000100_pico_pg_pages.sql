@@ -61,3 +61,22 @@ revoke all on function pico.pico_pg_cleanup() from public, anon, authenticated, 
 grant execute on function pico.pico_pg_cleanup() to service_role;
 
 select cron.schedule('pico-pg-cleanup', '23 19 * * *', $$select pico.pico_pg_cleanup();$$);
+
+-- 上限也由資料庫把關：同時最多 3 頁、24 小時內最多建立 10 頁（含已刪除）。
+-- 同一位使用者的建立依序處理（advisory lock），兩個請求同時送也不會超過上限。
+create or replace function pico.pico_pg_limit()
+returns trigger language plpgsql set search_path = '' as $$
+declare live integer; recent integer;
+begin
+  perform pg_advisory_xact_lock(hashtext('pico_pg:' || new.line_user_id));
+  select count(*) into live from pico.pico_pg_pages
+   where line_user_id = new.line_user_id and pg_deleted_at is null and pg_expires_at > now();
+  if live >= 3 then raise exception 'pico_pg_full' using errcode = 'check_violation'; end if;
+  select count(*) into recent from pico.pico_pg_pages
+   where line_user_id = new.line_user_id and pg_created_at > now() - interval '24 hours';
+  if recent >= 10 then raise exception 'pico_pg_daily' using errcode = 'check_violation'; end if;
+  return new;
+end $$;
+revoke all on function pico.pico_pg_limit() from public, anon, authenticated;
+drop trigger if exists pico_pg_limit on pico.pico_pg_pages;
+create trigger pico_pg_limit before insert on pico.pico_pg_pages for each row execute function pico.pico_pg_limit();
