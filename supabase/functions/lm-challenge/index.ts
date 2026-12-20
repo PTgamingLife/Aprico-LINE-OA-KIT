@@ -3,6 +3,8 @@
 // GET ?a=accept|decline|confirm&t=<one-time link token>: the buttons in LINE pushes open these.
 // LINE pushes go through the 皮可秘書 OA (LINE_OA_KIT_MESSAGING_ACCESS_TOKEN).
 // 2026-12-19: copied into the repo from production v1, plus action "add" (「加入挑戰」).
+// 2026-12-20: 「接受」「確認」成功後 302 到網站上的挑戰圖表頁 challenge.html#lmb_v=<看板 token>；
+//   GET ?a=board&v=<看板 token> 回圖表 JSON（只給網站讀，CORS 限 LMB_ORIGIN）。看板 token 拿不到時照舊回一行字。
 // Not in deploy-functions.yml: deploy by hand (verify_jwt false).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -11,6 +13,9 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const LINE_TOKEN = Deno.env.get("LINE_OA_KIT_MESSAGING_ACCESS_TOKEN") ?? "";
 const OWNER_ID = Deno.env.get("LINE_OA_KIT_OWNER_LINE_USER_ID") ?? "";
 const SELF = `${SUPABASE_URL}/functions/v1/lm-challenge`;
+/** 挑戰圖表頁（GitHub Pages）。Supabase 預設網域只能回純文字，所以圖表放網站上。 */
+export const LMB_ORIGIN = "https://ptgaminglife.github.io";
+export const LMB_PAGE = `${LMB_ORIGIN}/Aprico-LINE-OA-KIT/challenge.html`;
 
 const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
@@ -18,6 +23,32 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const text = (body: string, status = 200) =>
   new Response(body, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+const lmbJson = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": LMB_ORIGIN,
+      "Cache-Control": "no-store",
+      "Vary": "Origin",
+    },
+  });
+/** 看板 token 放在 # 後面，不會送到網站伺服器，也不會跟著 Referer 出去。 */
+const lmbRedirect = (lmbView: string, lmbOk: string, lmbDay?: number | null) => {
+  const lmbHash = new URLSearchParams({ lmb_v: lmbView, lmb_ok: lmbOk });
+  if (lmbDay) lmbHash.set("lmb_day", String(lmbDay));
+  return new Response(null, { status: 302, headers: { Location: `${LMB_PAGE}#${lmbHash}`, "Cache-Control": "no-store" } });
+};
+/** 剛按過的邀請／確認連結 → 同一人的看板 token；舊資料庫沒有 lm_ch_board_link 時回 null。 */
+async function lmbViewFor(t: string): Promise<string | null> {
+  const { data, error } = await db.rpc("lm_ch_board_link", { p_token: t });
+  if (error) {
+    console.error("lm_ch_board_link", error.message);
+    return null;
+  }
+  return typeof data === "string" && /^[0-9a-f]{48}$/.test(data) ? data : null;
+}
+
 const isUid = (s: unknown) => typeof s === "string" && /^U[0-9a-f]{32}$/.test(s);
 const isUuid = (s: unknown) => typeof s === "string" && /^[0-9a-f-]{36}$/.test(s);
 const clip = (s: unknown, n: number) => String(s ?? "").slice(0, n);
@@ -112,12 +143,23 @@ async function handleGet(url: URL): Promise<Response> {
   const a = url.searchParams.get("a") ?? "";
   const t = url.searchParams.get("t") ?? "";
   if (a === "ping") return text("皮可秘書：按鈕可以用，測試成功。");
+  if (a === "board") {
+    const lmbV = url.searchParams.get("v") ?? "";
+    if (!/^[0-9a-f]{48}$/.test(lmbV)) return lmbJson({ error: "link_invalid" }, 400);
+    const { data, error } = await db.rpc("lm_ch_board", { p_view: lmbV });
+    if (error) return lmbJson({ error: "busy" }, 500);
+    return lmbJson(data, data?.error ? 404 : 200);
+  }
   if (!/^[0-9a-f]{48}$/.test(t)) return text("連結不正確。", 400);
   if (a === "accept" || a === "decline") {
     const { data, error } = await db.rpc("lm_ch_respond", { p_token: t, p_accept: a === "accept" });
     if (error) return text("系統忙碌，請稍後再試。", 500);
     if (data?.error) return text(ERR[data.error] ?? "無法處理這個連結。", 400);
     await sendNotes(data.notify);
+    if (a === "accept") {
+      const lmbView = await lmbViewFor(t);
+      if (lmbView) return lmbRedirect(lmbView, "accept");
+    }
     return text(a === "accept"
       ? `已接受挑戰「${data.goal}」。回到 LINE 就可以了。`
       : `已婉拒挑戰「${data.goal}」。回到 LINE 就可以了。`);
@@ -125,8 +167,17 @@ async function handleGet(url: URL): Promise<Response> {
   if (a === "confirm") {
     const { data, error } = await db.rpc("lm_ch_confirm_token", { p_token: t });
     if (error) return text("系統忙碌，請稍後再試。", 500);
-    if (data?.error) return text(ERR[data.error] ?? "無法處理這個連結。", 400);
+    if (data?.error) {
+      // 別人已經確認過這天：一樣帶去看圖表。
+      if (data.error === "already_confirmed") {
+        const lmbView = await lmbViewFor(t);
+        if (lmbView) return lmbRedirect(lmbView, "already");
+      }
+      return text(ERR[data.error] ?? "無法處理這個連結。", 400);
+    }
     await sendNotes(data.notify);
+    const lmbView = await lmbViewFor(t);
+    if (lmbView) return lmbRedirect(lmbView, "confirm", data.day_no);
     return text(`已確認「${data.goal}」第 ${data.day_no} 天。回到 LINE 就可以了。`);
   }
   return text("連結不正確。", 400);
