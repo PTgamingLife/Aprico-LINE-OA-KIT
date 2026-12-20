@@ -2,7 +2,7 @@
 // 「發起挑戰」「加入挑戰」「打卡 3」「我的挑戰」「取消挑戰」和按鈕 lm_ch=...；所有人可用。
 // 「加入挑戰」：發起人在送出邀請後 24 小時內追加邀請串接的朋友，整組（含發起人）最多 10 人。
 // AI 草稿算 1 則（pico_take），會員／試用者另把這次 AI 費用記進 pico_ai_usage（purpose challenge），
-// 扣每月 AI 額度；打卡和查看不算。邀請和確認推播由 lm-challenge 發出。
+// 扣每月 AI 額度；打卡和查看不算。邀請和確認由 lm-challenge 排進推播佇列（ob_），在對方的早上或晚上時間送。
 // 發起到一半的狀態存在 public.lm_ch_drafts，30 分鐘後作廢。
 // 聊天自動打卡（lmAutoCard）：私訊或群組裡提到進行中挑戰的數字，先免費篩（有進行中挑戰、訊息有數字、
 // 今天還沒確認），符合才請 AI 判斷（記 purpose challenge_auto，扣每月額度，每人每天最多 LM_AUTO_DAILY 次），
@@ -421,10 +421,10 @@ async function lmPostback(p: string, uid: string, db: any, deps: LmDeps): Promis
     await lmDropDraft(db, uid);
     const names = (x.invitees ?? []).map((i: any) => i.name).join('、');
     const sent = Number(r.data.invites_sent ?? 0);
-    const miss = sent < (x.invitees ?? []).length ? '\n有邀請沒推播成功，可以直接跟朋友說一聲。' : '';
+    const miss = sent < (x.invitees ?? []).length ? '\n有邀請沒排進通知，可以直接跟朋友說一聲。' : '';
     return [
       lmText(
-        `✅ 邀請已送出給 ${names}。\n48 小時內有人接受，挑戰就會在 ${lmDayLabel(x.start_date)} 開始；沒人接受會自動取消並通知你。${miss}\n開始後每天打「打卡 數字」就好。\n24 小時內想再邀人，打「${LM_ADD}」（整組最多 ${LM_MAX_MEMBERS} 人）。`,
+        `✅ 邀請排好了，會在 ${names} 自己設定的早上或晚上時間送到。\n48 小時內有人接受，挑戰就會在 ${lmDayLabel(x.start_date)} 開始；沒人接受會自動取消並通知你。${miss}\n開始後每天打「打卡 數字」就好。\n24 小時內想再邀人，打「${LM_ADD}」（整組最多 ${LM_MAX_MEMBERS} 人）。`,
         [{ label: '我的挑戰', data: 'mine' }],
       ),
     ];
@@ -503,13 +503,13 @@ async function lmAddSend(uid: string, x: any, db: any, deps: LmDeps): Promise<an
   await lmDropDraft(db, uid);
   const names = (x.invitees ?? []).map((i: any) => i.name).join('、');
   const sent = Number(r.data.invites_sent ?? 0);
-  const miss = sent < (x.invitees ?? []).length ? '\n有邀請沒推播成功，可以直接跟朋友說一聲。' : '';
+  const miss = sent < (x.invitees ?? []).length ? '\n有邀請沒排進通知，可以直接跟朋友說一聲。' : '';
   const late =
     r.data.status === 'active'
       ? `\n挑戰已經開始（現在第 ${r.data.day_no} 天），晚加入的人前面的天數不算，7 天都確認才有 XP；邀請裡已經跟他們說了。`
       : '';
   return [
-    lmText(`✅ 已邀請 ${names} 加入「${x.goal}」，他們按接受就算加入。${late}${miss}`, [{ label: '我的挑戰', data: 'mine' }]),
+    lmText(`✅ 已邀請 ${names} 加入「${x.goal}」，邀請會在他們自己設定的早上或晚上時間送到，按接受就算加入。${late}${miss}`, [{ label: '我的挑戰', data: 'mine' }]),
   ];
 }
 
@@ -560,7 +560,7 @@ async function lmCheckin(uid: string, value: number, ch: string | null, db: any,
   const r = await lmCall('lm-challenge', { action: 'checkin', challenge_id: pick.id, member_id: uid, value }, deps.fetcher ?? fetch, 20000);
   if (!r.ok || r.data?.day_no == null) return [lmText(LM_CHECKIN_ERR[r.data?.error] ?? '打卡暫時記不起來，請稍後再試一次。')];
   const sent = Number(r.data.confirmers_notified ?? 0);
-  const tail = sent > 0 ? '已請確認的人在 24 小時內按確認，確認後才算數。' : '確認通知沒有送出去，可以直接請監督者或隊友確認。';
+  const tail = sent > 0 ? '確認通知會在確認的人早上或晚上的時間送到，36 小時內按確認才算數。' : '確認通知沒有送出去，可以直接請監督者或隊友確認。';
   // 群組裡不寫挑戰內容。
   if (brief) return [lmText(`✅ 記好了，第 ${r.data.day_no} 天。${tail}`)];
   return [

@@ -92,7 +92,7 @@ async function handle(msg: any, c: Conn, d: ServerDeps) {
         serverInfo: { name: 'pico', title: '皮可大腦（Aprico）', version: '0.2.0' },
         instructions:
           (await rules(d.db)) +
-          '\n\n寫入：平常用 pico_propose 提議（使用者在 LINE 按「記住」才寫入）；使用者開放寫入期間才能用 pico_write。不能刪除，保險箱永遠不開放。',
+          '\n\n寫入：平常用 pico_propose 提議（卡片在使用者的早上或晚上時間送到 LINE，按「記住」才寫入）；使用者開放寫入期間才能用 pico_write。不能刪除，保險箱永遠不開放。',
       });
     case 'ping':
       return rpcResult(id, {});

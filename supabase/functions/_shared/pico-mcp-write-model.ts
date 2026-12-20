@@ -4,7 +4,7 @@
 export const MEMORY_CATEGORIES = ['工作', '學習', '家庭', '健康', '興趣', '心情', '目標', '人際', '生活'] as const;
 
 export const MAX_ITEMS = 20; // 一次提議／一次開放寫入最多幾筆
-export const PROPOSALS_PER_DAY = 20; // 每個連線每天最多提議幾次（每次一則 LINE 推播）
+export const PROPOSALS_PER_DAY = 20; // 每個連線每天最多提議幾次（卡片排進推播佇列，早晚時間合併送）
 export const UNDO_HOURS = 24;
 export const WRITE_MINUTES = [15, 60] as const; // 另有「今天結束前」
 
@@ -134,7 +134,7 @@ export const WRITE_TOOLS = [
     name: 'pico_propose',
     title: '提議寫入皮可大腦',
     description:
-      '提議新增或修改使用者的行程、待辦、備忘、記憶或報告（不能刪除）。使用者會在 LINE 收到卡片，按「記住」才寫入。' +
+      '提議新增或修改使用者的行程、待辦、備忘、記憶或報告（不能刪除）。卡片不會馬上送，會在使用者自己設定的早上或晚上時間送到 LINE（每人每天最多兩次推播），使用者按「記住」才寫入。' +
       '分析結果（例：IG 現況）請用 report 存全文並附 3～5 句 highlights；報告只能寫統計數字。要帶 rules_version（pico_rules 的版本號）。',
     inputSchema: { type: 'object', properties: { rules_version: { type: 'integer' }, items: { type: 'array', items: ITEM_SCHEMA, maxItems: MAX_ITEMS } }, required: ['rules_version', 'items'], additionalProperties: false },
   },

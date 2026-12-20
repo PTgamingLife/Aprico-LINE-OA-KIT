@@ -5,6 +5,8 @@
 // 2026-12-19: copied into the repo from production v1, plus action "add" (「加入挑戰」).
 // 2026-12-20: 「接受」「確認」成功後 302 到網站上的挑戰圖表頁 challenge.html#lmb_v=<看板 token>；
 //   GET ?a=board&v=<看板 token> 回圖表 JSON（只給網站讀，CORS 限 LMB_ORIGIN）。看板 token 拿不到時照舊回一行字。
+// 2026-12-20: 通知和邀請不再馬上推播，排進推播佇列 public.ob_queue（ob_），在每人自己的早上或晚上時間
+//   和早安／明天行程一起送（每人每天最多兩次）；確認期限 36 小時。只有 selftest_push 仍馬上推給 OA 擁有者。
 // Not in deploy-functions.yml: deploy by hand (verify_jwt false).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -80,6 +82,14 @@ async function push(to: string, messages: unknown[]): Promise<boolean> {
   }
 }
 
+/** 排進推播佇列（ob_queue）：sec-tick 會在這個人的早上或晚上時間送出。 */
+async function obQueue(to: string, kind: string, messages: unknown[]): Promise<boolean> {
+  if (!isUid(to) || !messages.length) return false;
+  const { error } = await db.from("ob_queue").insert([{ to_user: to, kind, messages }]);
+  if (error) console.error("ob_queue insert failed", error.message);
+  return !error;
+}
+
 const link = (a: string, t: string) => `${SELF}?a=${a}&t=${t}`;
 
 function buttons(body: string, actions: { label: string; uri: string }[]) {
@@ -102,7 +112,7 @@ async function sendNotes(notes: Note[] | null | undefined) {
     const msg = n.kind === "confirm" && n.token
       ? buttons(n.text, [{ label: "確認", uri: link("confirm", n.token) }])
       : { type: "text", text: clip(n.text, 1000) };
-    if (await push(n.to, [msg])) sent++;
+    if (await obQueue(n.to, n.kind === "confirm" ? "lm_confirm" : "lm_note", [msg])) sent++;
   }
   return sent;
 }
@@ -120,7 +130,7 @@ function inviteBody(inv: { from_name: string; role: string }, goal: string, star
 async function sendInvites(invites: any[] | null | undefined, goal: string, startDate: string, dayNo?: number | null) {
   let sent = 0;
   for (const inv of invites ?? []) {
-    const ok = await push(inv.to, [buttons(inviteBody(inv, goal, startDate, dayNo), [
+    const ok = await obQueue(inv.to, "lm_invite", [buttons(inviteBody(inv, goal, startDate, dayNo), [
       { label: "接受", uri: link("accept", inv.token) },
       { label: "婉拒", uri: link("decline", inv.token) },
     ])]);
@@ -134,7 +144,7 @@ const ERR: Record<string, string> = {
   challenge_closed: "這個挑戰已經結束或取消了。",
   already_answered: "你已經回覆過這個邀請了。",
   already_confirmed: "這天已經確認過了。",
-  confirm_expired: "已超過 24 小時，這天不能再確認。",
+  confirm_expired: "已超過 36 小時，這天不能再確認。",
   not_active: "這個挑戰目前不在進行中。",
   not_confirmer: "你不是這個挑戰的確認者。",
 };

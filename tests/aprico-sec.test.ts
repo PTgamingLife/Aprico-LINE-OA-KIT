@@ -77,6 +77,7 @@ test('the organised day is validated before it is saved', () => {
 // A fake database for the tick: tables are arrays; filters are applied for real.
 function tickDb(tables: Record<string, any[]>, tick: string) {
   const log: any[] = [];
+  let nextId = 1000;
   const from = (table: string) => {
     const where: ((r: any) => boolean)[] = [];
     let mode = 'select',
@@ -86,7 +87,8 @@ function tickDb(tables: Record<string, any[]>, tick: string) {
       select: () => q,
       delete: () => ((mode = 'delete'), q),
       update: (v: any) => ((mode = 'update'), (patch = v), q),
-      insert: async (v: any[]) => (tables[table].push(...v.map((r) => ({ archived: false, ...r }))), log.push(['insert', table, v.length]), { error: null }),
+      insert: async (v: any[]) => ((tables[table] ??= []).push(...v.map((r) => ({ archived: false, id: nextId++, ...r }))), log.push(['insert', table, v.length]), { error: null }),
+      lte: (k: string, v: any) => (where.push((r) => r[k] <= v), q),
       eq: (k: string, v: any) => (where.push((r) => r[k] === v), q),
       neq: (k: string, v: any) => (where.push((r) => r[k] !== v), q),
       gte: (k: string, v: any) => (where.push((r) => r[k] >= v), q),
@@ -137,7 +139,10 @@ test('sec-tick: 整理 for everyone at their time; members get the summary, the 
   assert.ok(tables.pico_messages.every((m) => m.digested_at));
   assert.equal(tables.pico_events.filter((e) => e.title === '看牙醫').length, 2);
   const toU = pushed.filter((p) => p[0] === U).map((p) => p[1]).join('\n---\n');
-  assert.match(toU, /秘書幫你整理好了[\s\S]*看牙醫/);
+  // 推播佇列：整理結果和明天行程是同一則（22:00 剛好是他的晚上時間），定時提醒另外照時間送。
+  assert.equal(pushed.filter((p) => p[0] === U).length, 2);
+  assert.match(toU, /明天的行程：\n09:00 看牙醫[\s\S]*秘書幫你整理好了[\s\S]*看牙醫/);
+  assert.ok(tables.ob_queue.every((r) => r.sent_at));
   assert.match(toU, /提醒你：吃藥/);
   assert.match(toU, /明天的行程：\n09:00 看牙醫/); // 行事曆 晚上提醒, just organised
   assert.doesNotMatch(toU, /今天沒有行程/); // 行事曆 早上提醒 is off

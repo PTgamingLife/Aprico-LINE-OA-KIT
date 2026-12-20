@@ -7,6 +7,7 @@ import { apricoServiceClient, picoDbFor } from '../_shared/pico-db.ts';
 import { authServerMetadata, resourceMetadata } from '../_shared/pico-mcp-model.ts';
 import { approve, authorize, register, token } from '../_shared/pico-mcp-oauth.ts';
 import { mcp } from '../_shared/pico-mcp-server.ts';
+import { obQueue } from '../_shared/aprico-ob.ts';
 
 const CHANNEL_ID = '2012197506'; // LIFF 2012197506-Vmb4O5iT 的 LINE Login channel
 const PAGE_ORIGIN = 'https://ptgaminglife.github.io';
@@ -65,7 +66,8 @@ Deno.serve(async (req) => {
         owner,
         openaiKey: Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '',
         userDb: (id) => picoDbFor(service, id),
-        push: oauth.push,
+        // 提議卡、開放寫入結束摘要：排進推播佇列，在使用者自己的早上或晚上時間送（每人每天最多兩次）。
+        push: obQueue(service, 'pico_mcp'),
       });
     else res = new Response('Not Found', { status: 404 });
     return withHeaders(res, h);

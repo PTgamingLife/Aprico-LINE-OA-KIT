@@ -107,7 +107,7 @@ export async function applyItems(db: any, userId: string, conn: { id: number | n
   return results;
 }
 
-/** pico_propose：存成提議，推一張「記住／不要」卡片給本人。 */
+/** pico_propose：存成提議，「記住／不要」卡片排進推播佇列，在本人的早上或晚上時間送。 */
 export async function propose(db: any, push: Push, conn: WriteConn, args: any, now: number) {
   if (Number(args?.rules_version) !== (await rulesVersion(db))) return { error: `規則已更新，請先讀 pico_rules（目前版本 ${await rulesVersion(db)}）` };
   const c = cleanItems(args?.items, conn.scopes);
@@ -122,7 +122,7 @@ export async function propose(db: any, push: Push, conn: WriteConn, args: any, n
       { label: '不要', data: `pico_prop:${id}:n` },
     ]),
   ]).catch(() => {});
-  return { ok: true, proposal: id, status: 'pending', note: '已送到使用者的 LINE，等使用者按「記住」才會寫入。' };
+  return { ok: true, proposal: id, status: 'pending', note: '已排進使用者的 LINE 通知，會在使用者自己設定的早上或晚上時間送到；使用者按「記住」才會寫入。' };
 }
 
 /** pico_write：只在開放寫入期間，直接寫，每筆可復原。 */
