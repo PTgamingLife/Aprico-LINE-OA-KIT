@@ -27,6 +27,7 @@ export default defineConfig({
           'games',
           'connect',
           'pico',
+          'challenge',
         ].map((n) => [n, fileURLToPath(new URL(`./${n}.html`, import.meta.url))]),
       ),
     },
