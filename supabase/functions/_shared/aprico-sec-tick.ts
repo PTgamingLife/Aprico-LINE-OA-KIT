@@ -25,6 +25,16 @@ import { obCleanup, obFlush, obQueue, obWaiting } from './aprico-ob.ts';
 import { obDueAt } from './aprico-ob-model.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
+export type PushLog = { line_user_id: string; kind: 'morning' | 'night' | 'remind' | 'queue'; slot_at: string; sent_at: string; ok: boolean };
+/** 這輪的推播紀錄一次寫進 pico.pico_push_log；寫不進去也不影響推播。 */
+export async function savePushLog(db: any, rows: PushLog[]) {
+  if (!rows.length || typeof db?.rpc !== 'function') return;
+  try {
+    await db.rpc('pico_push_log_add', { p_rows: rows.slice(0, 2000) });
+  } catch {
+    /* 紀錄失敗不擋推播 */
+  }
+}
 const WEEK = '日一二三四五六';
 const MAX_USERS = 24; // organised per tick (each one AI call)
 
@@ -109,6 +119,19 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
   const paid = await paidMembers(db, slot.day);
   let organised = 0,
     pushed = 0;
+  // 推播紀錄（pico_push_log）：每次推播記誰、哪種、這輪的時段、成功與否，不存內容。用來算「準時送達」。
+  const slotAt = `${slot.day}T${slot.time}:00+08:00`;
+  const sentLog: PushLog[] = [];
+  const logged = (kind: PushLog['kind']): Push => async (to, messages) => {
+    let ok = false;
+    try {
+      const r: any = await push(to, messages);
+      ok = !(r && typeof r === 'object' && 'ok' in r && r.ok === false);
+      return r;
+    } finally {
+      sentLog.push({ line_user_id: to, kind, slot_at: slotAt, sent_at: new Date(Date.now()).toISOString(), ok });
+    }
+  };
 
   // 整理: kept messages of the people whose 整理時間 is now.
   const { data: waiting } = await db
@@ -161,6 +184,8 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
   // 提醒: members only — 行事曆 早上 (today) / 晚上 (tomorrow), 待辦備忘 早上, and each 定時提醒.
   // 早上、晚上的內容先放進 lead，最後和佇列一起，每人送一次。
   const lead = new Map<string, string[]>();
+  const morningIds = new Set<string>();
+  const nightIds = new Set<string>();
   const addLead = (id: string, text: string) => text && lead.set(id, [...(lead.get(id) ?? []), text]);
   if (pushTo.size) {
     const ids = [...pushTo];
@@ -186,6 +211,8 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     ]);
     const of = (rows: any[] | null, id: string) => (rows ?? []).filter((r) => r.line_user_id === id);
     const morning = [...new Set([...calMorning, ...todoMorning])];
+    for (const id of morning) morningIds.add(id);
+    for (const id of calNight) nightIds.add(id);
     // 收到的訊息: waiting items and answers ride along with the morning / evening reminder.
     const news = await inboxNews(db, [...new Set([...morning, ...calNight])], now).catch(() => new Map<string, string>());
     const withNews = (text: string, id: string) => [text, news.get(id) ?? ''].filter(Boolean).join('\n\n');
@@ -197,7 +224,7 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     for (const id of calNight) addLead(id, withNews(nightText(of(next, id)), id));
     // 定時提醒: the time the person chose themselves — sent at that time, not counted in the two.
     for (const r of (reminds ?? []).filter((r: any) => remindSlot(r.time) === slot.time)) {
-      await push(r.line_user_id, [{ type: 'text', text: `⏰ 提醒你：${r.title}` }]).catch(() => {});
+      await logged('remind')(r.line_user_id, [{ type: 'text', text: `⏰ 提醒你：${r.title}` }]).catch(() => {});
       pushed++;
     }
   }
@@ -205,7 +232,8 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
   // 早上／晚上這一則：lead ＋ 佇列（排隊的人只在自己的早上或晚上時間送），每人一次推播。
   const dueQueue = [...new Set(queued)].filter((id) => obDueAt(settings.get(id) ?? secSettings(null), slot.time));
   for (const id of new Set([...lead.keys(), ...dueQueue]))
-    pushed += await obFlush(db, push, id, (lead.get(id) ?? []).join('\n\n'), now).catch(() => 0);
+    pushed += await obFlush(db, logged(morningIds.has(id) ? 'morning' : nightIds.has(id) ? 'night' : 'queue'), id, (lead.get(id) ?? []).join('\n\n'), now).catch(() => 0);
   if (slot.time === '04:00') await obCleanup(db, now).catch(() => {});
+  await savePushLog(db, sentLog);
   return Response.json({ slot: slot.time, organised, pushed });
 }

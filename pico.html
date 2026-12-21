@@ -135,7 +135,7 @@
             <svg class="pk-line-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3C6.5 3 2 6.6 2 11c0 3.9 3.5 7.2 8.3 7.9.3.1.8.2.9.5.1.3.1.7 0 1l-.1.9c0 .3-.2 1 .9.5s5.9-3.5 8.1-6C21.4 14.3 22 12.7 22 11c0-4.4-4.5-8-10-8z"/></svg>
             加 LINE 好友，免費試用
           </a>
-          <div class="pk-stat">一般用戶每週交給皮可約<b>7</b>件事<sup>＊</sup></div>
+          <div class="pk-stat">一般用戶每週交給皮可約<b id="pk-stat-n">7</b>件事<sup>＊</sup></div>
           <div class="pk-note">免費試用・不用綁卡・不用下載 App</div>
         </div>
         <div class="pk-stage" aria-hidden="true">
@@ -231,8 +231,24 @@
       </section>
     </main>
 
-    <footer><span class="pk-foot-note"><sup>＊</sup>依 2026/11/24～12/20 皮可用戶紀錄統計，取每人每週記下的行程、待辦、提醒、備忘件數中位數，共 8 位用戶。</span>皮可秘書 · Aprico</footer>
+    <footer><span class="pk-foot-note" id="pk-stat-foot"><sup>＊</sup>依 2026/11/24～12/20 皮可用戶紀錄統計，取每人每週記下的行程、待辦、提醒、備忘件數中位數，共 8 位用戶。</span>皮可秘書 · Aprico</footer>
 
     <div class="pk-sticky"><a class="pk-btn" href="https://line.me/R/ti/p/@228srwlt" data-pk-cta="sticky">加 LINE 好友，免費試用</a></div>
+    <script>
+      // 成效數字：最近一週有記事的人滿 10 位才換成自動數字；讀不到或樣本不夠就留著上面寫死的數字。
+      (function () {
+        fetch('https://pcqdwmxlsvfsaofmzcrx.supabase.co/functions/v1/line-oa-kit-studio', {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'pico_stats' }),
+        }).then(function (r) { return r.ok ? r.json() : null; }).then(function (s) {
+          if (!s || s.ready !== true || !(Number(s.median) > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(String(s.week))) return;
+          var n = Math.round(Number(s.median)), users = Math.round(Number(s.users));
+          var from = new Date(s.week + 'T00:00:00Z'), to = new Date(from.getTime() + 6 * 86400000);
+          var d = function (x) { return (x.getUTCMonth() + 1) + '/' + x.getUTCDate(); };
+          document.getElementById('pk-stat-n').textContent = String(n);
+          var foot = document.getElementById('pk-stat-foot');
+          foot.lastChild.textContent = '依上週（' + d(from) + '～' + d(to) + '）皮可用戶紀錄統計，取每人記下的行程、待辦、提醒、備忘件數中位數，共 ' + users + ' 位用戶。';
+        }).catch(function () {});
+      })();
+    </script>
   </body>
 </html>
