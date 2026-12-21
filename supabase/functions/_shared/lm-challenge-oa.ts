@@ -7,6 +7,7 @@
 // 聊天自動打卡（lmAutoCard）：私訊或群組裡提到進行中挑戰的數字，先免費篩（有進行中挑戰、訊息有數字、
 // 今天還沒確認），符合才請 AI 判斷（記 purpose challenge_auto，扣每月額度，每人每天最多 LM_AUTO_DAILY 次），
 // 判斷是就跳確認卡；按「記進去」等於打卡，只有本人按得動。
+// 「我的挑戰」卡片下方有「看圖表」按鈕（最多 3 個），開 challenge.html；看板 token 由 lm_ch_board_issue 發。
 import { shareFriends } from './aprico-sec-share.ts';
 import { logUsage } from './pico-brain.ts';
 import { claudeText } from './metered-text.ts';
@@ -30,6 +31,10 @@ const LM_SKY = '#E4E8FF';
 const LM_INK = '#2B2A4A';
 const LM_PAPER = '#FFFFFF';
 const LM_BLUE = '#5B6CFF';
+/** 挑戰圖表頁（challenge.html）；「我的挑戰」的「看圖表」按鈕開這裡，看板 token 放在 # 後面。 */
+export const LMB_PAGE = 'https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/challenge.html';
+/** 「我的挑戰」最多放幾個「看圖表」按鈕。 */
+const LMB_MAX_BUTTONS = 3;
 /** lm-challenge-ai 沒回 usage 時的估計（Sonnet、effort low，一份草稿約 NT$0.35）。 */
 export const LM_DRAFT_MODEL = 'claude-sonnet-5-5';
 export const LM_DRAFT_USAGE = { input_tokens: 1500, output_tokens: 800 };
@@ -60,7 +65,9 @@ function lmQuick(quick?: LmButton[]) {
   };
 }
 
-function lmCard(title: string, body: string, buttons: LmButton[] = [], quick?: LmButton[], uri?: { label: string; uri: string }) {
+type LmUri = { label: string; uri: string };
+function lmCard(title: string, body: string, buttons: LmButton[] = [], quick?: LmButton[], uri?: LmUri | LmUri[]) {
+  const uris = uri ? (Array.isArray(uri) ? uri : [uri]) : [];
   const footer = [
     ...buttons.map((b) => ({
       type: 'button',
@@ -69,7 +76,7 @@ function lmCard(title: string, body: string, buttons: LmButton[] = [], quick?: L
       height: 'sm',
       action: { type: 'postback', label: b.label.slice(0, 20), data: LM_POSTBACK + b.data, displayText: b.label },
     })),
-    ...(uri ? [{ type: 'button', style: 'primary', color: LM_BLUE, height: 'sm', action: { type: 'uri', label: uri.label, uri: uri.uri } }] : []),
+    ...uris.map((u) => ({ type: 'button', style: 'primary', color: LM_BLUE, height: 'sm', action: { type: 'uri', label: u.label.slice(0, 20), uri: u.uri } })),
   ];
   return {
     type: 'flex',
@@ -590,9 +597,17 @@ async function lmMine(uid: string, db: any, now: number): Promise<any[]> {
   if (!list.length)
     return [lmText('你目前沒有挑戰。打「發起挑戰」開始一個 7 天挑戰。')];
   const blocks: string[] = [];
+  const lmbCharts: { goal: string; uri: string }[] = [];
   for (const c of list) {
     const { data: v } = await db.rpc('lm_ch_view', { p_ch: c.id, p_viewer: uid });
     if (!v || v.error) continue;
+    // 「看圖表」：自己已接受的挑戰才發看板 token（只能看，挑戰結束 3 天後失效）。
+    const lmbMine = (v.members ?? []).some((m: any) => m.me && m.status === 'accepted');
+    if (lmbMine && lmbCharts.length < LMB_MAX_BUTTONS) {
+      const { data: lmbView } = await db.rpc('lm_ch_board_issue', { p_ch: c.id, p_member: uid });
+      if (typeof lmbView === 'string' && /^[0-9a-f]{48}$/.test(lmbView))
+        lmbCharts.push({ goal: String(c.goal ?? ''), uri: `${LMB_PAGE}#lmb_v=${lmbView}` });
+    }
     const dayNo = Math.min(7, Math.max(0, lmDaysBetween(c.start_date, today) + 1));
     const state =
       c.status === 'pending'
@@ -623,8 +638,12 @@ async function lmMine(uid: string, db: any, now: number): Promise<any[]> {
     blocks.push(lines.join('\n'));
   }
   if (!blocks.length) return [lmText('你目前沒有挑戰。打「發起挑戰」開始一個 7 天挑戰。')];
+  const lmbButtons = lmbCharts.map((x) => ({
+    label: lmbCharts.length === 1 ? '📈 看圖表' : `📈 ${x.goal}`,
+    uri: x.uri,
+  }));
   return [
-    lmCard('📊 我的挑戰', `${blocks.join('\n\n')}\n\n✅ 已確認　⏳ 等確認　・ 沒打卡\n每天打「打卡 數字」記錄。`),
+    lmCard('📊 我的挑戰', `${blocks.join('\n\n')}\n\n✅ 已確認　⏳ 等確認　・ 沒打卡\n每天打「打卡 數字」記錄。`, [], undefined, lmbButtons),
   ];
 }
 
