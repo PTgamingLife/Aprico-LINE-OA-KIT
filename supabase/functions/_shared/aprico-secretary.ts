@@ -25,6 +25,8 @@ import { picoAct } from './aprico-sec-pico-act.ts';
 import { GUIDE_INSTRUCTIONS, isHowTo, PICO_GUIDE } from './pico-guide.ts';
 import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
+import { isShortVoice, transcribe, voiceToRecords, voiceUsd } from './aprico-sec-voice.ts';
+import { applyStash, STASH_PREFIX, stashCard, stashKinds } from './aprico-sec-stash.ts';
 import { lmAutoCard, lmChallengeOA } from './lm-challenge-oa.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 
@@ -220,6 +222,11 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     await reply({ type: 'text', text: await applyEdit(deps.db, userId, String(event.postback.data), deps.now?.() ?? Date.now()) });
     return true;
   }
+  // 「全部收進庫存」/「不要」 on the 收進庫存 card (aprico-sec-stash.ts): only the friend's own 待辦／備忘.
+  if (event.type === 'postback' && String(event.postback?.data ?? '').startsWith(STASH_PREFIX)) {
+    await reply({ type: 'text', text: await applyStash(deps.db, userId, String(event.postback.data), deps.now?.() ?? Date.now()) });
+    return true;
+  }
   // 「卜卦」 (only by typing it) and its 搖一爻 button: 付費會員, one hexagram a day, not counted, no AI.
   const iching = await secIching(event, userId, deps.db, deps.now?.() ?? Date.now(), (t, b) => card(t, b, { button: { label: '打開會員中心', uri: MEMBER_URL } }));
   if (iching) return (await reply(iching), true);
@@ -228,7 +235,26 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   if (lm) return (await reply(lm), true);
   if (event.type === 'message' && event.message?.type === 'text' && deps.aiKey)
     auto = lmAutoCard(deps.db, userId, String(event.message.text ?? ''), { aiKey: deps.aiKey, now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher }).catch(() => null);
-  // A voice message longer than a minute becomes a short video (aprico-sv.ts); shorter ones are not ours.
+  // 未滿 1 分鐘的語音：皮可聽寫成文字，馬上整理成行程或待辦（aprico-sec-voice.ts）。沒額度就不聽寫。
+  if (isShortVoice(event)) {
+    if (!deps.whisperKey || !deps.audio) return (await reply(card('🎙️ 暫時聽不了語音', '請改用文字傳給我。')), true);
+    const peek = (await deps.db.rpc('pico_take', { p_user: userId, p_commit: false })).data;
+    if (!peek?.allowed) return (await reply(limitCard(peek ?? { kind: 'busy' })), true);
+    const got = await deps.audio(String(event.message.id ?? '')).catch(() => null);
+    const heard = got ? await transcribe(got, deps.whisperKey, deps.fetcher ?? fetch) : null;
+    if (!heard) return (await reply(card('🎙️ 語音暫時聽不了', '請再傳一次，或改用文字。這一則不會扣次數。')), true);
+    await deps.db
+      .from('pico_ai_usage')
+      .insert([{ line_user_id: userId, purpose: 'voice', model: 'whisper-1', input_tokens: 0, output_tokens: 0, usd: voiceUsd(heard.seconds || Number(event.message.duration) / 1000) }])
+      .then(() => {}, () => {});
+    if (!heard.text) return (await reply(card('🎙️ 沒聽出內容', '這段語音聽不出字，請在安靜的地方再錄一次，或改用文字。')), true);
+    const done = await voiceToRecords(deps.db, deps.aiKey, userId, heard.text, deps.now?.() ?? Date.now(), deps.fetcher ?? fetch, deps.brain);
+    if (!done) return (await reply(card('秘書暫時沒聽清楚', '請再傳一次。這一則不會扣次數。')), true);
+    await deps.db.rpc('pico_take', { p_user: userId, p_commit: true });
+    await reply(card(done.title, done.body, { chips: ['行事曆'] }));
+    return true;
+  }
+  // A voice message of a minute or more becomes a short video (aprico-sv.ts).
   if (event.type === 'message' && event.message?.type === 'audio')
     return svFromLine(event, userId, deps.db, {
       aiKey: deps.aiKey,
@@ -300,6 +326,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     await reply(todoCard(data ?? []));
     return true;
   }
+  // 「把待辦收進庫存」「任務待辦都可以庫存起來了」: a card listing them; nothing moves until it is tapped (free, no AI).
+  const stash = image ? null : stashKinds(text);
+  if (stash) return (await reply(await stashCard(deps.db, userId, stash, now)), true);
   // The operator can try everything as a new friend: 「測試導覽」 makes the next 15 messages
   // (the tour, then the 10 free ones) behave like a new free friend's, without touching the
   // subscription or the allowance, and without being sent to their own OA. 「結束測試」 stops it.
