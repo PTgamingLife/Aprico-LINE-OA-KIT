@@ -25,7 +25,7 @@ import { picoAct } from './aprico-sec-pico-act.ts';
 import { GUIDE_INSTRUCTIONS, isHowTo, PICO_GUIDE } from './pico-guide.ts';
 import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
-import { isShortVoice, transcribe, voiceUsd } from './aprico-sec-voice.ts';
+import { isShortVoice, transcribe, voiceToRecords, voiceUsd } from './aprico-sec-voice.ts';
 import { lmAutoCard, lmChallengeOA } from './lm-challenge-oa.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 
@@ -229,14 +229,11 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   if (lm) return (await reply(lm), true);
   if (event.type === 'message' && event.message?.type === 'text' && deps.aiKey)
     auto = lmAutoCard(deps.db, userId, String(event.message.text ?? ''), { aiKey: deps.aiKey, now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher }).catch(() => null);
-  // 未滿 1 分鐘的語音：皮可聽寫成文字，當成那句話處理（aprico-sec-voice.ts）。沒額度就不聽寫。
+  // 未滿 1 分鐘的語音：皮可聽寫成文字，馬上整理成行程或待辦（aprico-sec-voice.ts）。沒額度就不聽寫。
   if (isShortVoice(event)) {
     if (!deps.whisperKey || !deps.audio) return (await reply(card('🎙️ 暫時聽不了語音', '請改用文字傳給我。')), true);
-    if (!(deps.operator && userId === deps.operator)) {
-      const peek = (await deps.db.rpc('pico_take', { p_user: userId, p_commit: false })).data;
-      const pico = await picoState(deps.db, userId, deps.now?.() ?? Date.now());
-      if (!(pico.open && !picoCounts(pico.units)) && !peek?.allowed) return (await reply(limitCard(peek ?? { kind: 'busy' })), true);
-    }
+    const peek = (await deps.db.rpc('pico_take', { p_user: userId, p_commit: false })).data;
+    if (!peek?.allowed) return (await reply(limitCard(peek ?? { kind: 'busy' })), true);
     const got = await deps.audio(String(event.message.id ?? '')).catch(() => null);
     const heard = got ? await transcribe(got, deps.whisperKey, deps.fetcher ?? fetch) : null;
     if (!heard) return (await reply(card('🎙️ 語音暫時聽不了', '請再傳一次，或改用文字。這一則不會扣次數。')), true);
@@ -245,11 +242,11 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
       .insert([{ line_user_id: userId, purpose: 'voice', model: 'whisper-1', input_tokens: 0, output_tokens: 0, usd: voiceUsd(heard.seconds || Number(event.message.duration) / 1000) }])
       .then(() => {}, () => {});
     if (!heard.text) return (await reply(card('🎙️ 沒聽出內容', '這段語音聽不出字，請在安靜的地方再錄一次，或改用文字。')), true);
-    const said = { type: 'text', text: `🎙️ 我聽到：「${heard.text}」` };
-    return secretaryGateway(
-      { ...event, message: { id: event.message.id, type: 'text', text: heard.text } },
-      { ...deps, reply: (token, m) => deps.reply(token, [said, ...m].slice(0, 5)) },
-    );
+    const done = await voiceToRecords(deps.db, deps.aiKey, userId, heard.text, deps.now?.() ?? Date.now(), deps.fetcher ?? fetch, deps.brain);
+    if (!done) return (await reply(card('秘書暫時沒聽清楚', '請再傳一次。這一則不會扣次數。')), true);
+    await deps.db.rpc('pico_take', { p_user: userId, p_commit: true });
+    await reply(card(done.title, done.body, { chips: ['行事曆'] }));
+    return true;
   }
   // A voice message of a minute or more becomes a short video (aprico-sv.ts).
   if (event.type === 'message' && event.message?.type === 'audio')
