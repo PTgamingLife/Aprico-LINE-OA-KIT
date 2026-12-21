@@ -380,7 +380,10 @@ test('an ordinary photo: 皮可 chats about it, counts one message, and keeps it
 
 test('「整理」 organises the kept messages now, without counting a message', async () => {
   const f = fixture([]);
-  const waiting = [{ id: 7, line_user_id: U, text: '明天九點看牙醫', created_at: '2026-11-24T03:00:00Z' }];
+  const waiting = [
+    { id: 7, line_user_id: U, text: '明天九點看牙醫', created_at: '2026-11-24T03:00:00Z' },
+    { id: 8, line_user_id: U, text: '記得繳停車費', created_at: '2026-11-24T03:01:00Z' },
+  ];
   const from = f.db.from;
   (f.db as any).from = (table: string) => {
     const q: any = from(table);

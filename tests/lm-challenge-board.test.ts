@@ -62,3 +62,11 @@ test('lm-challenge：接受／確認成功後轉到圖表頁，token 放在 # �
   assert.match(src, /"Access-Control-Allow-Origin": LMB_ORIGIN/);
   assert.match(src, /db\.rpc\("lm_ch_board", \{ p_view: lmbV \}\)/);
 });
+
+test('圖表頁不會把空的橫幅印成「null」（從「看圖表」打開時沒有橫幅）', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/challenge-board.js', import.meta.url), 'utf8');
+  const call = src.slice(src.indexOf('lmbRoot.replaceChildren('), src.indexOf('function lmbMessage'));
+  assert.doesNotMatch(call, /:\s*null\s*,/);
+  assert.match(call, /\.\.\.\(banner \?/);
+});

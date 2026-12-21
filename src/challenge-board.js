@@ -137,7 +137,8 @@ function lmbRender(m, changed, note, stamp) {
   const banner = lmbBanner(note);
   const card = (title, ...kids) => lmbEl('section', { class: 'lmb-card' }, lmbEl('h2', {}, title), ...kids);
   lmbRoot.replaceChildren(
-    banner ? lmbEl('p', { class: 'lmb-banner' }, banner) : null,
+    // replaceChildren 會把 null 印成文字「null」：沒有橫幅（從「看圖表」打開）就不放。
+    ...(banner ? [lmbEl('p', { class: 'lmb-banner' }, banner)] : []),
     lmbEl('header', { class: 'lmb-head' },
       lmbEl('p', { class: 'lmb-kicker' }, '🏁 7 天挑戰'),
       lmbEl('h1', {}, m.goal),
