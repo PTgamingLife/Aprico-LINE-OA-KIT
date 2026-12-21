@@ -50,7 +50,7 @@ export async function pictureTurn(
   await evdRemember(deps.db, userId, evd.dup, deps.now?.() ?? Date.now());
   const again = evd.dup.length ? `\n\n${evdNote(evd.dup)}` : '';
   const take = await commit();
-  const left = take?.kind === 'free' && Number.isInteger(take.left) ? `\n\n免費還剩 ${take.left} 則。` : '';
+  const left = take?.kind === 'free' && Number.isInteger(take.left) ? `\n\n這週的免費額度還剩 ${take.left}%。` : '';
   const now = deps.now?.() ?? Date.now();
   // 追問：10 分鐘內帶著照片描述，並開著皮可聊天（這張圖已算一則，接下來照皮可聊天計次）。
   if (read.about) {

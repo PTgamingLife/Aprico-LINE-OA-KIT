@@ -115,7 +115,7 @@ test('questions about price, trial, reminders and other assistants are recognise
 test('the facts are always given (price, trial, reminders, cancelling, other assistants) and match the product', async () => {
   const { PICO_FACTS, FACTS_INSTRUCTIONS } = await import('../supabase/functions/_shared/pico-guide.ts');
   const { TOUR_SUMMARY } = await import('../supabase/functions/_shared/aprico-tour.ts');
-  for (const w of ['NT$180', '3 天免費試用', '10 則免費訊息', '會員才有推播', '不會在每個行程開始前', '確認刪除', '不批評']) assert.ok(PICO_FACTS.includes(w), w);
+  for (const w of ['NT$180', '3 天免費試用', '每週有一點免費額度', '會員才有推播', '不會在每個行程開始前', '確認刪除', '不批評']) assert.ok(PICO_FACTS.includes(w), w);
   assert.match(TOUR_SUMMARY, /3 天免費試用/);
   assert.match(TOUR_SUMMARY, /NT\$180/);
   assert.match(FACTS_INSTRUCTIONS, /never criticise/);
@@ -183,7 +183,7 @@ test('自己的方案：「我現在到期日到幾號？」 gets this user\'s o
   const now = Date.parse('2026-12-21T16:00:00Z');
   assert.match(accountFacts({ paid: true, paidUntil: '2027-01-20', monthPct: 80, dayPct: 90, now }), /會員到期：2027\/01\/20/);
   assert.match(accountFacts({ kind: 'trial', trialUntil: '2026-12-24T16:00:00Z', dayPct: 70, now }), /試用到期：2026\/12\/25（週五）00:00/);
-  assert.match(accountFacts({ kind: 'free', left: 4, now }), /免費訊息還剩 4 則/);
+  assert.match(accountFacts({ kind: 'free', left: 4, now }), /本週免費額度還剩約 4%/);
   // Through the gateway: the plan is read for this user and goes to the AI; the answer comes at once.
   const f = fixture(member());
   const rpcs: any[] = [];

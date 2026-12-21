@@ -169,7 +169,7 @@ test('when the AI fails nothing is counted; when the allowance is used up the AI
   let called = false;
   await secretaryGateway(msg('再一則'), g.deps(async () => ((called = true), new Response('{}'))));
   assert.equal(called, false);
-  assert.match(JSON.stringify(g.sent[0]), /免費 10 則用完了/);
+  assert.match(JSON.stringify(g.sent[0]), /這週的免費額度用完了[\s\S]*下週一會再補滿/);
   assert.match(JSON.stringify(g.sent[0]), /member\.html/);
 });
 
@@ -260,7 +260,7 @@ test('the operator tries everything as a new friend with 「測試導覽」: 15 
   await secretaryGateway(msg('明天九點看牙醫'), deps());
   assert.equal(tour, 9);
   assert.deepEqual(f.saved, [{ line_user_id: U, text: '明天九點看牙醫' }]); // kept for 整理時間
-  assert.match(JSON.stringify(f.sent), /免費還剩 9 則/);
+  assert.match(JSON.stringify(f.sent), /這週的免費額度還剩 9%/);
   // 「結束測試」 stops it; afterwards the account is itself again.
   await secretaryGateway(msg('結束測試'), deps());
   assert.equal(tour, 0);
@@ -270,7 +270,7 @@ test('the operator tries everything as a new friend with 「測試導覽」: 15 
   // Anyone else typing the words is an ordinary message.
   const g = fixture([{ allowed: false, kind: 'free', left: 0 }]);
   await secretaryGateway(msg('測試導覽'), { ...g.deps(), operator: 'U' + 'c'.repeat(32) });
-  assert.match(JSON.stringify(g.sent), /免費 10 則用完了/);
+  assert.match(JSON.stringify(g.sent), /這週的免費額度用完了[\s\S]*下週一會再補滿/);
 });
 
 test('on a course day the free five messages are paused: a hint card, nothing counted, no AI', async () => {
@@ -312,7 +312,7 @@ test('after the tour: a message is kept for 整理時間 and counted; a question
   assert.deepEqual(f.saved, [{ line_user_id: U, text: '明天九點看牙醫' }]);
   assert.deepEqual(f.calls.map((c) => c[1].p_commit), [false, true]);
   assert.match(JSON.stringify(f.sent), /22:00 會幫你整理/);
-  assert.match(JSON.stringify(f.sent), /免費還剩 9 則/);
+  assert.match(JSON.stringify(f.sent), /這週的免費額度還剩 9%/);
   // A question is answered now from what was saved, without the tour.
   const q = fixture([{ allowed: true, kind: 'free', left: 9, used: 6 }, { allowed: true, kind: 'free', left: 8, used: 7 }]);
   await secretaryGateway(msg('我明天有什麼事？'), q.deps(ai(turn({ kind: 'ask', reply: '明天 09:00 看牙醫。' }))));
@@ -322,7 +322,7 @@ test('after the tour: a message is kept for 整理時間 and counted; a question
   const t = fixture([{ allowed: true, kind: 'free', left: 11, used: 4 }, { allowed: true, kind: 'free', left: 10, used: 5 }]);
   await secretaryGateway(msg('我這週有什麼事？'), t.deps(ai(turn({ kind: 'ask', reply: '週五開會。' }))));
   assert.match(JSON.stringify(t.sent), /五項功能都試過了/);
-  assert.match(JSON.stringify(t.sent), /3 天免費試用.*10 則免費訊息/);
+  assert.match(JSON.stringify(t.sent), /3 天免費試用.*每週還有一點免費額度/);
 });
 
 const pic = { type: 'message', replyToken: 'r', source: { type: 'user', userId: U }, message: { type: 'image', id: '123456' } };
@@ -346,7 +346,7 @@ test('a picture after the tour is read at once, saved and counted; during the to
   assert.match(JSON.stringify(f.sent), /皮可看一下/);
   assert.deepEqual(f.saved.map((r) => [r.kind, r.day, r.time, r.title]), [['event', '2026-12-09', '19:00', '價值共識 （示範：世華）']]);
   assert.deepEqual(f.calls.map((c) => c[1].p_commit), [false, true]);
-  assert.match(JSON.stringify(f.pushed), /12 月課表[\s\S]*價值共識[\s\S]*免費還剩 7 則/);
+  assert.match(JSON.stringify(f.pushed), /12 月課表[\s\S]*價值共識[\s\S]*這週的免費額度還剩 7%/);
   // Unreadable: not counted.
   const g = fixture([{ allowed: true, kind: 'member', left: 19, used: 0 }]);
   await secretaryGateway(pic, { ...g.deps(async () => new Response('{}', { status: 500 })), content: async () => ({ type: 'image/png', data: 'AA==' }) });
@@ -371,7 +371,7 @@ test('an ordinary photo: 皮可 chats about it, counts one message, and keeps it
   assert.match(JSON.stringify(seen), /ordinary photo/); // the AI is told it may be a photo
   assert.deepEqual(f.saved, []); // nothing saved to the calendar
   assert.deepEqual(f.calls.map((c) => c[1].p_commit), [false, true]); // one message
-  assert.match(JSON.stringify(f.pushed), /好療癒的多肉[\s\S]*10 分鐘內可以接著問[\s\S]*免費還剩 7 則/);
+  assert.match(JSON.stringify(f.pushed), /好療癒的多肉[\s\S]*10 分鐘內可以接著問[\s\S]*這週的免費額度還剩 7%/);
   const u = updates.find(([t, v]) => t === 'pico_users' && v.pico_photo);
   assert.equal(u[1].pico_photo, '白色陶盆裡的一盆綠色多肉植物，放在窗邊。');
   assert.equal(u[1].pico_units, 1);
