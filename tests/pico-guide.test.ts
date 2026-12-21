@@ -175,3 +175,32 @@ test('費用分兩次：the first time someone asks about cost there is no price
   await secretaryGateway(msg('那你們怎麼收費？'), g.deps);
   assert.match(g.bodies[0], /NT\$180/);
 });
+
+test('自己的方案：「我現在到期日到幾號？」 gets this user\'s own plan, with the date', async () => {
+  const { accountFacts, isAccountAsk } = await import('../supabase/functions/_shared/pico-guide.ts');
+  for (const t of ['我現在到期日到幾號？', '我的試用到什麼時候', '我還剩多少額度', '我是會員嗎？']) assert.equal(isAccountAsk(t), true, t);
+  for (const t of ['明天下午三點開會', '記得續費健身房', '週五到期的報告要交', '我的報告週五到期']) assert.equal(isAccountAsk(t), false, t);
+  const now = Date.parse('2026-12-21T16:00:00Z');
+  assert.match(accountFacts({ paid: true, paidUntil: '2027-01-20', monthPct: 80, dayPct: 90, now }), /會員到期：2027\/01\/20/);
+  assert.match(accountFacts({ kind: 'trial', trialUntil: '2026-12-24T16:00:00Z', dayPct: 70, now }), /試用到期：2026\/12\/25（週五）00:00/);
+  assert.match(accountFacts({ kind: 'free', left: 4, now }), /免費訊息還剩 4 則/);
+  // Through the gateway: the plan is read for this user and goes to the AI; the answer comes at once.
+  const f = fixture(member());
+  const rpcs: any[] = [];
+  const rpc0 = f.deps.db.rpc;
+  (f.deps.db as any).rpc = async (name: string, a: any) => {
+    rpcs.push([name, a]);
+    if (name === 'line_oa_kit_quota_status') return { data: { paid: true, paidUntil: '2027-01-20', percentLeft: 77 } };
+    if (name === 'pico_user') return { data: { trial_until: null } };
+    return rpc0(name);
+  };
+  await secretaryGateway(msg('我現在到期日到幾號'), f.deps);
+  assert.ok(rpcs.some(([n, a]) => n === 'line_oa_kit_quota_status' && a.p_subject === U));
+  assert.match(f.bodies[0], /會員到期：2027\/01\/20/);
+  assert.match(f.bodies[0], /本月 AI 額度還剩約 77%/);
+  assert.match(JSON.stringify(f.sent), /秘書的回答/);
+  // An ordinary question does not read the plan.
+  const g = fixture(member());
+  await secretaryGateway(msg('我這週有什麼事？'), g.deps);
+  assert.doesNotMatch(g.bodies[0], /會員到期/);
+});

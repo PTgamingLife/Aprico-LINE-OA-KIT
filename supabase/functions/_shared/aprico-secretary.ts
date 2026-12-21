@@ -22,7 +22,7 @@ import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } f
 import { sendShare } from './aprico-sec-share.ts';
 import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
 import { picoAct } from './aprico-sec-pico-act.ts';
-import { FACTS_INSTRUCTIONS, GUIDE_INSTRUCTIONS, hasPrice, isHowTo, isPriceAsk, noPrice, PICO_FACTS, PICO_GUIDE, PRICE_FIRST_INSTRUCTIONS, PRICE_FIRST_REPLY } from './pico-guide.ts';
+import { ACCOUNT_INSTRUCTIONS, accountFacts, FACTS_INSTRUCTIONS, GUIDE_INSTRUCTIONS, hasPrice, isAccountAsk, isHowTo, isPriceAsk, noPrice, PICO_FACTS, PICO_GUIDE, PRICE_FIRST_INSTRUCTIONS, PRICE_FIRST_REPLY } from './pico-guide.ts';
 import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
 import { isShortVoice, transcribe, voiceToRecords, voiceUsd } from './aprico-sec-voice.ts';
@@ -118,6 +118,25 @@ export const greeting = () => [
 ];
 
 export const PICO_WORD = '皮可';
+/** 本人的方案（會員中心同樣的來源：pico_user、line_oa_kit_quota_status、pico_take），測試模式不查。 */
+async function accountOf(db: any, userId: string, peek: any, now: number, testing: boolean) {
+  if (testing) return '';
+  const [{ data: user }, { data: quota }] = await Promise.all([
+    db.rpc('pico_user', { p_user: userId }),
+    db.rpc('line_oa_kit_quota_status', { p_subject: userId }),
+  ]);
+  const num = (v: unknown) => (Number.isFinite(Number(v)) && v !== null && v !== undefined ? Number(v) : null);
+  return accountFacts({
+    kind: peek?.kind,
+    left: num(peek?.left) ?? undefined,
+    dayPct: num(peek?.day_pct),
+    monthPct: quota?.paid ? (num(quota?.percentLeft) ?? num(peek?.month_pct)) : null,
+    trialUntil: user?.trial_until ?? null,
+    paid: quota?.paid === true,
+    paidUntil: quota?.paid === true ? (quota.paidUntil ?? null) : null,
+    now,
+  });
+}
 /** 看起來是要改、刪已經有的行程（「取消12/25 15:00 開會」「把明天的看牙醫改到後天」）；挑戰、訂閱、會員另有地方處理。 */
 export const editLike = (text: string) =>
   !/挑戰|訂閱|會員|提醒/.test(text) &&
@@ -480,7 +499,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   // 問皮可自己的用法（「群組要說什麼」）也馬上回答，不等整理時間。
   const howTo = isHowTo(text);
-  let kind: 'record' | 'question' = isQuestion(text) || howTo ? 'question' : 'record';
+  let kind: 'record' | 'question' = isQuestion(text) || howTo || isAccountAsk(text) ? 'question' : 'record';
   // 皮可大腦：有 AI 回覆的訊息（皮可聊天、提問）回覆前先查。
   let rec: Recall | null = null;
   if (pico.open) {
@@ -532,16 +551,19 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     ? await deps.db.from('pico_users').select('price_asked_at').eq('line_user_id', userId).limit(1).maybeSingle()
     : { data: { price_asked_at: 'n/a' } };
   const firstPrice = !priced?.price_asked_at;
+  // 問自己的方案、到期日、剩多少：只查本人的（同會員中心的來源），寫成固定的中文給 AI。
+  const account = isAccountAsk(text) ? await accountOf(deps.db, userId, peek, now, !!testing).catch(() => '') : '';
   if (deps.brain && asking && !rec) rec = await recall(deps.db, deps.brain, userId, text);
   const ask = brainAsk(
     {
       // 皮可的基本資料（價格、試用、提醒）一律帶，答案才不會前後不一；完整使用說明只在問用法時帶（pico-guide.ts）。
-      instructions: TOUR_INSTRUCTIONS + FACTS_INSTRUCTIONS + (howTo ? GUIDE_INSTRUCTIONS : '') + (firstPrice ? PRICE_FIRST_INSTRUCTIONS : ''),
+      instructions: TOUR_INSTRUCTIONS + FACTS_INSTRUCTIONS + (account ? ACCOUNT_INSTRUCTIONS : '') + (howTo ? GUIDE_INSTRUCTIONS : '') + (firstPrice ? PRICE_FIRST_INSTRUCTIONS : ''),
       input: {
         today: `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`,
         message: text,
         records,
         facts: firstPrice ? noPrice(PICO_FACTS) : PICO_FACTS,
+        ...(account ? { account } : {}),
         ...(howTo ? { guide: firstPrice ? noPrice(PICO_GUIDE) : PICO_GUIDE } : {}),
       },
       schema: TOUR_SCHEMA,

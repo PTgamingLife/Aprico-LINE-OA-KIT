@@ -74,6 +74,47 @@ export const PRICE_FIRST_INSTRUCTIONS =
   'it is free or what it costs, say in Traditional Chinese that they can try it free first for a set amount and buy ' +
   'later (「' + PRICE_FIRST_REPLY + '」); how long the free trial is may still be answered from facts.';
 
+/** 在問自己的方案、試用或會員到期日、剩餘額度（「我現在到期日到幾號？」「我還剩多少額度」）。 */
+export const isAccountAsk = (text: string) =>
+  /到期|幾號到|剩幾天|還剩|剩多少|剩下多少|額度|我的方案|什麼方案|哪個方案|我是會員|是不是會員|試用到|會員到|續費|續約|還能用|可以用到/.test(text) &&
+  !/^(記得|提醒我|幫我記)/.test(text) &&
+  // 「週五到期的報告要交」是待辦，不是問自己的方案
+  (/會員|試用|方案|額度|帳號|訂閱|皮可|秘書/.test(text) || (/我/.test(text) && /現在|還|幾號|多久|什麼時候|哪天/.test(text)));
+
+const tpe = (iso: unknown) => {
+  const ms = Date.parse(String(iso ?? ''));
+  if (!Number.isFinite(ms)) return '';
+  const d = new Date(ms + 8 * 3600 * 1000);
+  return `${d.getUTCFullYear()}/${d.getUTCMonth() + 1}/${d.getUTCDate()}（週${'日一二三四五六'[d.getUTCDay()]}）${d.toISOString().slice(11, 16)}`;
+};
+/**
+ * 這個人自己的方案資料，給 AI 回答「到期日」「剩多少」用。只放本人的（呼叫端用本人的 LINE id 查），
+ * 寫成固定格式的中文，不放任何識別碼。kind: free | trial | member（pico_take），paidUntil 是付費到期日。
+ */
+export function accountFacts(a: { kind?: string; left?: number; dayPct?: number | null; monthPct?: number | null; trialUntil?: string | null; paid?: boolean; paidUntil?: string | null; now: number }) {
+  const lines: string[] = [];
+  const trial = a.trialUntil && Date.parse(a.trialUntil) > a.now ? tpe(a.trialUntil) : '';
+  if (a.paid) {
+    lines.push('方案：付費會員（每天都能用秘書，會準時推播）。');
+    if (a.paidUntil) lines.push(`會員到期：${String(a.paidUntil).slice(0, 10).replace(/-/g, '/')}（到期後要續費才能繼續每天用）。`);
+    if (Number.isFinite(a.monthPct)) lines.push(`本月 AI 額度還剩約 ${a.monthPct}%。`);
+    if (Number.isFinite(a.dayPct)) lines.push(`今天的額度還剩約 ${a.dayPct}%。`);
+  } else if (a.kind === 'trial' || trial) {
+    lines.push('方案：免費試用中（還不是付費會員，試用期間不會推播）。');
+    if (trial) lines.push(`試用到期：${trial}。之後還有 10 則免費訊息，再來要成為會員才能每天用。`);
+    if (Number.isFinite(a.dayPct)) lines.push(`今天的額度還剩約 ${a.dayPct}%。`);
+  } else {
+    lines.push('方案：免費（不是付費會員，沒有試用中）。');
+    if (Number.isFinite(a.left)) lines.push(`免費訊息還剩 ${a.left} 則。`);
+    lines.push('沒有到期日；想每天用要成為會員。');
+  }
+  return lines.join('\n');
+}
+export const ACCOUNT_INSTRUCTIONS =
+  ' The input has account: this user\'s own plan, written by us from our records (not the user\'s words). A question ' +
+  'about their own plan, whether they are a member or on trial, when it ends (到期日), or how much is left is kind ask: ' +
+  'answer from account, with the exact date when it has one; never say you have no record of it.';
+
 export const FACTS_INSTRUCTIONS =
   ' The input always has facts: fixed product information about you, 皮可, written by us (not the user\'s data). ' +
   'When the message asks about you yourself — what 這個 / 你 / 你們 is, whether it is free, price, 試用 and how long, ' +
