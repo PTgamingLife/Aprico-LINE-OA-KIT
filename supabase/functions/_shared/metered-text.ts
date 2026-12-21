@@ -6,6 +6,8 @@ export const RUNTIME_MAX_USD = 0.01;
 export const QUOTA_MODEL = 'claude-sonnet-5-5';
 // 光球設定 (reading what the owner wants and planning pieces) needs more judgement: one model up.
 export const SMART_MODEL = 'claude-opus-5-5';
+// 皮可訊息分類（aprico-sec-route.ts）：只判斷這則要做什麼，用最便宜的模型。
+export const FAST_MODEL = 'claude-haiku-5-5';
 // US$ per token, the output cap, and the most one call may hold. The settle RPC prices by the
 // same model names, so a model must be added there before it is used here.
 const MODELS: Record<string, { input: number; output: number; cap: number; hold: number }> = {
@@ -31,13 +33,14 @@ export async function claudeText(
     images?: { type: string; data: string }[];
     /** A long input with a long answer (e.g. chat analysis): wait up to 90 s. */
     slow?: boolean;
-    /** SMART_MODEL for the few calls that need judgement; default is QUOTA_MODEL. */
+    /** SMART_MODEL for the few calls that need judgement, FAST_MODEL for sorting; default is QUOTA_MODEL. */
     model?: string;
   },
   maxTokens: number,
   fetcher: typeof fetch,
 ) {
   const smart = request.model === SMART_MODEL;
+  const fast = request.model === FAST_MODEL;
   const response = await fetcher('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -49,11 +52,12 @@ export async function claudeText(
     // Photo reports write ~2000 tokens; text calls stay short.
     signal: AbortSignal.timeout(smart ? 120000 : request.images?.length || request.slow ? 90000 : 30000),
     body: JSON.stringify({
-      model: smart ? SMART_MODEL : QUOTA_MODEL,
+      model: smart ? SMART_MODEL : fast ? FAST_MODEL : QUOTA_MODEL,
       max_tokens: maxTokens,
       // Short replies and extraction: no thinking, low effort keeps cost per message down.
       // The smart model decides for itself how much to think (it cannot be turned off there).
-      thinking: { type: smart ? 'adaptive' : 'between_tools' },
+      // Haiku has no between_tools; it turns thinking off with disabled (allowed at low effort).
+      thinking: { type: smart ? 'adaptive' : fast ? 'disabled' : 'between_tools' },
       output_config: {
         effort: smart ? 'medium' : 'low',
         ...(request.schema ? { format: { type: 'json_schema', schema: request.schema } } : {}),

@@ -137,8 +137,12 @@ export const cleanSources = (v: unknown, items: { ref: string }[]) => {
 };
 
 /** 一次呼叫的費用（美元）。 */
-export const usageUsd = (u: { input_tokens?: number; output_tokens?: number } | undefined) =>
-  Math.round(((Number(u?.input_tokens) || 0) * PRICE.input + (Number(u?.output_tokens) || 0) * PRICE.output) * 1e6) / 1e6;
+/** Per-token US$ by model (claude-sonnet-5-5 is PRICE). claude-haiku-5-5: $0.10 / $0.50 per MTok (prompts under 100K). */
+export const MODEL_PRICE: Record<string, { input: number; output: number }> = { 'claude-haiku-5-5': { input: 0.1e-6, output: 0.5e-6 } };
+export const usageUsd = (u: { input_tokens?: number; output_tokens?: number } | undefined, model = '') => {
+  const p = MODEL_PRICE[model] ?? PRICE;
+  return Math.round(((Number(u?.input_tokens) || 0) * p.input + (Number(u?.output_tokens) || 0) * p.output) * 1e6) / 1e6;
+};
 
 /** 存向量用的文字。 */
 export const embedText = (kind: Saved['kind'], r: any) =>
