@@ -50,7 +50,7 @@ export async function pictureTurn(
   await evdRemember(deps.db, userId, evd.dup, deps.now?.() ?? Date.now());
   const again = evd.dup.length ? `\n\n${evdNote(evd.dup)}` : '';
   const take = await commit();
-  const left = take?.kind === 'free' && Number.isInteger(take.left) ? `\n\n這週的免費額度還剩 ${take.left}%。` : '';
+  const left = ''; // 不附額度數字：規則（Poting 2026-12-21）：不可以告訴用戶額度是多少錢（NT$ 金額）；額度唯一顯示的是會員中心的百分比。
   const now = deps.now?.() ?? Date.now();
   // 追問：10 分鐘內帶著照片描述，並開著皮可聊天（這張圖已算一則，接下來照皮可聊天計次）。
   if (read.about) {
