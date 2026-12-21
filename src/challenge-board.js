@@ -136,8 +136,10 @@ function lmbStateLine(m) {
 function lmbRender(m, changed, note, stamp) {
   const banner = lmbBanner(note);
   const card = (title, ...kids) => lmbEl('section', { class: 'lmb-card' }, lmbEl('h2', {}, title), ...kids);
+  // replaceChildren 會把 null 印成文字「null」，所以沒有提示時整個拿掉。
+  const lmbBannerEl = banner ? [lmbEl('p', { class: 'lmb-banner' }, banner)] : [];
   lmbRoot.replaceChildren(
-    banner ? lmbEl('p', { class: 'lmb-banner' }, banner) : null,
+    ...lmbBannerEl,
     lmbEl('header', { class: 'lmb-head' },
       lmbEl('p', { class: 'lmb-kicker' }, '🏁 7 天挑戰'),
       lmbEl('h1', {}, m.goal),

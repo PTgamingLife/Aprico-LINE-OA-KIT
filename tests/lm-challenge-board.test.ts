@@ -62,3 +62,11 @@ test('lm-challenge：接受／確認成功後轉到圖表頁，token 放在 # �
   assert.match(src, /"Access-Control-Allow-Origin": LMB_ORIGIN/);
   assert.match(src, /db\.rpc\("lm_ch_board", \{ p_view: lmbV \}\)/);
 });
+
+test('圖表頁：沒有提示時不能把 null 交給 replaceChildren（會印出「null」）', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../src/challenge-board.js', import.meta.url), 'utf8');
+  const render = src.slice(src.indexOf('function lmbRender'), src.indexOf('function lmbMessage'));
+  assert.doesNotMatch(render, /replaceChildren\(\s*banner \?/);
+  assert.match(render, /\.\.\.lmbBannerEl/);
+});
