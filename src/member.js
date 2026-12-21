@@ -131,13 +131,13 @@ function member() {
 function memberInfo() {
   const status = h('p', { class: 'error' });
   const left = me.tour
-    ? '先完成五步教學（不算次數），之後送 3 天試用，再加 10 則免費訊息。'
-    : me.kind === 'free' ? `免費訊息還剩 ${me.left} 則` : me.kind === 'trial' ? `試用中・今日剩 ${me.dayPct ?? me.left}%` : `今日剩 ${me.dayPct ?? me.left}%・本月剩 ${me.monthPct ?? 0}%`;
+    ? '先完成五步教學（不算次數），之後送 3 天試用，試用後每週還有免費額度。'
+    : me.kind === 'free' ? `本週免費額度剩 ${me.left}%` : me.kind === 'trial' ? `試用中・今日剩 ${me.dayPct ?? me.left}%` : `今日剩 ${me.dayPct ?? me.left}%・本月剩 ${me.monthPct ?? 0}%`;
   const out = [
     hero(),
     panel(
       h('h2', {}, '我的狀態'),
-      row(me.kind === 'free' || me.tour ? '秘書則數' : '秘書額度', left, me.left > 0 || me.tour ? 'ok' : 'no'),
+      row(me.tour ? '秘書則數' : '秘書額度', left, me.left > 0 || me.tour ? 'ok' : 'no'),
       row('付費狀態', me.paid ? `會員${me.paidUntil ? '・到 ' + me.paidUntil : ''}` : me.trialUntil ? '試用中' : '尚未付費', me.paid ? 'ok' : me.trialUntil ? 'wait' : 'no'),
       APRICO_BUILD_CENTER_OPEN && row('GitHub 專案', me.github ? '已建立' : '尚未建立', me.github ? 'ok' : 'no'),
       APRICO_BUILD_CENTER_OPEN && row('資料庫與官方帳號', me.connected ? '已連結' : '尚未連結', me.connected ? 'ok' : 'no'),

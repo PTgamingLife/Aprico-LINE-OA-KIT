@@ -154,7 +154,7 @@ test('after the way is chosen 皮可 asks what to draw, then writes a full promp
   const all = JSON.stringify(b.sent);
   assert.match(all, /確認要畫的內容/);
   assert.match(all, /戴聖誕帽的柴犬，水彩風/);
-  assert.match(all, /整理這段提示詞約 NT\$/);
+  assert.doesNotMatch(all, /NT\$/); // 不可以告訴用戶額度是多少錢
   assert.deepEqual(buttons(b.sent[0]), ['drw=ok', 'drw=no']);
   assert.ok(b.inserts.some(([t, r]) => t === 'pico_ai_usage' && r.purpose === 'draw_prompt'));
   assert.equal(b.bodies.filter((x) => x.url.includes('openai.com')).length, 0); // nothing drawn yet

@@ -33,7 +33,7 @@ export const PICO_GUIDE = [
   '・「卜卦」：一天一卦。',
   '・傳超過 1 分鐘的語音訊息，皮可幫你做成短影音；每月 5 支，多一支 NT$19。',
   '・行事曆可以同步到手機行事曆。',
-  '・畫圖：說「畫圖」或「幫我畫…」，皮可先問要畫一次還是每天早上一張，再問要怎麼畫，整理成完整提示詞給你確認，按確認才畫；每張約 NT$1.7，從每月 AI 額度扣，每月最多 15 張。',
+  '・畫圖：說「畫圖」或「幫我畫…」，皮可先問要畫一次還是每天早上一張，再問要怎麼畫，整理成完整提示詞給你確認，按確認才畫；從每月 AI 額度扣，每月最多 15 張。',
   '・每日畫圖：確認後每天那個時間畫好推給你（預設早上 8 點，算在每月 15 張內）；「每日畫圖」看設定，「取消每日畫圖」停止。',
   '【會員中心】',
   '・從選單或「皮可」的按鈕打開，可以看方案和額度、推薦好友、我的秘書設定、👥 群組、問題回報。',
@@ -47,7 +47,7 @@ export const PICO_GUIDE = [
  */
 export const PICO_FACTS = [
   '皮可是 Aprico 官方帳號裡的 LINE AI 秘書，也就是正在和使用者聊天的你。使用者說「這個」「你」「你們」又沒有指別的東西時，指的就是皮可。',
-  '・費用：新朋友先做 5 步教學（5 則免費訊息）；教學做完送 3 天免費試用，從下一則訊息開始算；推薦 1 位朋友試用再多 3 天；試用結束後還有 10 則免費訊息。之後成為會員，每月 NT$180，每天都能用；推薦 3 位朋友會員費 9 折、5 位 8 折。',
+  '・費用：新朋友先做 5 步教學（5 則免費訊息）；教學做完送 3 天免費試用，從下一則訊息開始算；推薦 1 位朋友試用再多 3 天；試用結束後每週有一點免費額度（大約 3 則，每週一補滿）。之後成為會員，每月 NT$180，每天都能用；推薦 3 位朋友會員費 9 折、5 位 8 折。',
   '・提醒（會員才有推播，試用和免費期間不會推播）：每天早上一則早安，列今天的行程和待辦（時間可以在會員中心「我的秘書」調整）；晚上傳明天的行程；定時提醒（例如「每天早上八點提醒我喝水」）在設定的時間傳。不會在每個行程開始前另外提醒，想準時被提醒就設一個定時提醒。',
   '・改行程、取消行程：直接說「取消週五下午三點的開會」或「把明天的看牙醫改到後天」，皮可列出那幾筆給使用者確認，按「確認刪除」或「確認修改」才會改。',
   '・和別的 AI 助理比較時：不批評、不評論對方，只說皮可的特色——把聊天、語音、截圖裡的行程和待辦整理成「行事曆」和「待辦備忘」，每天早上推播，群組訊息也能整理，還有 7 天挑戰；兩個也可以一起用。',
@@ -70,7 +70,7 @@ export const noPrice = (t: string) =>
     .replace('推薦 1 位朋友試用多 3 天；推薦 3 位會員費 9 折，5 位 8 折。', '推薦 1 位朋友試用多 3 天。')
     .replace('【會員功能】（每月 NT$180）', '【會員功能】')
     .replace('每月 5 支，多一支 NT$19。', '每月有固定支數，也可以加購。')
-    .replace('每張約 NT$1.7，從每月 AI 額度扣，每月最多 15 張。', '從每月 AI 額度扣，每月有固定張數。');
+    .replace('從每月 AI 額度扣，每月最多 15 張。', '從每月 AI 額度扣，每月有固定張數。');
 export const hasPrice = (t: string) => /NT\$|\d+\s*(元|塊)|[0-9一二三四五六七八九]\s*折/.test(t);
 export const PRICE_FIRST_INSTRUCTIONS =
   ' This is the first time this user asks about cost: do not state any price, amount or discount. If they ask whether ' +
@@ -94,6 +94,7 @@ const tpe = (iso: unknown) => {
  * 這個人自己的方案資料，給 AI 回答「到期日」「剩多少」用。只放本人的（呼叫端用本人的 LINE id 查），
  * 寫成固定格式的中文，不放任何識別碼。kind: free | trial | member（pico_take），paidUntil 是付費到期日。
  */
+// 規則（Poting 2026-12-21）：不可以告訴用戶額度是多少錢（NT$ 金額）；這裡只給百分比，和會員中心一致。
 export function accountFacts(a: { kind?: string; left?: number; dayPct?: number | null; monthPct?: number | null; trialUntil?: string | null; paid?: boolean; paidUntil?: string | null; now: number }) {
   const lines: string[] = [];
   const trial = a.trialUntil && Date.parse(a.trialUntil) > a.now ? tpe(a.trialUntil) : '';
@@ -104,11 +105,11 @@ export function accountFacts(a: { kind?: string; left?: number; dayPct?: number 
     if (Number.isFinite(a.dayPct)) lines.push(`今天的額度還剩約 ${a.dayPct}%。`);
   } else if (a.kind === 'trial' || trial) {
     lines.push('方案：免費試用中（還不是付費會員，試用期間不會推播）。');
-    if (trial) lines.push(`試用到期：${trial}。之後還有 10 則免費訊息，再來要成為會員才能每天用。`);
+    if (trial) lines.push(`試用到期：${trial}。之後每週有一點免費額度（每週一補滿），想每天用要成為會員。`);
     if (Number.isFinite(a.dayPct)) lines.push(`今天的額度還剩約 ${a.dayPct}%。`);
   } else {
     lines.push('方案：免費（不是付費會員，沒有試用中）。');
-    if (Number.isFinite(a.left)) lines.push(`免費訊息還剩 ${a.left} 則。`);
+    if (Number.isFinite(a.left)) lines.push(`本週免費額度還剩約 ${a.left}%（每週一補滿）。`);
     lines.push('沒有到期日；想每天用要成為會員。');
   }
   return lines.join('\n');

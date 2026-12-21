@@ -234,8 +234,8 @@ export function limitCard(take: { kind: string; reason?: string }) {
   if (take.kind === 'busy') return card('秘書現在有點忙', '今天使用的人太多了，請明天再試。');
   if (take.kind === 'free')
     return card(
-      `免費 ${SEC_FREE_AFTER} 則用完了`,
-      '成為會員（每月 NT$180）每天都能用秘書，秘書還會準時推播提醒。之後也能把秘書搬進你自己的官方帳號。\n\n推薦 1 位朋友，可以再多試用 3 天。',
+      '這週的免費額度用完了',
+      '下週一會再補滿。\n\n成為會員（每月 NT$180）每天都能用秘書，秘書還會準時推播提醒。之後也能把秘書搬進你自己的官方帳號。\n\n推薦 1 位朋友，可以再多試用 3 天。',
       { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true },
     );
   const until = take.reason === 'month' ? '這個月的額度用完了，下個月 1 號再陪你' : '今天的額度用完了，明天再陪你';
