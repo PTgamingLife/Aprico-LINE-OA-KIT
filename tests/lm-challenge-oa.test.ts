@@ -59,6 +59,7 @@ function world() {
         if (a.p_commit) state.commits++;
         return { data: state.quota };
       }
+      if (n === 'lm_ch_board_issue') return { data: 'f'.repeat(48) };
       if (n === 'lm_ch_view')
         return {
           data: {
@@ -176,6 +177,11 @@ test('打卡 records today, asks which one when there are two, and 我的挑戰 
   const mine = (await w.say('我的挑戰'))![0];
   assert.match(mine.altText, /第 2\/7 天/);
   assert.match(mine.altText, /我　✅⏳/);
+  // 「看圖表」按鈕：兩個挑戰各一個，開 challenge.html，看板 token 放在 # 後面
+  const uris = mine.contents.footer.contents.map((b: any) => b.action);
+  assert.deepEqual(uris.map((a: any) => a.type), ['uri', 'uri']);
+  assert.deepEqual(uris.map((a: any) => a.label), ['📈 每天走路', '📈 每天記帳']);
+  assert.equal(uris[0].uri, 'https://ptgaminglife.github.io/Aprico-LINE-OA-KIT/challenge.html#lmb_v=' + 'f'.repeat(48));
 });
 
 test('加入挑戰: the owner invites more linked friends within 24 hours, up to 10 in all', async () => {
