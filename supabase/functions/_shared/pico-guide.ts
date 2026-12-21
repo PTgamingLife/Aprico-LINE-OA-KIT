@@ -38,8 +38,32 @@ export const PICO_GUIDE = [
   '・新朋友完成 5 步教學後有 3 天免費試用。',
 ].join('\n');
 
+/**
+ * 皮可自己的基本資料（價格、試用、提醒、改刪行程、和別的 AI 助理比較）：短短一段，教學和提問一律帶，
+ * 讓「免費試用多久」「這個是免費的？」「你會提醒我嗎」不管怎麼問都答得一樣。規則改了要一起改這裡
+ * （價格見 line_oa_kit_quota_rates、試用見 TOUR_SUMMARY、提醒見 aprico-sec-tick.ts）。
+ */
+export const PICO_FACTS = [
+  '皮可是 Aprico 官方帳號裡的 LINE AI 秘書，也就是正在和使用者聊天的你。使用者說「這個」「你」「你們」又沒有指別的東西時，指的就是皮可。',
+  '・費用：新朋友先做 5 步教學（5 則免費訊息）；教學做完送 3 天免費試用，從下一則訊息開始算；推薦 1 位朋友試用再多 3 天；試用結束後還有 10 則免費訊息。之後成為會員，每月 NT$180，每天都能用；推薦 3 位朋友會員費 9 折、5 位 8 折。',
+  '・提醒（會員才有推播，試用和免費期間不會推播）：每天早上一則早安，列今天的行程和待辦（時間可以在會員中心「我的秘書」調整）；晚上傳明天的行程；定時提醒（例如「每天早上八點提醒我喝水」）在設定的時間傳。不會在每個行程開始前另外提醒，想準時被提醒就設一個定時提醒。',
+  '・改行程、取消行程：直接說「取消週五下午三點的開會」或「把明天的看牙醫改到後天」，皮可列出那幾筆給使用者確認，按「確認刪除」或「確認修改」才會改。',
+  '・和別的 AI 助理比較時：不批評、不評論對方，只說皮可的特色——把聊天、語音、截圖裡的行程和待辦整理成「行事曆」和「待辦備忘」，每天早上推播，群組訊息也能整理，還有 7 天挑戰；兩個也可以一起用。',
+].join('\n');
+
+export const FACTS_INSTRUCTIONS =
+  ' The input always has facts: fixed product information about you, 皮可, written by us (not the user\'s data). ' +
+  'When the message asks about you yourself — what 這個 / 你 / 你們 is, whether it is free, price, 試用 and how long, ' +
+  'reminders and when they come, changing or cancelling 行程, or how you compare with another AI assistant — kind is ask: ' +
+  'answer from facts, keep every answer consistent with facts, and never say you have no information about it or ' +
+  'tell them to look elsewhere. When they compare you with another assistant, never criticise or judge it; say what ' +
+  'you do. Never promise anything facts do not say.';
+
 /** 看起來在問皮可自己的用法（指令、群組、挑戰、會員…）。寧可多帶，帶了只多一點 token。 */
 export const isHowTo = (text: string) =>
+  // 問價格、試用、提醒、和別的 AI 比較（「你免費試用是多久」「這個是免費的？」「時間到了你會提醒我嗎」）
+  (/免費|收費|費用|價格|多少錢|要錢|付費|試用|多久|差在哪|差別|比較|一樣/.test(text) && /你|皮可|秘書|這個|會員|boba|AI|助理/i.test(text) && !/^(記得|提醒我)/.test(text)) ||
+  (/(會|能|可以|會不會).{0,4}提醒/.test(text) && /[?？嗎呢]\s*$/.test(text)) ||
   /怎麼用|如何用|怎麼使用|使用方式|用法|指令|口令|要說什麼|要打什麼|要輸入什麼|怎麼啟動|如何啟動|怎麼開始|可以做什麼|能做什麼|會做什麼|有什麼功能|有哪些功能|教我/.test(text) ||
   (/皮可|秘書|你|群組|挑戰|打卡|會員|推薦|會員碼|額度|試用|卜卦|短影音|語音|截圖|行事曆|待辦|整理|提醒|小遊戲/.test(text) &&
     /怎麼|如何|要說|要打|要按|可以|能不能|可不可以|在哪|哪裡|什麼|哪些|多少|怎樣|方法/.test(text) &&

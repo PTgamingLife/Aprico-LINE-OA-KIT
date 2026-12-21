@@ -22,7 +22,7 @@ import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } f
 import { sendShare } from './aprico-sec-share.ts';
 import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
 import { picoAct } from './aprico-sec-pico-act.ts';
-import { GUIDE_INSTRUCTIONS, isHowTo, PICO_GUIDE } from './pico-guide.ts';
+import { FACTS_INSTRUCTIONS, GUIDE_INSTRUCTIONS, isHowTo, PICO_FACTS, PICO_GUIDE } from './pico-guide.ts';
 import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
 import { isShortVoice, transcribe, voiceToRecords, voiceUsd } from './aprico-sec-voice.ts';
@@ -118,6 +118,10 @@ export const greeting = () => [
 ];
 
 export const PICO_WORD = '皮可';
+/** 看起來是要改、刪已經有的行程（「取消12/25 15:00 開會」「把明天的看牙醫改到後天」）；挑戰、訂閱、會員另有地方處理。 */
+export const editLike = (text: string) =>
+  !/挑戰|訂閱|會員|提醒/.test(text) &&
+  (/^(請|幫我|麻煩)?\s*(取消|刪除|刪掉|移除).{2,}/.test(text) || /^(請|幫我|麻煩)?\s*(把|將).{1,40}(改到|改成|移到|延到|提前到|換到)/.test(text));
 /** The commands, each a quick-reply button: words are sent as messages, pages are opened. */
 export function picoCard(operator: boolean) {
   const say = (label: string, text = label) => ({ type: 'action', action: { type: 'message', label, text } });
@@ -464,6 +468,16 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   if (pico.open) commit = picoCharge(deps.db, userId, pico.units, now, commit);
   if (image) return pictureTurn(deps, userId, event.message.id, inTour, today, reply, commit);
+  // 「取消週五的開會」「把明天的看牙醫改到後天」：不用先說「皮可」，也列出那幾筆行程給你確認（按確認才改）。
+  // 教學中也可以，不算進教學的五則。不是改刪行程（AI 判斷）就照平常處理。
+  if (!pico.open && editLike(text)) {
+    const turn = await picoTurn(deps, userId, text, `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, now);
+    if (turn?.type === 'edit') {
+      if (!inTour) await commit();
+      await picoAct(turn, { db: deps.db, userId, today, now, reply, open: (name, query, body) => card(`🐣 ${name}`, body, { button: { label: `打開${name}`, uri: `${MEMBER_URL}?${query}` } }) });
+      return true;
+    }
+  }
   // 問皮可自己的用法（「群組要說什麼」）也馬上回答，不等整理時間。
   const howTo = isHowTo(text);
   let kind: 'record' | 'question' = isQuestion(text) || howTo ? 'question' : 'record';
@@ -516,9 +530,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   if (deps.brain && asking && !rec) rec = await recall(deps.db, deps.brain, userId, text);
   const ask = brainAsk(
     {
-      // 問用法時才帶使用說明（pico-guide.ts），平常的提問不多花 token。
-      instructions: TOUR_INSTRUCTIONS + (howTo ? GUIDE_INSTRUCTIONS : ''),
-      input: { today: `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, message: text, records, ...(howTo ? { guide: PICO_GUIDE } : {}) },
+      // 皮可的基本資料（價格、試用、提醒）一律帶，答案才不會前後不一；完整使用說明只在問用法時帶（pico-guide.ts）。
+      instructions: TOUR_INSTRUCTIONS + FACTS_INSTRUCTIONS + (howTo ? GUIDE_INSTRUCTIONS : ''),
+      input: { today: `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, message: text, records, facts: PICO_FACTS, ...(howTo ? { guide: PICO_GUIDE } : {}) },
       schema: TOUR_SCHEMA,
     },
     !!deps.brain,

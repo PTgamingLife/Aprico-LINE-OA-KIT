@@ -105,3 +105,33 @@ test('an ordinary question does not carry the guide (no extra cost)', async () =
   assert.equal(f.bodies.length, 1);
   assert.doesNotMatch(f.bodies[0], /皮可 加入/);
 });
+
+test('questions about price, trial, reminders and other assistants are recognised; a to-do is not', () => {
+  for (const t of ['我先詢問你一下，你免費試用是多久', '這個是免費的？', '那我先問一下你們現在是怎麼收費的', '時間到了你會提醒我嗎', '你知道LINE的boba，他是免費的，他一樣是AI助理'])
+    assert.equal(isHowTo(t), true, t);
+  for (const t of ['記得繳健身房會員費', '明天下午三點開會', '提醒我週五繳費']) assert.equal(isHowTo(t), false, t);
+});
+
+test('the facts are always given (price, trial, reminders, cancelling, other assistants) and match the product', async () => {
+  const { PICO_FACTS, FACTS_INSTRUCTIONS } = await import('../supabase/functions/_shared/pico-guide.ts');
+  const { TOUR_SUMMARY } = await import('../supabase/functions/_shared/aprico-tour.ts');
+  for (const w of ['NT$180', '3 天免費試用', '10 則免費訊息', '會員才有推播', '不會在每個行程開始前', '確認刪除', '不批評']) assert.ok(PICO_FACTS.includes(w), w);
+  assert.match(TOUR_SUMMARY, /3 天免費試用/);
+  assert.match(TOUR_SUMMARY, /NT\$180/);
+  assert.match(FACTS_INSTRUCTIONS, /never criticise/);
+  const f = fixture(member());
+  await secretaryGateway(msg('我這週有什麼事？'), f.deps);
+  assert.match(f.bodies[0], /NT\$180/); // even an ordinary question has the facts
+  assert.doesNotMatch(f.bodies[0], /皮可 加入/); // but not the whole guide
+});
+
+test('the tour does not nag when someone asks a question or chats', async () => {
+  const { tourNext } = await import('../supabase/functions/_shared/aprico-tour.ts');
+  for (const k of ['ask', 'note'] as const) {
+    const n = tourNext(2, k);
+    assert.doesNotMatch(n.text, /原本想讓你試試|也可以試試|問秘書/);
+    assert.match(n.text, /下一步（3\/5）/);
+  }
+  assert.match(tourNext(5, 'ask').text, /這是「問秘書」功能/);
+  assert.match(tourNext(2, 'event').text, /也可以試試「記待辦」/);
+});

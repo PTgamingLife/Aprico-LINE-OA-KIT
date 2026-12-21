@@ -296,3 +296,29 @@ test('皮可追問照片：10 分鐘內的追問帶著照片描述，過期就�
   await secretaryGateway(msg('哈囉'), { ...deps, fetcher });
   assert.doesNotMatch(JSON.stringify(seen[1]), /多肉植物/);
 });
+
+test('「取消12/25(五) 15:00 開會」 without 皮可 is read as a change to 行程 (other words are not)', async () => {
+  const { editLike } = await import('../supabase/functions/_shared/aprico-secretary.ts');
+  for (const t of ['取消12/25(五) 15:00 開會', '幫我刪掉明天的看牙醫', '把明天的看牙醫改到後天', '請取消週三的會議']) assert.equal(editLike(t), true, t);
+  for (const t of ['取消', '取消挑戰', '取消訂閱', '取消每天喝水的提醒', '明天下午三點開會', '把握今天']) assert.equal(editLike(t), false, t);
+});
+
+test('「取消週三的週會」 with the window closed: the card still comes, the window stays closed; in the tour it is not counted', async () => {
+  const { tables, sent, payloads, deps, db } = setup();
+  tables.pico_users[0].pico_until = null;
+  payloads.push(pico({ op: 'delete', match: '週會', from: '2026-12-09' }));
+  await secretaryGateway(msg('取消週三的週會'), deps);
+  assert.match(sent[0].altText, /確認刪除 1 筆/);
+  assert.equal(tables.pico_users[0].pico_until, null);
+  assert.ok(ev(tables, 4)); // nothing deleted before 確認
+  // In the tour (a free message), the same: the card, and no free message used.
+  const t = setup();
+  t.tables.pico_users[0].pico_until = null;
+  const takes: boolean[] = [];
+  (t.deps as any).db = { ...t.db, rpc: async (name: string, a: any) => (name === 'pico_take' && takes.push(a.p_commit), { data: name === 'pico_take' ? { allowed: true, kind: 'free', left: 3, used: 2 } : null }) };
+  t.payloads.push(pico({ op: 'delete', match: '週會', from: '2026-12-09' }));
+  await secretaryGateway(msg('取消12/09 10:00 週會'), t.deps);
+  assert.match(t.sent[0].altText, /確認刪除 1 筆/);
+  assert.deepEqual(takes, [false]);
+  void db;
+});

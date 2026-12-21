@@ -127,7 +127,8 @@ test('the five steps: each kind is saved for what it is, and the fifth ends with
   const o = fixture([{ allowed: true, kind: 'free', left: 3 }, { allowed: true, kind: 'free', left: 2 }]);
   await secretaryGateway(msg('明天九點看牙醫'), o.deps(ai(turn({ events: [{ date: '2026-11-25', time: '09:00', title: '看牙醫' }] }))));
   assert.equal(o.saved[0].kind, 'event');
-  assert.match(JSON.stringify(o.sent), /這一步原本想讓你試試「記備忘」/);
+  assert.match(JSON.stringify(o.sent), /也可以試試「記備忘」，例如：老婆的鞋子穿 24 號/);
+  assert.doesNotMatch(JSON.stringify(o.sent), /原本想讓你試試/);
   // Step 5, a question: answered from records, nothing saved, then the summary card.
   const q = fixture([{ allowed: true, kind: 'free', left: 1 }, { allowed: true, kind: 'free', left: 0 }]);
   let seen = '';
