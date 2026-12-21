@@ -26,6 +26,7 @@ import { GUIDE_INSTRUCTIONS, isHowTo, PICO_GUIDE } from './pico-guide.ts';
 import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
 import { isShortVoice, transcribe, voiceToRecords, voiceUsd } from './aprico-sec-voice.ts';
+import { applyStash, STASH_PREFIX, stashCard, stashKinds } from './aprico-sec-stash.ts';
 import { lmAutoCard, lmChallengeOA } from './lm-challenge-oa.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 
@@ -221,6 +222,11 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     await reply({ type: 'text', text: await applyEdit(deps.db, userId, String(event.postback.data), deps.now?.() ?? Date.now()) });
     return true;
   }
+  // 「全部收進庫存」/「不要」 on the 收進庫存 card (aprico-sec-stash.ts): only the friend's own 待辦／備忘.
+  if (event.type === 'postback' && String(event.postback?.data ?? '').startsWith(STASH_PREFIX)) {
+    await reply({ type: 'text', text: await applyStash(deps.db, userId, String(event.postback.data), deps.now?.() ?? Date.now()) });
+    return true;
+  }
   // 「卜卦」 (only by typing it) and its 搖一爻 button: 付費會員, one hexagram a day, not counted, no AI.
   const iching = await secIching(event, userId, deps.db, deps.now?.() ?? Date.now(), (t, b) => card(t, b, { button: { label: '打開會員中心', uri: MEMBER_URL } }));
   if (iching) return (await reply(iching), true);
@@ -320,6 +326,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     await reply(todoCard(data ?? []));
     return true;
   }
+  // 「把待辦收進庫存」「任務待辦都可以庫存起來了」: a card listing them; nothing moves until it is tapped (free, no AI).
+  const stash = image ? null : stashKinds(text);
+  if (stash) return (await reply(await stashCard(deps.db, userId, stash, now)), true);
   // The operator can try everything as a new friend: 「測試導覽」 makes the next 15 messages
   // (the tour, then the 10 free ones) behave like a new free friend's, without touching the
   // subscription or the allowance, and without being sent to their own OA. 「結束測試」 stops it.
