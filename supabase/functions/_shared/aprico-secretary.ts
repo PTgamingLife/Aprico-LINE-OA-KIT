@@ -14,7 +14,10 @@ import { eventLine } from './aprico-tour.ts';
 import { digestText, isQuestion, keptText, SEC_FREE_AFTER, SEC_TOUR_FREE, recordsOf, secSettings, TIRED } from './aprico-sec-model.ts';
 import { organizeUser } from './aprico-sec-tick.ts';
 import { brainAfter, brainAsk, knownFor } from './aprico-sec-brain.ts';
-import { type Brain, embedPending, recall } from './pico-brain.ts';
+import { type Brain, embedPending, logUsage, recall } from './pico-brain.ts';
+import { COMMAND_WORDS, type Route, routeTurn } from './aprico-sec-route.ts';
+import { DRAW_SHOW_WORD, DRAW_STOP_WORD, drawFor, drawRefusal, drawRoom, savePlan, showPlan, stopPlan } from './aprico-sec-draw.ts';
+import { isPaidMember } from './aprico-sec-ics.ts';
 import type { Recall } from './pico-brain-model.ts';
 import { groupsNow } from './aprico-sec-group-digest.ts';
 import { pictureTurn } from './aprico-sec-picture.ts';
@@ -50,7 +53,14 @@ export type Deps = {
   now?: () => number;
   /** 皮可大腦（OpenAI 向量）；沒傳就不查、不存大腦。 */
   brain?: Brain;
+  /** 自由回答：沒「？」的私訊先用便宜模型分類（aprico-sec-route.ts）。沒開就照舊存起來等整理。 */
+  route?: boolean;
+  /** 畫圖（aprico-sec-draw.ts）用的 OpenAI key；沒有就不能畫。 */
+  drawKey?: string;
 };
+
+/** 看起來是要畫圖（這種句子就算有「嗎」或在皮可聊天模式中也先分類）。 */
+export const DRAW_HINT = /(?<![計規企策])畫(?!面)|(生成|產生|做|製作).{0,8}(圖|插畫|卡片|頭貼|桌布)|每日畫圖|每天.{0,12}圖/;
 
 export const MEMBER_URL = CENTER_LIFF + '/member.html';
 const TEST_TOTAL = SEC_TOUR_FREE + SEC_FREE_AFTER;
@@ -149,7 +159,8 @@ export function picoCard(operator: boolean) {
     '・行事曆：看接下來 7 天的行程',
     '・待辦：看還沒完成的待辦和備忘',
     '・整理：馬上整理你傳過的訊息',
-    '・句尾加「？」：直接問秘書，例如「我這週有什麼事？」',
+    '・直接問：例如「我這週忙不忙」「我的會員到幾號」',
+    '・畫圖（會員）：「幫我畫一隻戴帽子的貓」；「每日畫圖」看每天定時畫圖',
     '・傳截圖：行事曆、課表的圖片直接傳，我幫你讀進去',
     '・會員碼：輸入朋友的 APR-XXXX（推薦登記）',
     '',
@@ -323,6 +334,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   if (text === GAME_WORD) return (await reply(card('🎮 小遊戲專區', '休息一下，點下面的按鈕開始玩。', { button: { label: '打開小遊戲', uri: GAMES_URL } })), true);
   // 「開一頁」「限時頁」: the 限時頁 page of 會員中心 (aprico-pg.ts), free for everyone to open.
   if (PG_WORDS.includes(text)) return (await reply(pgCard()), true);
+  // 「每日畫圖」「取消每日畫圖」：看或停每天定時畫圖（免費、不用 AI）。
+  if (text === DRAW_SHOW_WORD) return (await reply(card('🎨 每日畫圖', await showPlan(deps.db, userId))), true);
+  if (text === DRAW_STOP_WORD) return (await reply(card('🎨 每日畫圖', await stopPlan(deps.db, userId))), true);
   // 「行事曆」 / 「待辦」: like the same words in the friend's own OA — the next 7 days or the
   // open to-dos and memos, with a button to the page.
   if (text === CAL_WORD) {
@@ -500,9 +514,55 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // 問皮可自己的用法（「群組要說什麼」）也馬上回答，不等整理時間。
   const howTo = isHowTo(text);
   let kind: 'record' | 'question' = isQuestion(text) || howTo || isAccountAsk(text) ? 'question' : 'record';
+  const dayLabel = `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`;
+  // 自由回答（aprico-sec-route.ts）：句尾沒「？」、不是固定指令的私訊，先用便宜模型判斷要做什麼，
+  // 再交給原本的功能；提問只帶這題需要的資料。畫圖的句子就算有「嗎」或在皮可聊天模式也先判斷。
+  // 判斷失敗就照舊存起來等整理。教學中不判斷。
+  let route: Route | null = null;
+  let chatNow = false;
+  const drawy = DRAW_HINT.test(text);
+  if (deps.route && deps.aiKey && !inTour && ((!pico.open && kind === 'record') || drawy)) {
+    const routed = await routeTurn(deps.aiKey, text, dayLabel, deps.fetcher ?? fetch);
+    await logUsage(deps.db, userId, 'route', routed.r).catch(() => {});
+    route = routed.route;
+    // 聊天模式中只接手畫圖，其他照皮可聊天處理；已經判斷是提問的也只接手畫圖。
+    if (route && (pico.open || kind === 'question') && !route.kind.startsWith('draw')) route = null;
+  }
+  if (route) {
+    const open = (name: string, query: string, body: string) => card(`🐣 ${name}`, body, { button: { label: `打開${name}`, uri: `${MEMBER_URL}?${query}` } });
+    if (route.kind === 'command') {
+      const word = COMMAND_WORDS[route.command] ?? (await picoAct({ type: 'command', command: route.command }, { db: deps.db, userId, today, now, reply, open }));
+      return word ? secretaryGateway({ ...event, message: { ...event.message, text: word } }, deps) : true;
+    }
+    if (route.kind === 'edit') {
+      const turn = await picoTurn(deps, userId, text, dayLabel, now);
+      if (turn?.type === 'edit') {
+        await commit();
+        await picoAct(turn, { db: deps.db, userId, today, now, reply, open });
+        return true;
+      }
+      route = null; // 不是改刪行程：照舊存起來
+    } else if (route.kind === 'draw') {
+      const room = testing ? ({ ok: false, why: 'member' } as const) : await drawRoom(deps.db, userId, peek, now);
+      if (!room.ok) return (await reply(card('🎨 畫圖', drawRefusal(room.why))), true);
+      if (!deps.drawKey || !deps.push) return (await reply(card('🎨 畫圖', '畫圖暫時不能用，請稍後再試。'))), true;
+      await reply(card('🎨 開始畫了', `「${route.wish}」大約 1 分鐘，畫好傳給你。這個月還能畫 ${room.left} 張。`));
+      await commit();
+      const got = await drawFor(deps.db, deps.drawKey, userId, route.wish, now, deps.fetcher ?? fetch);
+      await deps.push(userId, got.messages).catch(() => {});
+      return true;
+    } else if (route.kind === 'draw_daily') {
+      if (testing || !(await isPaidMember(deps.db, userId, now))) return (await reply(card('🎨 每日畫圖', drawRefusal('member'))), true);
+      const saved = await savePlan(deps.db, userId, route.wish, route.time);
+      return (await reply(card('🎨 每日畫圖', saved.text, saved.ok ? { chips: [DRAW_STOP_WORD] } : {})), true);
+    } else if (route.kind === 'draw_stop') {
+      return (await reply(card('🎨 每日畫圖', await stopPlan(deps.db, userId))), true);
+    } else if (route.kind === 'question') kind = 'question';
+    else if (route.kind === 'chat') chatNow = true;
+  }
   // 皮可大腦：有 AI 回覆的訊息（皮可聊天、提問）回覆前先查。
   let rec: Recall | null = null;
-  if (pico.open) {
+  if (pico.open || chatNow) {
     if (deps.brain) rec = await recall(deps.db, deps.brain, userId, text);
     const bctx: { on: boolean; rec: Recall | null; r?: any; out?: any } = { on: !!deps.brain, rec };
     const turn = await picoTurn(deps, userId, text, `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, now, bctx);
@@ -539,12 +599,19 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
       return true;
     }
     const kept = await commit();
-    await reply(card('📝 收到', keptText(secSettings(me?.settings), kept ?? {}), { chips: ['行事曆'] }));
+    // 分不出要記還是要回答：記下來，另外給「直接回答」（按了就當成提問）。
+    const askChip = route?.kind === 'unclear' ? [{ label: '直接回答', text: `請問：${text}`.slice(0, 290) }] : [];
+    const kc: any = card('📝 收到', keptText(secSettings(me?.settings), kept ?? {}), { chips: ['行事曆'] });
+    if (askChip.length) kc.quickReply = { items: [...askChip.map((c) => ({ type: 'action', action: { type: 'message', label: c.label, text: c.text } })), ...kc.quickReply.items] };
+    await reply(kc);
     if (deps.brain) await embedPending(deps.db, deps.brain, userId, 3).catch(() => {});
     return true;
   }
   // What this user saved before: the AI answers questions from it and from nothing else.
-  const records = await recordsOf(deps.db, userId, today);
+  // 分類過的提問只帶需要的資料（route.needs）；沒分類的（有「？」的）照舊全帶。
+  const needs = (n: string) => !route || route.needs.includes(n as any);
+  const records = needs('records') ? await recordsOf(deps.db, userId, today) : [];
+  const guideOn = howTo || !!route?.needs.includes('guide');
   const asking = kind === 'question';
   // 費用分兩次回答：這個人第一次問費用時不講價格（pico-guide.ts）。
   const { data: priced } = isPriceAsk(text)
@@ -552,19 +619,19 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     : { data: { price_asked_at: 'n/a' } };
   const firstPrice = !priced?.price_asked_at;
   // 問自己的方案、到期日、剩多少：只查本人的（同會員中心的來源），寫成固定的中文給 AI。
-  const account = isAccountAsk(text) ? await accountOf(deps.db, userId, peek, now, !!testing).catch(() => '') : '';
-  if (deps.brain && asking && !rec) rec = await recall(deps.db, deps.brain, userId, text);
+  const account = isAccountAsk(text) || route?.needs.includes('account') ? await accountOf(deps.db, userId, peek, now, !!testing).catch(() => '') : '';
+  if (deps.brain && asking && !rec && needs('brain')) rec = await recall(deps.db, deps.brain, userId, text);
   const ask = brainAsk(
     {
       // 皮可的基本資料（價格、試用、提醒）一律帶，答案才不會前後不一；完整使用說明只在問用法時帶（pico-guide.ts）。
-      instructions: TOUR_INSTRUCTIONS + FACTS_INSTRUCTIONS + (account ? ACCOUNT_INSTRUCTIONS : '') + (howTo ? GUIDE_INSTRUCTIONS : '') + (firstPrice ? PRICE_FIRST_INSTRUCTIONS : ''),
+      instructions: TOUR_INSTRUCTIONS + FACTS_INSTRUCTIONS + (account ? ACCOUNT_INSTRUCTIONS : '') + (guideOn ? GUIDE_INSTRUCTIONS : '') + (firstPrice ? PRICE_FIRST_INSTRUCTIONS : ''),
       input: {
         today: `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`,
         message: text,
         records,
         facts: firstPrice ? noPrice(PICO_FACTS) : PICO_FACTS,
         ...(account ? { account } : {}),
-        ...(howTo ? { guide: firstPrice ? noPrice(PICO_GUIDE) : PICO_GUIDE } : {}),
+        ...(guideOn ? { guide: firstPrice ? noPrice(PICO_GUIDE) : PICO_GUIDE } : {}),
       },
       schema: TOUR_SCHEMA,
     },

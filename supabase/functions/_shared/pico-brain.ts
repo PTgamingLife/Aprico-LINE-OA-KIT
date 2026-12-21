@@ -123,7 +123,7 @@ export async function logUsage(db: any, userId: string | null, purpose: string, 
   if (!r?.usage) return;
   await db
     .from('pico_ai_usage')
-    .insert([{ line_user_id: userId, purpose, model: String(r.model ?? 'unknown').slice(0, 60), input_tokens: Number(r.usage.input_tokens) || 0, output_tokens: Number(r.usage.output_tokens) || 0, usd: usageUsd(r.usage), recalled, sources }])
+    .insert([{ line_user_id: userId, purpose, model: String(r.model ?? 'unknown').slice(0, 60), input_tokens: Number(r.usage.input_tokens) || 0, output_tokens: Number(r.usage.output_tokens) || 0, usd: usageUsd(r.usage, String(r.model ?? '')), recalled, sources }])
     .then(() => {}, () => {});
 }
 

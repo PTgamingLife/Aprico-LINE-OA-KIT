@@ -6,6 +6,7 @@ import { reportDigest } from '../_shared/aprico-member.ts';
 import { embedLogger, openaiBrain } from '../_shared/pico-brain.ts';
 import { picoBrainTick } from '../_shared/aprico-sec-brain.ts';
 import { secTick } from '../_shared/aprico-sec-tick.ts';
+import { drawTick } from '../_shared/aprico-sec-draw.ts';
 import { oawConnect } from '../_shared/oaw-connect.ts';
 import { healthScan } from '../_shared/oaw-health.ts';
 import { visionScan } from '../_shared/oaw-vision.ts';
@@ -26,7 +27,7 @@ Deno.serve((req) => {
   const route = new URL(req.url).pathname.split('/').pop() ?? '';
   // 建置中心關閉：客戶自建 OA 的 AI 通道（範本路徑、connect、health-scan、vision、runtime）全部停用，
   // 只留 Aprico 自己的三個排程（續費提醒、問題回報摘要、整理時間）。
-  const systemRoute = route === 'billing-reminders' || route === 'report-digest' || route === 'sec-tick' || route === 'pico-brain';
+  const systemRoute = route === 'billing-reminders' || route === 'report-digest' || route === 'sec-tick' || route === 'pico-brain' || route === 'pico-draw';
   if (!apricoBuildCenterOpen() && !systemRoute)
     return Response.json({ error: 'aprico_runtime_closed', message: APRICO_CLOSED_MESSAGE }, { status: 410 });
   if (route === 'health-scan') return healthScan(req, db, key);
@@ -49,6 +50,18 @@ Deno.serve((req) => {
   if (route === 'pico-brain')
     // 開放寫入結束摘要（全部復原）排進推播佇列：跟早上或晚上那一則一起送。
     return picoBrainTick(req, db, key, openaiBrain(Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '', fetch, embedLogger(db)), obQueue(db, 'pico_write'));
+  // 每日畫圖：自己的排程（:02、:32），和 sec-tick 分開，畫圖要等比較久（PICO_DRAW=off 可關）。
+  if (route === 'pico-draw')
+    return drawTick(req, db, Deno.env.get('PICO_DRAW') === 'off' ? '' : Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '', (to, messages) =>
+      fetch('https://api.line.me/v2/bot/message/push', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${Deno.env.get('LINE_OA_KIT_MESSAGING_ACCESS_TOKEN') || ''}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ to, messages }),
+      }),
+    );
   if (route === 'sec-tick')
     // The Aprico OA secretary's half-hour clock: 整理 for everyone, reminders for members.
     return secTick(req, db, key, (to, messages) =>
