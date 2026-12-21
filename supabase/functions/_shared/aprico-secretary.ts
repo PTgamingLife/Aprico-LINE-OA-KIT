@@ -27,6 +27,7 @@ import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
 import { isShortVoice, transcribe, voiceToRecords, voiceUsd } from './aprico-sec-voice.ts';
 import { applyStash, STASH_PREFIX, stashCard, stashKinds } from './aprico-sec-stash.ts';
+import { applyNoteEdit, NOTE_EDIT_PREFIX, noteEditAsk, noteEditCard } from './aprico-sec-note-edit.ts';
 import { lmAutoCard, lmChallengeOA } from './lm-challenge-oa.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 
@@ -227,6 +228,11 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     await reply({ type: 'text', text: await applyStash(deps.db, userId, String(event.postback.data), deps.now?.() ?? Date.now()) });
     return true;
   }
+  // 「確認修改」/「取消」 on the 改備忘 card (aprico-sec-note-edit.ts): only the friend's own 備忘／待辦.
+  if (event.type === 'postback' && String(event.postback?.data ?? '').startsWith(NOTE_EDIT_PREFIX)) {
+    await reply({ type: 'text', text: await applyNoteEdit(deps.db, userId, String(event.postback.data), deps.now?.() ?? Date.now()) });
+    return true;
+  }
   // 「卜卦」 (only by typing it) and its 搖一爻 button: 付費會員, one hexagram a day, not counted, no AI.
   const iching = await secIching(event, userId, deps.db, deps.now?.() ?? Date.now(), (t, b) => card(t, b, { button: { label: '打開會員中心', uri: MEMBER_URL } }));
   if (iching) return (await reply(iching), true);
@@ -248,6 +254,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
       .insert([{ line_user_id: userId, purpose: 'voice', model: 'whisper-1', input_tokens: 0, output_tokens: 0, usd: voiceUsd(heard.seconds || Number(event.message.duration) / 1000) }])
       .then(() => {}, () => {});
     if (!heard.text) return (await reply(card('🎙️ 沒聽出內容', '這段語音聽不出字，請在安靜的地方再錄一次，或改用文字。')), true);
+    // 用語音說「改備忘 A改成B」：一樣給確認卡，不另外記一則。
+    const spokenEdit = noteEditAsk(heard.text);
+    if (spokenEdit) return (await reply({ type: 'text', text: `🎙️ 我聽到：「${heard.text}」` }, await noteEditCard(deps.db, userId, spokenEdit, deps.now?.() ?? Date.now())), true);
     const done = await voiceToRecords(deps.db, deps.aiKey, userId, heard.text, deps.now?.() ?? Date.now(), deps.fetcher ?? fetch, deps.brain);
     if (!done) return (await reply(card('秘書暫時沒聽清楚', '請再傳一次。這一則不會扣次數。')), true);
     await deps.db.rpc('pico_take', { p_user: userId, p_commit: true });
@@ -329,6 +338,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // 「把待辦收進庫存」「任務待辦都可以庫存起來了」: a card listing them; nothing moves until it is tapped (free, no AI).
   const stash = image ? null : stashKinds(text);
   if (stash) return (await reply(await stashCard(deps.db, userId, stash, now)), true);
+  // 「改備忘 扣48改成高198」: a card with old → new; nothing changes until it is tapped (free, no AI).
+  const noteEdit = image ? null : noteEditAsk(text);
+  if (noteEdit) return (await reply(await noteEditCard(deps.db, userId, noteEdit, now)), true);
   // The operator can try everything as a new friend: 「測試導覽」 makes the next 15 messages
   // (the tour, then the 10 free ones) behave like a new free friend's, without touching the
   // subscription or the allowance, and without being sent to their own OA. 「結束測試」 stops it.

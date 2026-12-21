@@ -17,7 +17,7 @@ import { kmAutoPick, kmFetch } from './aprico-km-ext.ts';
 import { KM_AUTOPICK_TIME, KM_FETCH_TIME } from './aprico-km-ext-model.ts';
 import { KM_OFF, kmIsSunday } from './aprico-km-model.ts';
 import { gcalTick } from './aprico-sec-gcal.ts';
-import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, morningAt, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
+import { DIGEST_INSTRUCTIONS, DIGEST_SCHEMA, digestRows, digestText, grounded, morningAt, morningText, nightText, remindOn, remindSlot, secSettings, secSlot } from './aprico-sec-model.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 import { brainAfter, brainAsk, knownFor } from './aprico-sec-brain.ts';
 import type { Brain } from './pico-brain.ts';
@@ -85,7 +85,9 @@ export async function organizeUser(db: any, aiKey: string, id: string, list: any
   }
   if (!out) return null;
   // 已經有的行程不再存一次（aprico-evd.ts）：舊的缺地點就補上，24 小時內說「還是要新增」可以另外存。
-  const { keep, dup } = await evdCheck(db, id, digestRows(out, id, new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10)));
+  // 訊息裡沒講到的不存（grounded）。
+  const said = list.slice(-60).map((m) => String(m.text ?? ''));
+  const { keep, dup } = await evdCheck(db, id, digestRows(out, id, new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10)).filter((r) => grounded(r.title, said)));
   const rows = Object.assign(keep, { dup });
   if (rows.length) {
     const { error } = await db.from('pico_events').insert(rows);

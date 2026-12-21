@@ -134,6 +134,18 @@ export function digestRows(out: any, userId: string, today: string) {
   ];
 }
 
+/** 整理出的這一筆，訊息裡真的有講到嗎？標題裡至少有兩個連續的中文字（或一段 2 碼以上的英數）出現在訊息裡才算。
+ *  擋掉 AI 自己多寫的（例如訊息只說「改備忘 扣48改成高198」，卻多出一則「挑戰」）。訊息沒有中文就不擋。 */
+export function grounded(title: string, texts: string[]) {
+  const all = texts.join('\n');
+  if (!/\p{Script=Han}/u.test(all)) return true;
+  const t = String(title ?? '');
+  const han = t.match(/\p{Script=Han}+/gu) ?? [];
+  for (const run of han) for (let i = 0; i + 2 <= run.length; i++) if (all.includes(run.slice(i, i + 2))) return true;
+  for (const w of t.match(/[A-Za-z0-9]{2,}/g) ?? []) if (all.toLowerCase().includes(w.toLowerCase())) return true;
+  return false;
+}
+
 type Row = { kind: string; day: string; time: string; end_time?: string; title: string; location?: string };
 /** The pushed summary of one organised day (members only). */
 export function digestText(rows: Row[]) {

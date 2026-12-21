@@ -121,7 +121,7 @@ test('sec-tick: 整理 for everyone at their time; members get the summary, the 
     pico_users: [{ line_user_id: U, settings: { organize: '22:00', cal: { morning: { on: false, time: '22:00' }, night: { on: true, time: '22:00' } }, todo: { morning: { on: true, time: '22:00' } } } }, { line_user_id: V, settings: {} }],
     pico_messages: [
       { id: 1, line_user_id: U, kind: 'chat', text: '明天九點看牙醫', created_at: '2026-12-03T05:00:00Z', digested_at: null },
-      { id: 2, line_user_id: V, kind: 'chat', text: '記得繳停車費', created_at: '2026-12-03T06:00:00Z', digested_at: null },
+      { id: 2, line_user_id: V, kind: 'chat', text: '明天也要看牙醫', created_at: '2026-12-03T06:00:00Z', digested_at: null }, // 整理只存訊息裡有講到的（grounded）
     ],
     pico_events: [
       { line_user_id: U, kind: 'remind', day: '2026-12-01', time: '22:10', title: '吃藥', archived: false },
