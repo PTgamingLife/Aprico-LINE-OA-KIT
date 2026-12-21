@@ -51,6 +51,29 @@ export const PICO_FACTS = [
   '・和別的 AI 助理比較時：不批評、不評論對方，只說皮可的特色——把聊天、語音、截圖裡的行程和待辦整理成「行事曆」和「待辦備忘」，每天早上推播，群組訊息也能整理，還有 7 天挑戰；兩個也可以一起用。',
 ].join('\n');
 
+/**
+ * 費用分兩次回答（Poting 12/22）：同一個人第一次問費用、是不是免費，只說「可以先免費試用一定額度，之後再購買」，
+ * 不講價格；第二次再問才講價格。第一次的 facts 和 guide 都拿掉金額與折扣，回覆裡若還有金額就換成固定那句。
+ */
+export const PRICE_FIRST_REPLY = '可以先免費試用一定額度，用了喜歡再購買就好。';
+/** 在問費用、是不是要錢（不含「記得繳會員費」這種待辦）。 */
+export const isPriceAsk = (text: string) =>
+  /免費|收費|費用|價格|價錢|多少錢|要錢|付費|月費|會員費|方案|怎麼算錢|貴不貴/.test(text) &&
+  !/^(記得|提醒我|幫我記)/.test(text) &&
+  (/你|皮可|秘書|這個|你們|會員|AI|助理|boba/i.test(text) || /[?？嗎呢]\s*$/.test(text));
+/** 第一次問費用時給 AI 的版本：沒有金額、折扣。 */
+export const noPrice = (t: string) =>
+  t
+    .replace('之後成為會員，每月 NT$180，每天都能用；推薦 3 位朋友會員費 9 折、5 位 8 折。', '之後想繼續每天用，再購買會員就好。')
+    .replace('推薦 1 位朋友試用多 3 天；推薦 3 位會員費 9 折，5 位 8 折。', '推薦 1 位朋友試用多 3 天。')
+    .replace('【會員功能】（每月 NT$180）', '【會員功能】')
+    .replace('每月 5 支，多一支 NT$19。', '每月有固定支數，也可以加購。');
+export const hasPrice = (t: string) => /NT\$|\d+\s*(元|塊)|[0-9一二三四五六七八九]\s*折/.test(t);
+export const PRICE_FIRST_INSTRUCTIONS =
+  ' This is the first time this user asks about cost: do not state any price, amount or discount. If they ask whether ' +
+  'it is free or what it costs, say in Traditional Chinese that they can try it free first for a set amount and buy ' +
+  'later (「' + PRICE_FIRST_REPLY + '」); how long the free trial is may still be answered from facts.';
+
 export const FACTS_INSTRUCTIONS =
   ' The input always has facts: fixed product information about you, 皮可, written by us (not the user\'s data). ' +
   'When the message asks about you yourself — what 這個 / 你 / 你們 is, whether it is free, price, 試用 and how long, ' +

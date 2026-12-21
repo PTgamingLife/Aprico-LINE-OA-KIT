@@ -22,7 +22,7 @@ import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } f
 import { sendShare } from './aprico-sec-share.ts';
 import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
 import { picoAct } from './aprico-sec-pico-act.ts';
-import { FACTS_INSTRUCTIONS, GUIDE_INSTRUCTIONS, isHowTo, PICO_FACTS, PICO_GUIDE } from './pico-guide.ts';
+import { FACTS_INSTRUCTIONS, GUIDE_INSTRUCTIONS, hasPrice, isHowTo, isPriceAsk, noPrice, PICO_FACTS, PICO_GUIDE, PRICE_FIRST_INSTRUCTIONS, PRICE_FIRST_REPLY } from './pico-guide.ts';
 import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
 import { isShortVoice, transcribe, voiceToRecords, voiceUsd } from './aprico-sec-voice.ts';
@@ -527,12 +527,23 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // What this user saved before: the AI answers questions from it and from nothing else.
   const records = await recordsOf(deps.db, userId, today);
   const asking = kind === 'question';
+  // 費用分兩次回答：這個人第一次問費用時不講價格（pico-guide.ts）。
+  const { data: priced } = isPriceAsk(text)
+    ? await deps.db.from('pico_users').select('price_asked_at').eq('line_user_id', userId).limit(1).maybeSingle()
+    : { data: { price_asked_at: 'n/a' } };
+  const firstPrice = !priced?.price_asked_at;
   if (deps.brain && asking && !rec) rec = await recall(deps.db, deps.brain, userId, text);
   const ask = brainAsk(
     {
       // 皮可的基本資料（價格、試用、提醒）一律帶，答案才不會前後不一；完整使用說明只在問用法時帶（pico-guide.ts）。
-      instructions: TOUR_INSTRUCTIONS + FACTS_INSTRUCTIONS + (howTo ? GUIDE_INSTRUCTIONS : ''),
-      input: { today: `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, message: text, records, facts: PICO_FACTS, ...(howTo ? { guide: PICO_GUIDE } : {}) },
+      instructions: TOUR_INSTRUCTIONS + FACTS_INSTRUCTIONS + (howTo ? GUIDE_INSTRUCTIONS : '') + (firstPrice ? PRICE_FIRST_INSTRUCTIONS : ''),
+      input: {
+        today: `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`,
+        message: text,
+        records,
+        facts: firstPrice ? noPrice(PICO_FACTS) : PICO_FACTS,
+        ...(howTo ? { guide: firstPrice ? noPrice(PICO_GUIDE) : PICO_GUIDE } : {}),
+      },
       schema: TOUR_SCHEMA,
     },
     !!deps.brain,
@@ -552,6 +563,10 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   const take: any = await commit();
   const turn = cleanTurn(out);
+  if (firstPrice) {
+    if (hasPrice(turn.reply)) turn.reply = PRICE_FIRST_REPLY; // 保險：第一次絕不出現金額
+    await deps.db.from('pico_users').update({ price_asked_at: new Date(now).toISOString() }).eq('line_user_id', userId);
+  }
   // 已經有的行程不再存一次（aprico-evd.ts），舊的缺地點就補上。
   const { keep: rows, dup } = await evdCheck(deps.db, userId, rowsOf(turn, userId, today));
   if (rows.length) await deps.db.from('pico_events').insert(rows);

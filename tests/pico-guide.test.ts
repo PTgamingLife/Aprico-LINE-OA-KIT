@@ -135,3 +135,43 @@ test('the tour does not nag when someone asks a question or chats', async () => 
   assert.match(tourNext(5, 'ask').text, /這是「問秘書」功能/);
   assert.match(tourNext(2, 'event').text, /也可以試試「記待辦」/);
 });
+
+test('費用分兩次：the first time someone asks about cost there is no price; the second time there is', async () => {
+  const { hasPrice, isPriceAsk, noPrice, PICO_FACTS, PRICE_FIRST_REPLY } = await import('../supabase/functions/_shared/pico-guide.ts');
+  for (const t of ['這個是免費的？', '那我先問一下你們現在是怎麼收費的', '你免費試用是多久', '會員費多少？']) assert.equal(isPriceAsk(t), true, t);
+  for (const t of ['記得繳健身房會員費', '明天下午三點開會', '我這週有什麼事？']) assert.equal(isPriceAsk(t), false, t);
+  assert.equal(hasPrice(noPrice(PICO_FACTS)), false);
+  assert.equal(hasPrice(noPrice(PICO_GUIDE)), false);
+  assert.match(noPrice(PICO_FACTS), /3 天免費試用/); // the trial itself can still be told
+  // First time: no price reaches the AI, a price in the answer is replaced, the time is kept.
+  const f = fixture(member());
+  const updates: any[] = [];
+  const from0 = f.deps.db.from;
+  (f.deps.db as any).from = () => {
+    const q: any = from0();
+    q.update = (v: any) => (updates.push(v), q);
+    return q;
+  };
+  (f.deps as any).fetcher = async (_u: any, init: any) => (
+    f.bodies.push(String(init.body)),
+    new Response(JSON.stringify({ model: 'm', id: 'm', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify({ kind: 'ask', events: [], todos: [], memos: [], remind: { time: '', text: '' }, reply: '每月 NT$180。' }) }] }))
+  );
+  await secretaryGateway(msg('這個是免費的？'), f.deps);
+  assert.equal(hasPrice(f.bodies[0]), false);
+  assert.ok(JSON.stringify(f.sent).includes(PRICE_FIRST_REPLY));
+  assert.doesNotMatch(JSON.stringify(f.sent), /NT\$180。/);
+  assert.ok(updates.some((u) => u.price_asked_at));
+  // Second time: the price is there.
+  const g = fixture(member());
+  const from1 = g.deps.db.from;
+  (g.deps.db as any).from = () => {
+    const q: any = from1();
+    let cols = '';
+    const sel = q.select;
+    q.select = (c: string) => ((cols = c), sel(c));
+    q.maybeSingle = async () => ({ data: cols === 'price_asked_at' ? { price_asked_at: '2026-12-21T16:00:00Z' } : null });
+    return q;
+  };
+  await secretaryGateway(msg('那你們怎麼收費？'), g.deps);
+  assert.match(g.bodies[0], /NT\$180/);
+});
