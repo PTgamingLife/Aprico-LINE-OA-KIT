@@ -41,7 +41,7 @@ export const TOUR_INSTRUCTIONS =
   'todo: things to do that have no date, each a short phrase. ' +
   'memo: facts or notes the user wants kept (sizes, numbers to remember, ideas), each a short phrase. ' +
   'remind: a repeating reminder the user asks for: time HH:MM and text (what to be reminded of). ' +
-  'ask: the user asks a question; answer it in reply using only records, today and guide (when given) (records of kind remind are ' +
+  'ask: the user asks a question; answer it in reply using only records, today, facts and guide (when given) (records of kind remind are ' +
   'daily reminders at their time, todo / memo are open to-dos and notes), and say so plainly ' +
   'when records hold nothing about it. note: anything else. ' +
   'Leave the other lists empty and remind as {"time":"","text":""}. ' +
@@ -120,7 +120,10 @@ export function tourNext(step: number, kind: Kind) {
   const want = TOUR[step - 1];
   const got = TOUR.find((t) => t.key === kind);
   const lines = [got ? `這是「${got.name}」功能。` : ''];
-  if (kind !== want.key) lines.push(`這一步原本想讓你試試「${want.name}」（例如：${want.example}），之後也可以試。`);
+  // 問問題、閒聊時只回答就好，不再硬加「這一步原本想讓你試試…」（像沒聽懂）；換了別的功能才輕輕提一句。
+  const talking = kind === 'ask' || kind === 'note';
+  if (talking && want.key !== 'ask') lines[0] = '';
+  if (kind !== want.key && !talking) lines.push(`也可以試試「${want.name}」，例如：${want.example}。`);
   if (step === TOUR.length) return { text: lines.filter(Boolean).join(''), chip: '', done: true };
   const next = TOUR[step];
   lines.push(`\n\n下一步（${step + 1}/${TOUR.length}）：${next.hint}`);
