@@ -16,8 +16,7 @@ import { organizeUser } from './aprico-sec-tick.ts';
 import { brainAfter, brainAsk, knownFor } from './aprico-sec-brain.ts';
 import { type Brain, embedPending, logUsage, recall } from './pico-brain.ts';
 import { COMMAND_WORDS, type Route, routeTurn } from './aprico-sec-route.ts';
-import { DRAW_SHOW_WORD, DRAW_STOP_WORD, drawFor, drawRefusal, drawRoom, savePlan, showPlan, stopPlan } from './aprico-sec-draw.ts';
-import { isPaidMember } from './aprico-sec-ics.ts';
+import { DRAW_PREFIX, DRAW_SHOW_WORD, DRAW_STOP_WORD, draftOf, drawRefusal, drawStart, drawTap, drawText, type DrawSay, showPlan, stopPlan } from './aprico-sec-draw.ts';
 import type { Recall } from './pico-brain-model.ts';
 import { groupsNow } from './aprico-sec-group-digest.ts';
 import { pictureTurn } from './aprico-sec-picture.ts';
@@ -59,6 +58,15 @@ export type Deps = {
   drawKey?: string;
 };
 
+/** 「畫圖」這幾個字直接開始畫圖對話（不用 AI 分類）。 */
+export const DRAW_WORDS = ['畫圖', '幫我畫圖', '我要畫圖', '畫一張圖'];
+/** 畫圖對話的卡片：按鈕是 drw= postback，按下去顯示成本人說的話。 */
+export function drawCard(say: DrawSay) {
+  const c: any = card(say.title, say.body);
+  if (say.buttons?.length)
+    c.quickReply = { items: say.buttons.map((b) => ({ type: 'action', action: { type: 'postback', label: b.label.slice(0, 20), data: DRAW_PREFIX + b.act, displayText: b.label } })) };
+  return c;
+}
 /** 看起來是要畫圖（這種句子就算有「嗎」或在皮可聊天模式中也先分類）。 */
 export const DRAW_HINT = /(?<![計規企策])畫(?!面)|(生成|產生|做|製作).{0,8}(圖|插畫|卡片|頭貼|桌布)|每日畫圖|每天.{0,12}圖/;
 
@@ -160,7 +168,7 @@ export function picoCard(operator: boolean) {
     '・待辦：看還沒完成的待辦和備忘',
     '・整理：馬上整理你傳過的訊息',
     '・直接問：例如「我這週忙不忙」「我的會員到幾號」',
-    '・畫圖（會員）：「幫我畫一隻戴帽子的貓」；「每日畫圖」看每天定時畫圖',
+    '・畫圖（會員）：說「畫圖」，可以畫一次或每天早上一張；「每日畫圖」看設定',
     '・傳截圖：行事曆、課表的圖片直接傳，我幫你讀進去',
     '・會員碼：輸入朋友的 APR-XXXX（推薦登記）',
     '',
@@ -265,6 +273,16 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // 「確認修改」/「取消」 on the 改備忘 card (aprico-sec-note-edit.ts): only the friend's own 備忘／待辦.
   if (event.type === 'postback' && String(event.postback?.data ?? '').startsWith(NOTE_EDIT_PREFIX)) {
     await reply({ type: 'text', text: await applyNoteEdit(deps.db, userId, String(event.postback.data), deps.now?.() ?? Date.now()) });
+    return true;
+  }
+  // 畫圖對話的按鈕（aprico-sec-draw.ts）：畫一次／每天早上一張／確認／取消。
+  const drawCtx = (peek: any, at: number) => ({ db: deps.db, aiKey: deps.aiKey, drawKey: deps.drawKey ?? '', userId, now: at, fetcher: deps.fetcher ?? fetch, peek, push: deps.push });
+  if (event.type === 'postback' && String(event.postback?.data ?? '').startsWith(DRAW_PREFIX)) {
+    const at = deps.now?.() ?? Date.now();
+    const peek = (await deps.db.rpc('pico_take', { p_user: userId, p_commit: false })).data;
+    const tap = await drawTap(drawCtx(peek, at), String(event.postback.data).slice(DRAW_PREFIX.length), () => deps.db.rpc('pico_take', { p_user: userId, p_commit: true }));
+    await reply(drawCard(tap.say));
+    if (tap.after) await tap.after();
     return true;
   }
   // 「卜卦」 (only by typing it) and its 搖一爻 button: 付費會員, one hexagram a day, not counted, no AI.
@@ -501,6 +519,15 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   if (pico.open) commit = picoCharge(deps.db, userId, pico.units, now, commit);
   if (image) return pictureTurn(deps, userId, event.message.id, inTour, today, reply, commit);
+  // 畫圖對話進行中（30 分鐘內）：這則是方式、要畫什麼，或對提示詞的修改。
+  if (deps.route && !inTour && !testing) {
+    const draft = await draftOf(deps.db, userId, now).catch(() => null);
+    const said = draft ? await drawText(drawCtx(peek, now), draft, text) : null;
+    if (said) {
+      await commit();
+      return (await reply(drawCard(said)), true);
+    }
+  }
   // 「取消週五的開會」「把明天的看牙醫改到後天」：不用先說「皮可」，也列出那幾筆行程給你確認（按確認才改）。
   // 教學中也可以，不算進教學的五則。不是改刪行程（AI 判斷）就照平常處理。
   if (!pico.open && editLike(text)) {
@@ -521,7 +548,8 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   let route: Route | null = null;
   let chatNow = false;
   const drawy = DRAW_HINT.test(text);
-  if (deps.route && deps.aiKey && !inTour && ((!pico.open && kind === 'record') || drawy)) {
+  if (deps.route && !inTour && DRAW_WORDS.includes(text)) route = { kind: 'draw', command: 'none', needs: [], wish: '', time: '' };
+  else if (deps.route && deps.aiKey && !inTour && ((!pico.open && kind === 'record') || drawy)) {
     const routed = await routeTurn(deps.aiKey, text, dayLabel, deps.fetcher ?? fetch);
     await logUsage(deps.db, userId, 'route', routed.r).catch(() => {});
     route = routed.route;
@@ -542,19 +570,10 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
         return true;
       }
       route = null; // 不是改刪行程：照舊存起來
-    } else if (route.kind === 'draw') {
-      const room = testing ? ({ ok: false, why: 'member' } as const) : await drawRoom(deps.db, userId, peek, now);
-      if (!room.ok) return (await reply(card('🎨 畫圖', drawRefusal(room.why))), true);
-      if (!deps.drawKey || !deps.push) return (await reply(card('🎨 畫圖', '畫圖暫時不能用，請稍後再試。'))), true;
-      await reply(card('🎨 開始畫了', `「${route.wish}」大約 1 分鐘，畫好傳給你。這個月還能畫 ${room.left} 張。`));
-      await commit();
-      const got = await drawFor(deps.db, deps.drawKey, userId, route.wish, now, deps.fetcher ?? fetch);
-      await deps.push(userId, got.messages).catch(() => {});
-      return true;
-    } else if (route.kind === 'draw_daily') {
-      if (testing || !(await isPaidMember(deps.db, userId, now))) return (await reply(card('🎨 每日畫圖', drawRefusal('member'))), true);
-      const saved = await savePlan(deps.db, userId, route.wish, route.time);
-      return (await reply(card('🎨 每日畫圖', saved.text, saved.ok ? { chips: [DRAW_STOP_WORD] } : {})), true);
+    } else if (route.kind === 'draw' || route.kind === 'draw_daily') {
+      // 先問畫一次還是每天早上一張，再問要畫什麼，整理成提示詞確認後才畫（aprico-sec-draw.ts）。
+      if (testing) return (await reply(card('🎨 畫圖', drawRefusal('member'))), true);
+      return (await reply(drawCard(await drawStart(drawCtx(peek, now), route.kind === 'draw_daily', route.wish, route.time))), true);
     } else if (route.kind === 'draw_stop') {
       return (await reply(card('🎨 每日畫圖', await stopPlan(deps.db, userId))), true);
     } else if (route.kind === 'question') kind = 'question';

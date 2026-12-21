@@ -9,7 +9,7 @@ declare
   personal text[] := array['pico_users','pico_events','pico_messages','pico_memories','pico_iching',
     'pico_gcal','pico_vault','pico_vault_keys','pico_vault_log','pico_inbox','pico_links','pico_invites',
     'pico_group_members','pico_group_notes','pico_entities','pico_relations','pico_profile','pico_connections','pico_access_log',
-    'pico_reports','pico_proposals','pico_write_log','pico_pg_pages'];
+    'pico_reports','pico_proposals','pico_write_log','pico_pg_pages','pico_draw_plans','pico_draw_drafts'];
   t text; n bigint; checks int := 0; bad text; ea bigint; eb bigint; evb bigint; lb bigint; res jsonb;
 begin
   -- 1. Structure: every pico_* table except system ones has line_user_id, forced RLS and a policy.
@@ -78,6 +78,8 @@ begin
   insert into pico.pico_pg_pages (line_user_id, pg_title, pg_template, pg_modules, pg_range_kind, pg_range_from, pg_range_to, pg_days, pg_expires_at)
     values (a, 'A', 'custom', '[{"type":"events"}]', 'today', current_date, current_date, 1, now() + interval '1 day'),
            (b, 'B', 'custom', '[{"type":"events"}]', 'today', current_date, current_date, 1, now() + interval '1 day');
+  insert into pico.pico_draw_plans (line_user_id, draw_time, draw_wish) values (a, '08:00', 'a'), (b, '08:00', 'b');
+  insert into pico.pico_draw_drafts (line_user_id, draw_step, draw_expires_at) values (a, 'mode', now() + interval '30 minutes'), (b, 'mode', now() + interval '30 minutes');
 
   -- 3. No identity → zero rows everywhere.
   perform set_config('request.jwt.claims', '', true);
