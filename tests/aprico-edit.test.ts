@@ -355,3 +355,58 @@ test('「取消所有行程」 lists every 行程 from today for 確認刪除; a
   assert.equal(tables.pico_users[0].pico_ask, null); // used once
   assert.equal(await withAskBack(deps.db, U, '所有的', NOW + 60000), '所有的');
 });
+
+test('清單挑幾筆: 「只收 1、3」「保留 2、5」 are read; anything else is not', async () => {
+  const { pickAsk, pickIds } = await import('../supabase/functions/_shared/aprico-sec-pick.ts');
+  assert.deepEqual(pickAsk('只收 1、3'), { mode: 'only', nums: [1, 3] });
+  assert.deepEqual(pickAsk('保留 2、5'), { mode: 'keep', nums: [2, 5] });
+  assert.deepEqual(pickAsk('2,5 保留'), { mode: 'keep', nums: [2, 5] });
+  assert.deepEqual(pickAsk('第1和第3筆就好'), { mode: 'only', nums: [1, 3] });
+  assert.deepEqual(pickAsk('只刪3'), { mode: 'only', nums: [3] });
+  assert.deepEqual(pickAsk('4 6'), { mode: 'only', nums: [4, 6] });
+  for (const t of ['明天三點開會', '保留', '所有的', '收到', '12/25 開會', '只收週三的']) assert.equal(pickAsk(t), null, t);
+  assert.deepEqual(pickIds([11, 12, 13, 14], { mode: 'keep', nums: [2, 4, 9] }), [11, 13]);
+  assert.deepEqual(pickIds([11, 12, 13, 14], { mode: 'only', nums: [3, 1] }), [11, 13]);
+});
+
+test('清單挑幾筆: the 收進庫存 card is numbered; 「保留 2、5」 gives a new card without them; only those move', async () => {
+  const { tables, sent, deps } = setup();
+  tables.pico_events.push(
+    ...['確保清潔', '12/19醒獅團取消', '確認人數', '上架影片', '上架591'].map((title, i) => ({ id: 50 + i, line_user_id: U, kind: 'todo', archived: false, day: '2026-12-01', time: '', title })),
+    { id: 70, line_user_id: V, kind: 'todo', archived: false, day: '2026-12-01', time: '', title: '別人的' },
+  );
+  await secretaryGateway(msg('取消所有待辦與任務'), deps);
+  const first = JSON.stringify(sent[0]);
+  assert.match(first, /1\. ✅ 確保清潔/);
+  assert.match(first, /5\. ✅ 上架591/);
+  assert.match(first, /保留 2、5/);
+  await secretaryGateway(msg('保留 2、5'), deps);
+  const second = sent[1];
+  assert.match(second.altText, /3 筆待辦/);
+  assert.doesNotMatch(JSON.stringify(second), /醒獅團取消|上架591/);
+  assert.equal(tables.pico_events.filter((r) => r.archived).length, 0); // nothing moved yet
+  const ok = second.contents.footer.contents[0].action.data;
+  await secretaryGateway({ type: 'postback', replyToken: 'r', source: { type: 'user', userId: U }, postback: { data: ok } }, deps);
+  assert.deepEqual(tables.pico_events.filter((r) => r.archived).map((r) => r.title), ['確保清潔', '確認人數', '上架影片']);
+  assert.equal(tables.pico_events.find((r) => r.id === 70).archived, false);
+});
+
+test('清單挑幾筆: the delete card is numbered too; 「只刪 3」 keeps the rest; a number with no card is a normal message', async () => {
+  const { tables, sent, payloads, deps } = setup();
+  tables.pico_users[0].pico_until = null;
+  payloads.push(pico({ op: 'delete' }));
+  await secretaryGateway(msg('取消所有行程'), deps);
+  assert.match(JSON.stringify(sent[0]), /1\. 醒獅團練習/);
+  assert.match(JSON.stringify(sent[0]), /3\. 週會/); // the fake keeps table order: 12/7, 12/14, 12/9
+  await secretaryGateway(msg('只刪 3'), deps);
+  assert.match(sent[1].altText, /確認刪除 1 筆/);
+  assert.match(JSON.stringify(sent[1].contents.body), /週會/);
+  const ok = sent[1].contents.footer.contents[1].action.data;
+  await secretaryGateway({ type: 'postback', replyToken: 'r', source: { type: 'user', userId: U }, postback: { data: ok } }, deps);
+  assert.equal(ev(tables, 4), undefined);
+  assert.ok(ev(tables, 2) && ev(tables, 3));
+  // After 30 minutes the numbers mean nothing special.
+  tables.pico_users[0].pico_pick_until = '2026-12-05T10:00:00Z';
+  const { lastPick } = await import('../supabase/functions/_shared/aprico-sec-pick.ts');
+  assert.equal(await lastPick(deps.db, U, NOW), null);
+});
