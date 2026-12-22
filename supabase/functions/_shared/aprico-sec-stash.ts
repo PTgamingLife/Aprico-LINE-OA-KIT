@@ -2,6 +2,8 @@
 // 列出還沒收進庫存的待辦（說到備忘就連備忘），按「全部收進庫存」才移；按鈕 30 分鐘內有效，
 // 只動本人的、卡片上列出的那幾筆。和會員中心「待辦備忘」長按的「收進庫存」是同一個欄位（archived）。
 // 加不加「皮可」都可以。說的話是資料，不是指令；這裡只認關鍵字。
+import { pickHint, savePick } from './aprico-sec-pick.ts';
+
 export const STASH_PREFIX = 'sec_stash:';
 export const MAX_STASH = 30;
 const KEEP_MINUTES = 30;
@@ -22,7 +24,7 @@ export function stashKinds(text: string): string[] | null {
 
 const txt = (text: string, o: Record<string, unknown> = {}) => ({ type: 'text', text, wrap: true, color: INK, size: 'sm', ...o });
 
-/** 確認卡：列出會收進庫存的項目，按「全部收進庫存」才動。 */
+/** 確認卡：列出會收進庫存的項目（有編號），按「全部收進庫存」才動。記下順序，回「保留 2、5」可以挑。 */
 export async function stashCard(db: any, userId: string, kinds: string[], now: number) {
   const { data } = await db
     .from('pico_events')
@@ -36,7 +38,23 @@ export async function stashCard(db: any, userId: string, kinds: string[], now: n
   const name = kinds.length > 1 ? '待辦和備忘' : kinds[0] === 'memo' ? '備忘' : '待辦';
   if (!rows.length) return { type: 'text', text: `目前沒有要收進庫存的${name}。` };
   const list = rows.slice(0, MAX_STASH);
-  const more = rows.length - list.length;
+  await savePick(db, userId, { k: 'stash', i: list.map((r) => r.id) }, now).catch(() => {});
+  return stashCardOf(list, rows.length - list.length, now);
+}
+
+/** 挑過的那幾筆：本人的、還沒收的，照卡片上的順序。 */
+export async function stashRows(db: any, userId: string, ids: number[]) {
+  if (!ids.length) return [];
+  const { data } = await db.from('pico_events').select('id,kind,title').eq('line_user_id', userId).in('id', ids).in('kind', ['todo', 'memo']).eq('archived', false);
+  const byId = new Map(((data ?? []) as { id: number; kind: string; title: string }[]).map((r) => [r.id, r]));
+  return ids.map((id) => byId.get(id)).filter(Boolean) as { id: number; kind: string; title: string }[];
+}
+
+/** 卡片本身（已經查好的那幾筆）。 */
+export function stashCardOf(list: { id: number; kind: string; title: string }[], more: number, now: number) {
+  const kinds = [...new Set(list.map((r) => r.kind))];
+  const name = kinds.length > 1 ? '待辦和備忘' : kinds[0] === 'memo' ? '備忘' : '待辦';
+  if (!list.length) return { type: 'text', text: '這次沒有要收進庫存的了，全部都留著。' };
   const data2 = STASH_PREFIX + JSON.stringify({ i: list.map((r) => r.id), x: Math.floor(now / 60000) + KEEP_MINUTES });
   return {
     type: 'flex',
@@ -50,9 +68,10 @@ export async function stashCard(db: any, userId: string, kinds: string[], now: n
         layout: 'vertical',
         spacing: 'sm',
         contents: [
-          ...list.map((r) => txt(`${r.kind === 'memo' ? '📝' : '✅'} ${r.title}`)),
+          ...list.map((r, i) => txt(`${i + 1}. ${r.kind === 'memo' ? '📝' : '✅'} ${r.title}`)),
           ...(more ? [txt(`另外還有 ${more} 筆，這次先收前 ${MAX_STASH} 筆。`, { size: 'xs', color: MUTE })] : []),
           txt('收進庫存後不會出現在「待辦」和早上的提醒，隨時可以在會員中心「待辦備忘」→「庫存」拿回來。', { size: 'xs', color: MUTE }),
+          ...(list.length > 1 ? [txt(pickHint('收'), { size: 'xs', color: ACCENT })] : []),
         ],
       },
       footer: {

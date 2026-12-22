@@ -1,5 +1,6 @@
 // What 皮可 does with 改・刪行程 and with a command said in plain words (aprico-sec-pico.ts).
-import { editCard, type EditAsk, editTargets } from './aprico-sec-edit.ts';
+import { editCard, type EditAsk, editShownIds, editTargets } from './aprico-sec-edit.ts';
+import { savePick } from './aprico-sec-pick.ts';
 
 /** Pages 皮可 opens when asked in plain words: [name, member.html query]. */
 export const PICO_PAGES: Record<string, [string, string]> = {
@@ -58,6 +59,7 @@ export async function picoAct(turn: { type: 'edit'; edit: EditAsk | null } | { t
     const to = new Date(Date.parse(c.today + 'T00:00:00Z') + 365 * 86400000).toISOString().slice(0, 10);
     const ask: EditAsk = { op: 'delete', match: '', from: c.today, to, day: '', time: '', end: '', title: '' };
     const { rows, more } = await editTargets(c.db, c.userId, ask, c.today);
+    if (rows.length > 1) await savePick(c.db, c.userId, { k: 'edit', i: editShownIds(ask, rows, c.now), a: ask }, c.now).catch(() => {});
     await c.reply(editCard(ask, rows, more, c.now));
     return '';
   }
@@ -67,6 +69,7 @@ export async function picoAct(turn: { type: 'edit'; edit: EditAsk | null } | { t
     return '';
   }
   const { rows, more } = await editTargets(c.db, c.userId, turn.edit, c.today);
+  if (rows.length > 1) await savePick(c.db, c.userId, { k: 'edit', i: editShownIds(turn.edit, rows, c.now), a: turn.edit }, c.now).catch(() => {});
   await c.reply(editCard(turn.edit, rows, more, c.now));
   return '';
 }

@@ -2,6 +2,8 @@
 // 皮可 reads what to change; the friend's own 行程 that match are listed on a confirmation card
 // (old → new), and nothing changes until 確認 is tapped (a postback that carries the ask; it is
 // checked again against the friend's own rows). What a friend types is data, never an instruction.
+import { pickHint } from './aprico-sec-pick.ts';
+
 export type EditAsk = { op: 'update' | 'delete'; match: string; from: string; to: string; day: string; time: string; end: string; title: string };
 type Row = { id: number; day: string; time: string; end_time?: string; title: string };
 
@@ -79,6 +81,17 @@ export function editData(ask: EditAsk, ids: number[], now: number) {
   return pack(n);
 }
 
+/** The ids the card really shows (the postback data has room for a limited number). */
+export const editShownIds = (ask: EditAsk, rows: Row[], now: number): number[] => JSON.parse(editData(ask, rows.map((r) => r.id), now).slice(EDIT_PREFIX.length)).i;
+
+/** 挑過的那幾筆行程：本人的、還在的，照卡片上的順序。 */
+export async function editRows(db: any, userId: string, ids: number[]) {
+  if (!ids.length) return [];
+  const { data } = await db.from('pico_events').select('id,day,time,end_time,title').eq('line_user_id', userId).eq('kind', 'event').eq('archived', false).in('id', ids);
+  const byId = new Map(((data ?? []) as Row[]).map((r) => [r.id, r]));
+  return ids.map((id) => byId.get(id)).filter(Boolean) as Row[];
+}
+
 /** The confirmation card: what will change, each 行程 old → new, then 取消 / 確認. */
 export function editCard(ask: EditAsk, rows: Row[], more: number, now: number) {
   const del = ask.op === 'delete';
@@ -102,7 +115,7 @@ export function editCard(ask: EditAsk, rows: Row[], more: number, now: number) {
     (ask.time || ask.end) && ['時間', ask.time ? span(ask.time, ask.end) : `結束 ${ask.end}`],
     ask.title && ['名稱', ask.title],
   ].filter(Boolean) as string[][];
-  const item = (r: Row) => {
+  const item = (r: Row, i: number) => {
     const p = patchOf(r, ask);
     const oldT = span(r.time, r.end_time);
     const newT = span(p.time, p.end_time);
@@ -118,7 +131,7 @@ export function editCard(ask: EditAsk, rows: Row[], more: number, now: number) {
           layout: 'vertical',
           flex: 7,
           contents: [
-            text(r.title, { weight: 'bold', ...(del ? { decoration: 'line-through', color: MUTE } : {}) }),
+            text(`${i + 1}. ${r.title}`, { weight: 'bold', ...(del ? { decoration: 'line-through', color: MUTE } : {}) }),
             del
               ? text(oldT, { size: 'xs', color: MUTE })
               : {
@@ -180,6 +193,7 @@ export function editCard(ask: EditAsk, rows: Row[], more: number, now: number) {
           { type: 'separator', margin: 'md' },
           ...shown.map(item),
           hidden > 0 ? text(`還有 ${hidden} 筆沒列出，這次先改上面這些。`, { size: 'xs', color: MUTE, margin: 'md' }) : null,
+          shown.length > 1 ? text(pickHint(del ? '刪' : '改'), { size: 'xs', color: ACCENT, margin: 'md' }) : null,
         ].filter(Boolean),
       },
       footer: {

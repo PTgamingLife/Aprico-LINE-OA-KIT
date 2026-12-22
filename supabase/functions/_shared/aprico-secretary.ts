@@ -22,13 +22,14 @@ import { groupsNow } from './aprico-sec-group-digest.ts';
 import { pictureTurn } from './aprico-sec-picture.ts';
 import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } from './aprico-sec-pico.ts';
 import { applyShare, askShare, SHARE_PREFIX } from './aprico-sec-share.ts';
-import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
+import { applyEdit, EDIT_PREFIX, editCard, editRows } from './aprico-sec-edit.ts';
 import { picoAct, withAskBack } from './aprico-sec-pico-act.ts';
 import { ACCOUNT_INSTRUCTIONS, accountFacts, FACTS_INSTRUCTIONS, GUIDE_INSTRUCTIONS, hasPrice, isAccountAsk, isHowTo, isPriceAsk, noPrice, PICO_FACTS, PICO_GUIDE, PRICE_FIRST_INSTRUCTIONS, PRICE_FIRST_REPLY } from './pico-guide.ts';
 import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
 import { isShortVoice, transcribe, voiceToRecords, voiceUsd } from './aprico-sec-voice.ts';
-import { applyStash, STASH_PREFIX, stashCard, stashKinds } from './aprico-sec-stash.ts';
+import { applyStash, STASH_PREFIX, stashCard, stashCardOf, stashKinds, stashRows } from './aprico-sec-stash.ts';
+import { lastPick, pickAsk, pickIds, savePick } from './aprico-sec-pick.ts';
 import { applyNoteEdit, NOTE_EDIT_PREFIX, noteEditAsk, noteEditCard } from './aprico-sec-note-edit.ts';
 import { lmAutoCard, lmChallengeOA } from './lm-challenge-oa.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
@@ -395,6 +396,23 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
       .limit(30);
     await reply(todoCard(data ?? []));
     return true;
+  }
+  // 清單挑幾筆：剛送過收進庫存或改刪行程的卡，回「只收 1、3」「保留 2、5」就換一張只有那幾筆的確認卡（免費、不用 AI）。
+  const picking = image ? null : pickAsk(text);
+  if (picking) {
+    const last = await lastPick(deps.db, userId, now).catch(() => null);
+    if (last) {
+      const ids = pickIds(last.i, picking);
+      if (last.k === 'stash') {
+        const rows = await stashRows(deps.db, userId, ids);
+        if (rows.length > 1) await savePick(deps.db, userId, { k: 'stash', i: rows.map((r) => r.id) }, now).catch(() => {});
+        return (await reply(stashCardOf(rows, 0, now)), true);
+      }
+      const rows = await editRows(deps.db, userId, ids);
+      if (!rows.length) return (await reply({ type: 'text', text: '好，這次一筆都不改，全部照舊。' }), true);
+      if (rows.length > 1) await savePick(deps.db, userId, { k: 'edit', i: rows.map((r) => r.id), a: last.a }, now).catch(() => {});
+      return (await reply(editCard(last.a, rows, 0, now)), true);
+    }
   }
   // 皮可剛反問「要改哪些行程」：這句短回答（「所有的」）接上前一句再處理。
   if (!image && text !== '整理') text = await withAskBack(deps.db, userId, text, now).catch(() => text);
