@@ -36,9 +36,10 @@ export function groupView(ctx) {
     const todo = toggle(id('todo'), '📝 待辦備忘', g.todo, '交辦給你的事、要記的資訊');
     const ai = toggle(id('ai'), '💬 AI 回覆', g.ai, '「皮可…」在群組回答，每次算 1 則');
     const keep = toggle(id('keep'), '🗄️ 訊息保存 7 天', g.keep7, '預設只保存 24 小時');
+    const leftclear = toggle(id('left'), '🚪 有人退群就清掉他的訊息', g.leftclear !== false, '只清你這份');
     const tally = h('input', { id: id('tally'), value: g.tally, maxlength: '60', placeholder: '例如：統計便當和飲料' });
     const save = h('button', { class: 'btn3d', type: 'button', onclick: () =>
-      run('sec_group_save', { id: g.id, calendar: cal.box.checked, todo: todo.box.checked, ai: ai.box.checked, keep7: keep.box.checked, tally: tally.value }, `✅ 「${g.name}」已儲存`) }, '儲存設定');
+      run('sec_group_save', { id: g.id, calendar: cal.box.checked, todo: todo.box.checked, ai: ai.box.checked, keep7: keep.box.checked, leftclear: leftclear.box.checked, tally: tally.value }, `✅ 「${g.name}」已儲存`) }, '儲存設定');
     const leave = h('button', { class: 'ib-x', type: 'button', 'aria-label': `解除「${g.name}」`, onclick: () =>
       confirm(`確定不再整理「${g.name}」？`) && run('sec_group_leave', { id: g.id }, '已解除') }, '解除');
     return panel(
@@ -51,6 +52,7 @@ export function groupView(ctx) {
       h('label', { class: 'sec-field', for: id('tally') }, '🧮 自訂整理（可不填）', tally),
       ai.row,
       keep.row,
+      leftclear.row,
       save,
       g.notes.length
         ? h('div', { class: 'grp-notes' },

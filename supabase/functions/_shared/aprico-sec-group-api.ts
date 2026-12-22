@@ -30,6 +30,7 @@ async function list(db: any, subject: string, respond: Respond) {
         calendar: m.features?.calendar !== false,
         todo: m.features?.todo !== false,
         ai: m.features?.ai !== false,
+        leftclear: m.features?.leftclear !== false,
         tally: m.tally ?? '',
         keep7: !!m.keep7,
         digestedAt: m.digested_at,
@@ -54,7 +55,8 @@ export async function groupAction(b: any, db: any, subject: string, respond: Res
   const flag = (k: string) => b[k] === true;
   const tally = typeof b.tally === 'string' ? b.tally.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
   const { data, error } = await mine()
-    .update({ features: { calendar: flag('calendar'), todo: flag('todo'), ai: flag('ai') }, tally, keep7: flag('keep7') })
+    // 「有人退群就清掉他的訊息」預設開；舊版頁面沒送這個欄位就維持開。
+    .update({ features: { calendar: flag('calendar'), todo: flag('todo'), ai: flag('ai'), leftclear: b.leftclear !== false }, tally, keep7: flag('keep7') })
     .eq('id', b.id)
     .eq('line_user_id', subject)
     .select('id');

@@ -297,3 +297,12 @@ test('聊天自動打卡：先免費篩，符合才問 AI，判斷是就跳確�
   assert.equal(await lmAutoCard(w.db, ME, '關心了 2 個', o), null);
   assert.equal(ai(), before);
 });
+
+test('群組裡開始的草稿，私訊打字不會接上；「+1」不會被當成聊天打卡', async () => {
+  const w = world();
+  w.tables.lm_ch_drafts.push({ user_id: ME, step: 'goal', data: { group: 'C' + '1'.repeat(32), category: 'health' }, expires_at: new Date(NOW + 600000).toISOString() });
+  assert.equal(await w.say('每天走路'), null);
+  assert.equal(w.calls.length, 0);
+  assert.equal(await lmAutoCard(w.db, ME, '+1', { aiKey: 'k', now: NOW, fetcher: w.fetcher }), null);
+  assert.equal(w.calls.length, 0);
+});
