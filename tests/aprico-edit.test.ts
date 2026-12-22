@@ -335,3 +335,23 @@ test('皮可傳給朋友 through the secretary: an ask never sends by itself; it
   await secretaryGateway(postback(SHARE_PREFIX + 'cancel'), deps);
   assert.deepEqual(sent, [{ type: 'text', text: '好，不傳了 👌' }]);
 });
+
+test('「取消所有行程」 lists every 行程 from today for 確認刪除; an unclear ask is remembered so 「所有的」 carries on', async () => {
+  const { allEventsCancel, withAskBack, ASK_BACK } = await import('../supabase/functions/_shared/aprico-sec-pico-act.ts');
+  assert.equal(allEventsCancel('取消所有行程'), true);
+  assert.equal(allEventsCancel('取消週三的會議'), false);
+  const { tables, sent, payloads, deps } = setup();
+  tables.pico_users[0].pico_until = null;
+  payloads.push(pico({ op: 'delete' })); // the AI found nothing to go by
+  await secretaryGateway(msg('取消所有行程'), deps);
+  assert.match(sent[0].altText, /確認刪除 3 筆/); // 12/7, 12/9, 12/14: today on, only mine
+  assert.ok(ev(tables, 2) && ev(tables, 4)); // nothing deleted before 確認
+  // Unclear: 皮可 asks back and keeps what was said for 10 minutes.
+  payloads.push(pico({ op: 'delete' }));
+  await secretaryGateway(msg('取消那些東西'), deps);
+  assert.equal(sent[1].text, ASK_BACK);
+  assert.equal(tables.pico_users[0].pico_ask, '取消那些東西');
+  assert.equal(await withAskBack(deps.db, U, '所有的', NOW + 60000), '取消那些東西（所有的）');
+  assert.equal(tables.pico_users[0].pico_ask, null); // used once
+  assert.equal(await withAskBack(deps.db, U, '所有的', NOW + 60000), '所有的');
+});

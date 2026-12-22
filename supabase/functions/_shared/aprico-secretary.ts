@@ -23,7 +23,7 @@ import { pictureTurn } from './aprico-sec-picture.ts';
 import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } from './aprico-sec-pico.ts';
 import { applyShare, askShare, SHARE_PREFIX } from './aprico-sec-share.ts';
 import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
-import { picoAct } from './aprico-sec-pico-act.ts';
+import { picoAct, withAskBack } from './aprico-sec-pico-act.ts';
 import { ACCOUNT_INSTRUCTIONS, accountFacts, FACTS_INSTRUCTIONS, GUIDE_INSTRUCTIONS, hasPrice, isAccountAsk, isHowTo, isPriceAsk, noPrice, PICO_FACTS, PICO_GUIDE, PRICE_FIRST_INSTRUCTIONS, PRICE_FIRST_REPLY } from './pico-guide.ts';
 import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
@@ -396,7 +396,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     await reply(todoCard(data ?? []));
     return true;
   }
-  // 「把待辦收進庫存」「任務待辦都可以庫存起來了」: a card listing them; nothing moves until it is tapped (free, no AI).
+  // 皮可剛反問「要改哪些行程」：這句短回答（「所有的」）接上前一句再處理。
+  if (!image && text !== '整理') text = await withAskBack(deps.db, userId, text, now).catch(() => text);
+  // 「把待辦收進庫存」「任務待辦都可以庫存起來了」「取消所有待辦」: a card listing them; nothing moves until it is tapped (free, no AI).
   const stash = image ? null : stashKinds(text);
   if (stash) return (await reply(await stashCard(deps.db, userId, stash, now)), true);
   // 「改備忘 扣48改成高198」: a card with old → new; nothing changes until it is tapped (free, no AI).
@@ -540,7 +542,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     const turn = await picoTurn(deps, userId, text, `${today}（週${WEEK[new Date(today + 'T00:00:00Z').getUTCDay()]}）`, now);
     if (turn?.type === 'edit') {
       if (!inTour) await commit();
-      await picoAct(turn, { db: deps.db, userId, today, now, reply, open: (name, query, body) => card(`🐣 ${name}`, body, { button: { label: `打開${name}`, uri: `${MEMBER_URL}?${query}` } }) });
+      await picoAct(turn, { text, db: deps.db, userId, today, now, reply, open: (name, query, body) => card(`🐣 ${name}`, body, { button: { label: `打開${name}`, uri: `${MEMBER_URL}?${query}` } }) });
       return true;
     }
   }
@@ -572,7 +574,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
       const turn = await picoTurn(deps, userId, text, dayLabel, now);
       if (turn?.type === 'edit') {
         await commit();
-        await picoAct(turn, { db: deps.db, userId, today, now, reply, open });
+        await picoAct(turn, { text, db: deps.db, userId, today, now, reply, open });
         return true;
       }
       route = null; // 不是改刪行程：照舊存起來
@@ -605,7 +607,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     }
     if (turn.type === 'edit' || turn.type === 'command') {
       await commit();
-      const word = await picoAct(turn, { db: deps.db, userId, today, now, reply, open: (name, query, body) => card(`🐣 ${name}`, body, { button: { label: `打開${name}`, uri: `${MEMBER_URL}?${query}` } }) });
+      const word = await picoAct(turn, { text, db: deps.db, userId, today, now, reply, open: (name, query, body) => card(`🐣 ${name}`, body, { button: { label: `打開${name}`, uri: `${MEMBER_URL}?${query}` } }) });
       return word ? secretaryGateway({ ...event, message: { ...event.message, text: word } }, deps) : true;
     }
     if (turn.type === 'chat') {

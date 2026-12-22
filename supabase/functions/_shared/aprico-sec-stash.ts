@@ -13,7 +13,9 @@ const SKY = '#E4E8FF',
 /** 要把待辦（或備忘）收進庫存嗎？要提到「庫存」和待辦／任務／備忘，且不是要拿回來或在問問題。 */
 export function stashKinds(text: string): string[] | null {
   const t = String(text ?? '');
-  if (!/庫存/.test(t) || /拿回|拿出|取回|移出|恢復|還原|[?？]\s*$/.test(t)) return null;
+  // 「取消所有待辦與任務」「刪除全部備忘」也是：收進庫存（拿得回來），不直接刪。
+  const cancelAll = /(取消|刪除|刪掉|清掉|清空|清除|移除|都不要了)/.test(t) && /(所有|全部|全都|都)/.test(t);
+  if ((!/庫存/.test(t) && !cancelAll) || /拿回|拿出|取回|移出|恢復|還原|[?？]\s*$/.test(t)) return null;
   const kinds = [/(待辦|任務|事項|代辦)/.test(t) && 'todo', /備忘/.test(t) && 'memo'].filter(Boolean) as string[];
   return kinds.length ? kinds : null;
 }
