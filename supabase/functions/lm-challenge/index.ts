@@ -7,6 +7,7 @@
 //   GET ?a=board&v=<看板 token> 回圖表 JSON（只給網站讀，CORS 限 LMB_ORIGIN）。看板 token 拿不到時照舊回一行字。
 // 2026-12-20: 通知和邀請不再馬上推播，排進推播佇列 public.ob_queue（ob_），在每人自己的早上或晚上時間
 //   和早安／明天行程一起送（每人每天最多兩次）；確認期限 36 小時。只有 selftest_push 仍馬上推給 OA 擁有者。
+// 2026-12-22: 群組挑戰 actions "group_create"（群組發起，24 小時招募）和 "group_join"（群組 +1，限付費會員）。
 // Not in deploy-functions.yml: deploy by hand (verify_jwt false).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -217,6 +218,25 @@ Deno.serve(async (req) => {
       if (data?.error) return json(data, 400);
       const sent = await sendInvites(data.invites, data.goal, data.start_date, data.day_no);
       return json({ challenge_id: data.challenge_id, status: data.status, day_no: data.day_no, invites_sent: sent });
+    }
+    case "group_create": {
+      // 群組發起：不用先選人，送出後皮可在群組貼招募卡（24 小時內 +1）。
+      const { data, error } = await db.rpc("lm_ch_group_create", { p: b.challenge ?? {} });
+      if (error) return json({ error: "db" }, 500);
+      if (data?.error) return json(data, 400);
+      return json({ challenge_id: data.challenge_id, start_date: data.start_date, invite_expires_at: data.invite_expires_at, created_at: data.created_at });
+    }
+    case "group_join": {
+      // 群組 +1：付費會員直接以「一起挑戰」加入，通知發起人。
+      if (!isUuid(b.challenge_id) || !isUid(b.member) || typeof b.group_id !== "string" || !/^[CR][0-9a-f]{32}$/.test(b.group_id))
+        return json({ error: "bad_input" }, 400);
+      const { data, error } = await db.rpc("lm_ch_group_join", {
+        p_ch: b.challenge_id, p_group: b.group_id, p_member: b.member, p_name: clip(b.name, 40),
+      });
+      if (error) return json({ error: "db" }, 500);
+      if (data?.error) return json(data, 400);
+      await sendNotes(data.notify);
+      return json({ challenge_id: data.challenge_id, goal: data.goal, status: data.status, day_no: data.day_no, count: data.count });
     }
     case "checkin": {
       if (!isUuid(b.challenge_id) || !isUid(b.member_id)) return json({ error: "bad_input" }, 400);

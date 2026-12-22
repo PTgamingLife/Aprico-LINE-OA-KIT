@@ -8,6 +8,9 @@
 // 今天還沒確認），符合才請 AI 判斷（記 purpose challenge_auto，扣每月額度，每人每天最多 LM_AUTO_DAILY 次），
 // 判斷是就跳確認卡；按「記進去」等於打卡，只有本人按得動。
 // 「我的挑戰」卡片下方有「看圖表」按鈕（最多 3 個），開 challenge.html；看板 token 由 lm_ch_board_issue 發。
+// 群組挑戰（lmGroupOA）：發起人在群組說「發起挑戰」，草稿整個在群組做（只有發起人按得動），送出後貼招募卡；
+// Aprico 付費會員 24 小時內回「+1」（或按卡上的「+1 參加」）就以「一起挑戰」加入，整組最多 10 人，
+// 24 小時沒人 +1 自動取消。私訊的「加入挑戰」照舊只能邀串接的朋友。
 import { shareFriends } from './aprico-sec-share.ts';
 import { logUsage } from './pico-brain.ts';
 import { claudeText } from './metered-text.ts';
@@ -183,7 +186,8 @@ export async function lmChallengeOA(event: any, userId: string, db: any, deps: L
   if (ck) return lmCheckin(userId, Number(ck[1]), null, db, deps);
   if (text === '打卡') return [lmText('打卡要加上今天的數字，例如「打卡 3」。')];
   const d = await lmGetDraft(db, userId, deps.now);
-  if (!d) return null;
+  // 群組裡開始的草稿只在那個群組接著做。
+  if (!d || d.data?.group) return null;
   if (d.step === 'goal') return lmMakeDraft(userId, { ...d.data, goal: text.slice(0, 200), edit: '' }, db, deps);
   if (d.step === 'draft' && text.startsWith('改成')) {
     const edit = text.replace(/^改成[\s:：]*/, '').slice(0, 150);
@@ -217,6 +221,9 @@ async function lmStart(uid: string, db: any, deps: LmDeps) {
   ];
 }
 
+/** 群組草稿要帶著走的欄位（哪個群組、發起人在群組的名字）。 */
+const lmGroupKeep = (d: any) => (d?.group ? { group: d.group, who: String(d.who ?? '').slice(0, 20) } : {});
+
 async function lmMakeDraft(uid: string, data: any, db: any, deps: LmDeps) {
   const peek = (await db.rpc('pico_take', { p_user: uid, p_commit: false })).data;
   if (!peek?.allowed) {
@@ -228,7 +235,7 @@ async function lmMakeDraft(uid: string, data: any, db: any, deps: LmDeps) {
   const f = deps.fetcher ?? fetch;
   const r = await lmCall('lm-challenge-ai', { category: data.category, goal: ask, user_id: uid }, f, 50000);
   if (!r.ok || !r.data?.draft) {
-    await lmSaveDraft(db, uid, 'draft', { category: data.category, goal, edit: data.edit ?? '', ai: data.ai ?? null }, deps.now);
+    await lmSaveDraft(db, uid, 'draft', { ...lmGroupKeep(data), category: data.category, goal, edit: data.edit ?? '', ai: data.ai ?? null }, deps.now);
     return [
       lmCard('草稿暫時做不出來', '皮可現在想不出來，請稍後按「重新產生」，或按「取消」。這次不算則數。', [
         { label: '重新產生', data: 'regen', primary: true },
@@ -241,7 +248,7 @@ async function lmMakeDraft(uid: string, data: any, db: any, deps: LmDeps) {
   const u = r.data.usage;
   const known = u && (Number(u.input_tokens) > 0 || Number(u.output_tokens) > 0);
   await logUsage(db, uid, 'challenge', { model: String(r.data.model || LM_DRAFT_MODEL), usage: known ? u : LM_DRAFT_USAGE }).catch(() => {});
-  const next = { category: data.category, goal, edit: data.edit ?? '', ai: r.data.draft };
+  const next = { ...lmGroupKeep(data), category: data.category, goal, edit: data.edit ?? '', ai: r.data.draft };
   await lmSaveDraft(db, uid, 'draft', next, deps.now);
   return [lmDraftCard(next)];
 }
@@ -687,7 +694,7 @@ export type LmAutoOpts = { aiKey: string; now: number; fetcher?: typeof fetch; g
 export async function lmAutoCard(db: any, uid: string, text: string, o: LmAutoOpts): Promise<any | null> {
   const said = String(text ?? '').trim();
   if (!/^U[0-9a-f]{32}$/.test(uid) || !said || said.length > 300 || !o.aiKey) return null;
-  if (/^(打卡|發起挑戰|加入挑戰|我的挑戰|取消挑戰)/.test(said)) return null;
+  if (/^(打卡|發起挑戰|加入挑戰|我的挑戰|取消挑戰)/.test(said) || LM_PLUS1.test(said)) return null;
   // 免費篩 1：訊息裡有數字（先擋掉大部分訊息，不查資料庫）。
   if (!lmHasNumber(said)) return null;
   // 免費篩 2：有進行中、自己要打卡的挑戰，今天還沒確認。
@@ -762,4 +769,194 @@ export async function lmAutoTap(p: string, presser: string, db: any, deps: LmDep
   const [, ch, v] = parts;
   if (!/^[0-9a-f-]{36}$/.test(ch ?? '')) return [lmText('這個按鈕已經過期了。')];
   return lmCheckin(presser, Number(v), ch, db, deps, group);
+}
+
+// ---------- 群組挑戰（群組發起，+1 加入） ----------
+/** 群組裡的「+1」（半形、全形都算）。 */
+export const LM_PLUS1 = /^[+＋]\s*[1１]$/;
+export type LmGroupDeps = LmDeps & { gid: string; who: () => Promise<string> };
+const LM_GROUP_KEYS = /^(cat:|regen$|use$|d:|send$|cancel$)/;
+const LM_NOT_YOURS = () => lmText('這個按鈕是發起人的，其他人按不了喔。');
+
+/** 群組裡的挑戰訊息和按鈕。回傳要回覆的訊息；不是挑戰相關就回 null。 */
+export async function lmGroupOA(event: any, uid: string, db: any, deps: LmGroupDeps): Promise<any[] | null> {
+  if (!/^U[0-9a-f]{32}$/.test(uid) || !/^[CR][0-9a-f]{32}$/.test(deps.gid)) return null;
+  if (event?.type === 'postback') {
+    const data = String(event.postback?.data ?? '');
+    if (!data.startsWith(LM_POSTBACK)) return null;
+    const p = data.slice(LM_POSTBACK.length);
+    if (p.startsWith('j:')) return (await lmGroupJoin(uid, p.slice(2), db, deps)) ?? [lmText('這個挑戰已經不能再 +1 了。')];
+    if (!LM_GROUP_KEYS.test(p)) return null;
+    const d = await lmGetDraft(db, uid, deps.now);
+    if (!d || d.data?.group !== deps.gid) return [LM_NOT_YOURS()];
+    return lmGroupStep(p, uid, d, db, deps);
+  }
+  if (event?.type !== 'message' || event.message?.type !== 'text') return null;
+  const text = String(event.message.text ?? '').trim().slice(0, 300);
+  if (text === LM_START) return lmGroupStart(uid, db, deps);
+  if (LM_PLUS1.test(text)) return lmGroupJoin(uid, null, db, deps);
+  const d = await lmGetDraft(db, uid, deps.now);
+  if (!d || d.data?.group !== deps.gid) return null;
+  if (text === LM_CANCEL) {
+    await lmDropDraft(db, uid);
+    return [lmText('好，這次的挑戰草稿取消了。')];
+  }
+  if (d.step === 'goal') return lmMakeDraft(uid, { ...d.data, goal: text.slice(0, 200), edit: '' }, db, deps);
+  if (d.step === 'draft' && text.startsWith('改成')) {
+    const edit = text.replace(/^改成[\s:：]*/, '').slice(0, 150);
+    if (edit) return lmMakeDraft(uid, { ...d.data, edit }, db, deps);
+  }
+  return null;
+}
+
+async function lmGroupStart(uid: string, db: any, deps: LmGroupDeps) {
+  await db.rpc('pico_user', { p_user: uid });
+  const who = String((await deps.who().catch(() => '')) || '').slice(0, 20);
+  await lmSaveDraft(db, uid, 'cat', { group: deps.gid, who }, deps.now);
+  return [
+    lmCard(
+      '🏁 在群組發起 7 天挑戰',
+      `${who ? who + '，' : ''}先選一個類別，只有你按得動。\n送出後我會在群組貼招募卡，Aprico 付費會員 ${LM_ADD_MS / 3600000} 小時內回「+1」就一起挑戰（整組最多 ${LM_MAX_MEMBERS} 人）。`,
+      [],
+      [...Object.entries(LM_CATS).map(([k, v]) => ({ label: v, data: `cat:${k}` })), { label: '取消', data: 'cancel' }],
+    ),
+  ];
+}
+
+function lmGroupConfirmCard(d: any) {
+  const end = lmTwDate(Date.parse(d.start_date + 'T00:00:00Z') - 8 * 3600 * 1000, 6);
+  const body = [
+    `目標：${d.goal}`,
+    `每日打卡：${lmMetricLine(d.ai)}`,
+    `期間：${lmDayLabel(d.start_date)} 到 ${lmDayLabel(end)}`,
+    '',
+    `送出後我在群組貼招募卡：Aprico 付費會員 ${LM_ADD_MS / 3600000} 小時內回「+1」就一起挑戰，整組最多 ${LM_MAX_MEMBERS} 人。`,
+    `${LM_ADD_MS / 3600000} 小時內沒人 +1 會自動取消。加入的人彼此看得到名字和每天打卡的數字。`,
+  ].join('\n');
+  return lmCard('🏁 確認挑戰內容', body, [
+    { label: '送出招募', data: 'send', primary: true },
+    { label: '取消', data: 'cancel' },
+  ]);
+}
+
+async function lmGroupStep(p: string, uid: string, d: LmDraft, db: any, deps: LmGroupDeps): Promise<any[]> {
+  const now = deps.now;
+  if (p === 'cancel') {
+    await lmDropDraft(db, uid);
+    return [lmText('好，這次的挑戰草稿取消了。')];
+  }
+  if (p.startsWith('cat:') && d.step === 'cat') {
+    const cat = p.slice(4);
+    if (!LM_CATS[cat]) return [LM_GONE()];
+    await lmSaveDraft(db, uid, 'goal', { ...lmGroupKeep(d.data), category: cat }, now);
+    const eg: Record<string, string> = {
+      contacts: '每天主動聯絡一位朋友',
+      health: '每天走路 30 分鐘',
+      assets: '每天記帳',
+      skills: '每天練英文 20 分鐘',
+    };
+    const who = d.data.who ? `${d.data.who}，` : '';
+    return [lmText(`${who}直接在群組打一句這 7 天想做到什麼，例如「${eg[cat]}」。皮可會寫成每天的做法和打卡數字。`)];
+  }
+  if (p === 'regen' && d.step === 'draft') return lmMakeDraft(uid, d.data, db, deps);
+  if (p === 'use' && d.step === 'draft') {
+    if (!d.data.ai) return [LM_GONE()];
+    await lmSaveDraft(db, uid, 'date', d.data, now);
+    return [lmDatePicker()];
+  }
+  if (p.startsWith('d:') && d.step === 'date') {
+    const plus = Math.max(0, Math.min(2, Number(p.slice(2)) || 0));
+    const next = { ...d.data, start_date: lmTwDate(now, plus) };
+    await lmSaveDraft(db, uid, 'confirm', next, now);
+    return [lmGroupConfirmCard(next)];
+  }
+  if (p === 'send' && d.step === 'confirm') {
+    const x = d.data;
+    const r = await lmCall(
+      'lm-challenge',
+      {
+        action: 'group_create',
+        challenge: {
+          owner: uid,
+          owner_name: x.who ?? '',
+          group_id: deps.gid,
+          category: x.category,
+          goal: x.goal,
+          process: x.ai.process,
+          restrict_rules: x.ai.restrict_rules,
+          metric_name: String(x.ai.metric_name ?? '').slice(0, 40),
+          metric_unit: String(x.ai.metric_unit ?? '').slice(0, 10),
+          daily_target: x.ai.daily_target,
+          direction: x.ai.direction,
+          ai_draft: x.ai,
+          start_date: x.start_date,
+        },
+      },
+      deps.fetcher ?? fetch,
+      20000,
+    );
+    if (!r.ok || !r.data?.challenge_id) {
+      const why = LM_CREATE_ERR[r.data?.error] ?? '暫時送不出去，請稍後再按一次「送出招募」。';
+      if (LM_CREATE_ERR[r.data?.error]) await lmDropDraft(db, uid);
+      return [lmText(why)];
+    }
+    await lmDropDraft(db, uid);
+    const end = lmTwDate(Date.parse(x.start_date + 'T00:00:00Z') - 8 * 3600 * 1000, 6);
+    const until = lmAddUntil({ created_at: r.data.created_at ?? new Date(now).toISOString() });
+    return [
+      lmCard(
+        `🏁 ${x.who || '有人'}發起 7 天挑戰`,
+        [
+          `目標：${x.goal}`,
+          `每日打卡：${lmMetricLine(x.ai)}`,
+          `期間：${lmDayLabel(x.start_date)} 到 ${lmDayLabel(end)}`,
+          '',
+          `要一起的回「+1」或按下面的按鈕（限 Aprico 付費會員，${until} 前，整組最多 ${LM_MAX_MEMBERS} 人）。`,
+          '加入的人彼此看得到名字和每天打卡的數字。',
+        ].join('\n'),
+        [{ label: '+1 參加', data: `j:${r.data.challenge_id}`, primary: true }],
+      ),
+    ];
+  }
+  return [lmText('這個按鈕已經過期了。在群組打「發起挑戰」重新開始。')];
+}
+
+const LM_JOIN_ERR: Record<string, (who: string) => string> = {
+  not_paid: (w) => `${w}，+1 參加挑戰要是 Aprico 付費會員喔。`,
+  owner: (w) => `${w}，你是發起人，已經在挑戰裡了。`,
+  already_in: (w) => `${w} 已經在挑戰裡了。`,
+  full: () => `這個挑戰已經 ${LM_MAX_MEMBERS} 人，不能再加入了。`,
+  add_closed: () => `這個挑戰送出已經超過 ${LM_ADD_MS / 3600000} 小時，不能再 +1 了。`,
+  challenge_closed: () => '這個挑戰已經結束或取消了。',
+  not_found: () => '這個挑戰已經不能再 +1 了。',
+};
+
+/** 群組 +1：ch 是卡片按鈕帶的挑戰；打字 +1 就用這個群組最新一個還能加入的。沒有可加入的挑戰時回 null。 */
+async function lmGroupJoin(uid: string, ch: string | null, db: any, deps: LmGroupDeps): Promise<any[] | null> {
+  if (ch !== null && !/^[0-9a-f-]{36}$/.test(ch)) return null;
+  const { data } = await db
+    .from('lm_challenges')
+    .select('id,goal,status,created_at,group_id')
+    .eq('group_id', deps.gid)
+    .in('status', ['pending', 'active'])
+    .order('created_at', { ascending: false })
+    .limit(10);
+  const open = ((data ?? []) as any[]).filter((c) => c.group_id === deps.gid && lmAddOpen(c, deps.now));
+  const pick = ch ? open.find((c) => c.id === ch) : open[0];
+  if (!pick) return null;
+  const who = String((await deps.who().catch(() => '')) || '').slice(0, 20) || '你';
+  const r = await lmCall(
+    'lm-challenge',
+    { action: 'group_join', challenge_id: pick.id, group_id: deps.gid, member: uid, name: who === '你' ? '' : who },
+    deps.fetcher ?? fetch,
+    20000,
+  );
+  if (!r.ok || !r.data?.challenge_id) return [lmText((LM_JOIN_ERR[r.data?.error] ?? (() => '暫時加不進去，請稍後再回一次「+1」。'))(who))];
+  const late =
+    r.data.status === 'active' && Number(r.data.day_no) > 1 ? `\n挑戰已經進行到第 ${r.data.day_no} 天，前面的天數不算。` : '';
+  return [
+    lmText(
+      `✅ ${who} 加入「${pick.goal}」（目前 ${Number(r.data.count) || 2}/${LM_MAX_MEMBERS} 人）。每天在私訊打「打卡 數字」，或在聊天裡說數字就好。${late}`,
+    ),
+  ];
 }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 (globalThis as any).Deno ??= { env: { get: () => undefined } };
-import { GROUP_HELLO, groupGateway } from '../supabase/functions/_shared/aprico-sec-group.ts';
+import { GROUP_CLEAR_POSTBACK, GROUP_HELLO, groupGateway } from '../supabase/functions/_shared/aprico-sec-group.ts';
 import { groupCleanup, groupRows, groupTick } from '../supabase/functions/_shared/aprico-sec-group-digest.ts';
 import { memberAction } from '../supabase/functions/_shared/aprico-member.ts';
 import { shareAction } from '../supabase/functions/_shared/aprico-sec-share.ts';
@@ -35,6 +35,13 @@ function fakeDb(tables: Record<string, any[]>, take: (user: string) => any, me: 
         for (const r of v) {
           if (table === 'pico_group_msgs' && tables[table].some((x) => x.message_id === r.message_id && x.line_user_id === r.line_user_id)) return { error: { code: '23505' } };
           tables[table].push({ id: nextId++, created_at: new Date(NOW).toISOString(), ...r });
+        }
+        return { error: null };
+      },
+      upsert: async (v: any) => {
+        for (const r of Array.isArray(v) ? v : [v]) {
+          tables[table] = tables[table].filter((x) => x.user_id !== r.user_id);
+          tables[table].push(r);
         }
         return { error: null };
       },
@@ -281,4 +288,150 @@ test('群組 AI 回覆: a link planted in a member\'s message is not repeated; t
   const { groupAnswer } = await import('../supabase/functions/_shared/aprico-sec-group.ts');
   assert.equal(groupAnswer('報名看 www.foo.tw 喔'), '報名看 喔');
   assert.equal(groupAnswer('價格 3.5 元，好的！'), '價格 3.5 元，好的！');
+});
+
+const tap = (user: string, data: string) => ({ type: 'postback', replyToken: 'r', source: { type: 'group', groupId: G, userId: user }, postback: { data } });
+
+test('群組資料分隔：每人一份、別的群組讀不到；非會員的「皮可 …」只當資料，會員的指令不存', async () => {
+  const { tables, sent, deps, payloads, seen } = setup();
+  const H = 'C' + '2'.repeat(32);
+  await groupGateway(said(U, '皮可 加入'), deps);
+  await groupGateway({ ...said(V, '皮可 加入'), source: { type: 'group', groupId: H, userId: V } }, deps);
+  await groupGateway(said(W, '週五聚餐在老地方'), deps);
+  await groupGateway({ ...said(W, 'H 群的秘密'), source: { type: 'group', groupId: H, userId: W } }, deps);
+  sent.length = 0;
+  await groupGateway(said(W, '皮可 我也要一個便當'), deps); // W 沒加入：不回答，存成資料
+  assert.equal(sent.length, 0);
+  await groupGateway(said(U, '皮可 說明'), deps); // 會員的指令不存
+  assert.deepEqual(
+    tables.pico_group_msgs.map((m) => [m.group_id, m.line_user_id, m.text]),
+    [
+      [G, U, '週五聚餐在老地方'],
+      [H, V, 'H 群的秘密'],
+      [G, U, '皮可 我也要一個便當'],
+    ],
+  );
+  // U 問皮可：AI 只看到 G 群、U 自己那份。
+  payloads.push('週五在老地方');
+  await groupGateway(said(U, '皮可 聚餐在哪'), deps);
+  const input = JSON.stringify(seen.at(-1));
+  assert.match(input, /老地方/);
+  assert.doesNotMatch(input, /H 群的秘密/);
+});
+
+test('皮可 清空：確認卡只有本人按得動，只清自己那份', async () => {
+  const { tables, sent, deps } = setup();
+  await groupGateway(said(U, '皮可 加入'), deps);
+  await groupGateway(said(V, '皮可 加入'), deps);
+  await groupGateway(said(W, '明天七點集合'), deps);
+  assert.equal(tables.pico_group_msgs.length, 2);
+  sent.length = 0;
+  await groupGateway(said(W, '皮可 清空'), deps); // 沒加入：沒反應，這句只當資料
+  assert.equal(sent.length, 0);
+  assert.equal(tables.pico_group_msgs.length, 4);
+  await groupGateway(said(U, '皮可 清空'), deps);
+  assert.equal(sent[0].type, 'flex');
+  assert.match(JSON.stringify(sent[0]), /只清你自己這份/);
+  await groupGateway(tap(V, `${GROUP_CLEAR_POSTBACK}ok:${U}`), deps);
+  assert.match(sent.at(-1).text, /不是給你的/);
+  assert.equal(tables.pico_group_msgs.length, 4);
+  await groupGateway(tap(U, `${GROUP_CLEAR_POSTBACK}no:${U}`), deps);
+  assert.match(sent.at(-1).text, /沒有清/);
+  await groupGateway(tap(U, `${GROUP_CLEAR_POSTBACK}ok:${U}`), deps);
+  assert.match(sent.at(-1).text, /清好了/);
+  assert.deepEqual(tables.pico_group_msgs.map((m) => m.line_user_id), [V, V]);
+  assert.equal(tables.pico_group_members.length, 2); // 還是加入中
+});
+
+test('有人退群：他的加入和那份刪掉；開著「有人退群就清掉他的訊息」的會員，他說過的話也刪掉', async () => {
+  const { tables, deps } = setup();
+  const X = 'U' + 'd'.repeat(32);
+  tables.line_oa_kit_subscriptions.push(paid(W));
+  for (const u of [U, V, W]) await groupGateway(said(u, '皮可 加入'), deps);
+  tables.pico_group_members.find((m) => m.line_user_id === V).features.leftclear = false; // V 關掉
+  await groupGateway(said(X, '我週六不能去'), deps);
+  await groupGateway(said(W, '我帶飲料'), deps);
+  await groupGateway({ type: 'memberLeft', source: { type: 'group', groupId: G }, left: { members: [{ type: 'user', userId: X }, { type: 'user', userId: W }] } }, deps);
+  assert.deepEqual(tables.pico_group_members.map((m) => m.line_user_id), [U, V]);
+  // U（預設開）：X、W 說的都清掉；V（關）：都留著；W 自己那份跟著刪。
+  assert.deepEqual(
+    tables.pico_group_msgs.map((m) => [m.line_user_id, m.text]),
+    [
+      [V, '我週六不能去'],
+      [V, '我帶飲料'],
+    ],
+  );
+});
+
+test('會員中心 👥 群組：「有人退群就清掉他的訊息」預設開，可以關；舊頁面沒送就維持開', async () => {
+  const { dbFor, deps } = setup();
+  await groupGateway(said(U, '皮可 加入'), deps);
+  const call = async (b: any) => (await (await memberAction(b, dbFor(U), U, (d: unknown, status = 200) => Response.json(d, { status }))).json());
+  const g = (await call({ action: 'sec_groups' })).groups[0];
+  assert.equal(g.leftclear, true);
+  assert.equal((await call({ action: 'sec_group_save', id: g.id, calendar: true, leftclear: false })).groups[0].leftclear, false);
+  assert.equal((await call({ action: 'sec_group_save', id: g.id, calendar: true })).groups[0].leftclear, true);
+});
+
+test('群組挑戰：發起人在群組做草稿（別人按不了），送出貼招募卡；付費會員 +1 加入，非會員被告知', async () => {
+  const { tables, sent, deps } = setup();
+  tables.lm_ch_drafts = [];
+  tables.lm_challenges = [];
+  const calls: any[] = [];
+  const CH = '1'.repeat(8) + '-1111-1111-1111-' + '1'.repeat(12);
+  deps.fetcher = (async (url: string, init: any) => {
+    const body = JSON.parse(init.body);
+    calls.push([url.split('/').pop(), body]);
+    if (url.endsWith('lm-challenge-ai'))
+      return Response.json({ draft: { process: ['走路 30 分鐘'], restrict_rules: ['不熬夜'], metric_name: '走路分鐘', metric_unit: '分鐘', daily_target: 30, direction: 'up', reason: '' } });
+    if (url.endsWith('lm-challenge') && body.action === 'group_create') {
+      tables.lm_challenges.push({ id: CH, goal: body.challenge.goal, status: 'pending', created_at: new Date(NOW).toISOString(), group_id: body.challenge.group_id });
+      return Response.json({ challenge_id: CH, created_at: new Date(NOW).toISOString() });
+    }
+    if (url.endsWith('lm-challenge') && body.action === 'group_join') {
+      if (body.member === W) return Response.json({ error: 'not_paid' }, { status: 400 });
+      return Response.json({ challenge_id: CH, goal: '每天走路', status: 'pending', day_no: null, count: 2 });
+    }
+    return Response.json({});
+  }) as any;
+  const last = () => sent.at(-1);
+  await groupGateway(said(U, '發起挑戰'), deps);
+  assert.match(JSON.stringify(last()), /只有你按得動/);
+  await groupGateway(tap(V, 'lm_ch=cat:health'), deps);
+  assert.match(last().text, /發起人的/);
+  await groupGateway(tap(U, 'lm_ch=cat:health'), deps);
+  assert.match(last().text, /直接在群組打一句/);
+  await groupGateway(said(V, '每天喝水'), deps); // 別人說話不算草稿
+  assert.equal(calls.length, 0);
+  await groupGateway(said(U, '每天走路'), deps);
+  assert.equal(calls[0][0], 'lm-challenge-ai');
+  assert.match(JSON.stringify(last()), /挑戰草稿/);
+  await groupGateway(tap(U, 'lm_ch=use'), deps);
+  assert.match(last().text, /哪天開始/);
+  await groupGateway(tap(U, 'lm_ch=d:1'), deps);
+  assert.match(JSON.stringify(last()), /24 小時內沒人 \+1 會自動取消/);
+  await groupGateway(tap(U, 'lm_ch=send'), deps);
+  const create = calls.find((c) => c[1].action === 'group_create')[1];
+  assert.equal(create.challenge.group_id, G);
+  assert.equal(create.challenge.owner_name, '阿寶');
+  assert.equal(create.challenge.invitees, undefined);
+  const card = JSON.stringify(last());
+  assert.match(card, /阿寶發起 7 天挑戰/);
+  assert.match(card, /限 Aprico 付費會員/);
+  assert.match(card, new RegExp(`lm_ch=j:${CH}`));
+  assert.equal(tables.lm_ch_drafts.length, 0);
+  // +1：W 不是付費會員；V 加入（不會被當成聊天打卡去問 AI）。
+  await groupGateway(said(W, '+1'), deps);
+  assert.match(last().text, /路人，\+1 參加挑戰要是 Aprico 付費會員/);
+  await groupGateway(said(V, '＋1'), deps);
+  assert.match(last().text, /✅ 小華 加入「每天走路」（目前 2\/10 人）/);
+  const join = calls.filter((c) => c[1].action === 'group_join');
+  assert.deepEqual(join.map((c) => [c[1].member, c[1].group_id, c[1].name]), [[W, G, '路人'], [V, G, '小華']]);
+  // 招募卡的按鈕一樣可以加入；超過 24 小時就沒有可加入的挑戰，+1 當一般訊息。
+  await groupGateway(tap(V, `lm_ch=j:${CH}`), deps);
+  assert.equal(calls.filter((c) => c[1].action === 'group_join').length, 3);
+  tables.lm_challenges[0].created_at = new Date(NOW - 25 * 3600000).toISOString();
+  const n = sent.length;
+  await groupGateway(said(V, '+1'), deps);
+  assert.equal(sent.length, n);
 });

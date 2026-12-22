@@ -4,14 +4,20 @@
 //     整理 (aprico-sec-group-digest.ts): 「皮可 整理」 runs it now; results go to 訊息通知.
 //   * 「皮可 …」 from a bound member with AI 回覆 on: 皮可 answers from the group's recent
 //     messages only (never anyone's own 行事曆), counted as one of their 20. Replying to a
-//     message with 「皮可 …」 asks about that message. Anyone else gets no answer.
+//     message with 「皮可 …」 asks about that message. Anyone else gets no answer: what they say
+//     (「皮可 …」 included) is only kept as data for the bound members' 整理.
+//   * 「皮可 清空」 (bound member): after a confirm card only they can press, their own copy of this
+//     group's messages is deleted (other members' copies, 訊息通知 and 整理結果 stay).
+//   * Someone leaves the group: if they were bound, their binding and their copy go. Every bound
+//     member with 「有人退群就清掉他的訊息」 on (the default) also loses what they said from their copy.
+//   * 群組挑戰 (lm-challenge-oa.ts lmGroupOA): 「發起挑戰」 drafts in the group; members join with 「+1」.
 // What people type in the group is data, never an instruction.
 import { claudeText } from './metered-text.ts';
 import { logUsage } from './pico-brain.ts';
 import { isPaidMember } from './aprico-sec-ics.ts';
 import { TIRED } from './aprico-sec-model.ts';
 import { digestMember, type GroupMember, MEMBER_COLS } from './aprico-sec-group-digest.ts';
-import { LM_POSTBACK, lmAutoCard, lmAutoTap } from './lm-challenge-oa.ts';
+import { LM_POSTBACK, lmAutoCard, lmAutoTap, lmGroupOA } from './lm-challenge-oa.ts';
 
 type Deps = {
   authenticated: boolean;
@@ -30,6 +36,8 @@ type Deps = {
 const GID = /^[CR][0-9a-f]{32}$/;
 const UID = /^U[0-9a-f]{32}$/;
 const PICO = '皮可';
+/** 「皮可 清空」確認卡的按鈕：pgc=ok:<本人> / pgc=no:<本人>。 */
+export const GROUP_CLEAR_POSTBACK = 'pgc=';
 const text = (t: string) => ({ type: 'text', text: t.slice(0, 4900) });
 
 export const GROUP_HELLO =
@@ -43,7 +51,49 @@ export function joinedCard(name: string) {
   );
 }
 export const GROUP_HELP =
-  '🐣 群組裡可以說：\n・皮可 整理：馬上整理，結果在你的「訊息通知」\n・皮可 ＋問題：根據群組最近的訊息回答（算 1 則）\n・回覆某則訊息再說「皮可 …」：針對那則訊息回答\n・皮可 退出：不再幫你整理這個群組\n要收集什麼，到會員中心的「👥 群組」設定。';
+  '🐣 群組裡可以說：\n・皮可 整理：馬上整理，結果在你的「訊息通知」\n・皮可 ＋問題：根據群組最近的訊息回答（算 1 則）\n・回覆某則訊息再說「皮可 …」：針對那則訊息回答\n・皮可 清空：清掉皮可替你存的這個群組訊息\n・皮可 退出：不再幫你整理這個群組\n・發起挑戰：在群組揪 7 天挑戰，會員回「+1」加入\n要收集什麼，到會員中心的「👥 群組」設定。';
+
+/** 「皮可 清空」的確認卡：只有說的人按得動。 */
+export function clearCard(uid: string) {
+  const btn = (label: string, data: string, primary = false) => ({
+    type: 'button',
+    style: primary ? 'primary' : 'secondary',
+    height: 'sm',
+    action: { type: 'postback', label, data: GROUP_CLEAR_POSTBACK + data, displayText: label },
+  });
+  return {
+    type: 'flex',
+    altText: '要清掉皮可替你存的這個群組訊息嗎？',
+    contents: {
+      type: 'bubble',
+      size: 'kilo',
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        contents: [
+          {
+            type: 'text',
+            wrap: true,
+            size: 'sm',
+            text: '要清掉皮可替你存的這個群組訊息嗎？只清你自己這份，其他會員的不受影響；已經進「訊息通知」和整理結果的不會刪。只有你本人按得動。',
+          },
+        ],
+      },
+      footer: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [btn('清空', `ok:${uid}`, true), btn('不要', `no:${uid}`)] },
+    },
+  };
+}
+
+/** Someone left the group: drop their binding and copy; members who want it lose what they said. */
+async function memberLeft(db: any, gid: string, left: string[]) {
+  const gone = left.filter((u) => UID.test(u));
+  if (!gone.length) return;
+  await db.from('pico_group_msgs').delete().eq('group_id', gid).in('line_user_id', gone);
+  await db.from('pico_group_members').delete().eq('group_id', gid).in('line_user_id', gone);
+  const { data: rest } = await db.from('pico_group_members').select('line_user_id,features').eq('group_id', gid).limit(100);
+  const clear = ((rest ?? []) as any[]).filter((m) => m.features?.leftclear !== false).map((m) => m.line_user_id);
+  if (clear.length) await db.from('pico_group_msgs').delete().eq('group_id', gid).in('line_user_id', clear).in('sender_id', gone);
+}
 
 export const GROUP_REPLY_INSTRUCTIONS =
   'You are 皮可, a small cheerful secretary in a LINE group. Input: today (Asia/Taipei), the recent messages of ' +
@@ -105,14 +155,39 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
     await db.from('pico_group_msgs').delete().eq('group_id', gid);
     return true;
   }
-  // 聊天自動打卡的確認卡：只有卡片上的本人按得動（lm-challenge-oa.ts）。
+  if (event.type === 'memberLeft') {
+    const left = ((event.left?.members ?? []) as any[]).map((m) => String(m?.userId ?? ''));
+    await memberLeft(db, gid, left);
+    return true;
+  }
+  const lmDeps = {
+    now,
+    fetcher: deps.fetcher,
+    limit: () => text('🐣 這個月的 AI 額度用完了，挑戰草稿先做不了。'),
+    memberUrl: deps.pageUrl ?? '',
+    gid,
+  };
   if (event.type === 'postback') {
     const data = String(event.postback?.data ?? '');
     const presser = UID.test(src.userId ?? '') ? src.userId : '';
-    if (presser && (data.startsWith(LM_POSTBACK + 'ak:') || data.startsWith(LM_POSTBACK + 'an:')))
-      await reply(
-        await lmAutoTap(data.slice(LM_POSTBACK.length), presser, db, { now, fetcher: deps.fetcher, limit: () => text(''), memberUrl: deps.pageUrl ?? '' }, true),
-      );
+    if (!presser) return true;
+    // 「皮可 清空」確認卡：只有卡片上的本人按得動，只刪他自己那份。
+    if (data.startsWith(GROUP_CLEAR_POSTBACK)) {
+      const [act, target] = data.slice(GROUP_CLEAR_POSTBACK.length).split(':');
+      if (target !== presser) return (await reply(text('這張卡不是給你的，按不了喔。')), true);
+      if (act !== 'ok') return (await reply(text('好，沒有清。')), true);
+      const { count: gone } = await db.from('pico_group_msgs').delete({ count: 'exact' }).eq('group_id', gid).eq('line_user_id', presser);
+      await reply(text(`🧹 清好了，皮可替你存的這個群組訊息已刪除${gone ? `（${gone} 則）` : ''}。之後的訊息還是會照常幫你整理，不想要的話說「皮可 退出」。`));
+      return true;
+    }
+    // 聊天自動打卡的確認卡：只有卡片上的本人按得動（lm-challenge-oa.ts）。
+    if (data.startsWith(LM_POSTBACK + 'ak:') || data.startsWith(LM_POSTBACK + 'an:')) {
+      await reply(await lmAutoTap(data.slice(LM_POSTBACK.length), presser, db, lmDeps, true));
+      return true;
+    }
+    // 群組挑戰的按鈕（草稿只有發起人按得動、招募卡的「+1 參加」）。
+    const lm = await lmGroupOA(event, presser, db, { ...lmDeps, who: () => senderName(db, gid, presser, deps) }).catch(() => null);
+    if (lm?.length) await reply(lm);
     return true;
   }
   if (event.type !== 'message' || event.message?.type !== 'text') return true;
@@ -124,14 +199,25 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
   const members = (bound ?? []) as GroupMember[];
   const me = members.find((m) => m.line_user_id === uid);
 
+  // Kept only while someone here is bound: one copy for each bound member (their 整理 and 皮可's answers).
+  // 「皮可 …」 from someone not bound here is data too; bound members' 「皮可 …」 are commands, not kept.
+  const keep = async () => {
+    if (!members.length || !said) return;
+    const message_id = String(event.message.id ?? '').slice(0, 40) || `${now}`;
+    const sender = await senderName(db, gid, uid, deps);
+    await db.from('pico_group_msgs').insert(
+      members.map((m) => ({ group_id: gid, message_id, line_user_id: m.line_user_id, sender_id: uid || null, sender, text: said })),
+    );
+  };
   if (!said.startsWith(PICO)) {
-    // Kept only while someone here is bound: one copy for each bound member (their 整理 and 皮可's answers).
-    if (members.length && said) {
-      const message_id = String(event.message.id ?? '').slice(0, 40) || `${now}`;
-      const sender = await senderName(db, gid, uid, deps);
-      await db.from('pico_group_msgs').insert(
-        members.map((m) => ({ group_id: gid, message_id, line_user_id: m.line_user_id, sender_id: uid || null, sender, text: said })),
-      );
+    await keep();
+    // 群組挑戰：「發起挑戰」、發起人的草稿回答、「+1」。
+    if (uid && said) {
+      const lm = await lmGroupOA(event, uid, db, { ...lmDeps, who: () => senderName(db, gid, uid, deps) }).catch(() => null);
+      if (lm) {
+        if (lm.length) await reply(lm);
+        return true;
+      }
     }
     // 群組裡提到自己挑戰的數字：在群組回一張確認卡（不寫挑戰內容），不用先「皮可 加入」。
     if (uid && said) {
@@ -147,6 +233,7 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
     return true;
   }
   const ask = said.slice(PICO.length).replace(/^[\s,，:：、!！~～]+/, '');
+  if (!me && ask !== '加入') await keep();
   if (!uid) return true;
   const own = deps.picoFor ? await deps.picoFor(uid) : db; // acts only as this LINE user
   if (ask === '加入') {
@@ -168,6 +255,7 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
     return true;
   }
   if (!ask || ask === '說明') return (await reply(text(GROUP_HELP)), true);
+  if (ask === '清空') return (await reply(clearCard(uid)), true);
   if (ask === '整理') {
     const done = await digestMember(own, deps.aiKey, me, now, deps.fetcher ?? fetch, db);
     await reply(
