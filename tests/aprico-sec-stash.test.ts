@@ -119,3 +119,11 @@ test('the button press goes to applyStash through the gateway', async () => {
   );
   assert.match(sent[0].text, /已把 2 筆收進庫存/);
 });
+
+test('「取消所有待辦與任務」 is the 收進庫存 card too (nothing is deleted); a reminder not to forget is not', () => {
+  assert.deepEqual(stashKinds('取消所有待辦與任務'), ['todo']);
+  assert.deepEqual(stashKinds('取消所有的待辦與任務'), ['todo']);
+  assert.deepEqual(stashKinds('刪除全部備忘'), ['memo']);
+  assert.deepEqual(stashKinds('取消所有待辦與任務（所有的）'), ['todo']);
+  for (const t of ['不要忘記所有待辦', '取消週三的會議', '取消挑戰', '所有待辦都要取消嗎？']) assert.equal(stashKinds(t), null, t);
+});
