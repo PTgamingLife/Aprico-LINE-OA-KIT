@@ -131,12 +131,11 @@ export async function drawFor(db: any, key: string, userId: string, wish: string
   const up = await store.upload(path, bytesOf(got.image), { contentType: 'image/jpeg', upsert: true }).catch(() => null);
   const url = !up?.error ? ((await store.createSignedUrl(path, URL_SECONDS).catch(() => null))?.data?.signedUrl ?? '') : '';
   if (!url) return { ok: false, messages: [{ type: 'text', text: '🎨 圖畫好了，但暫時傳不過去，請稍後再試。' }] };
-  const twd = Math.max(0.1, Math.round(got.usd * TWD_PER_USD * 10) / 10);
   return {
     ok: true,
     messages: [
       { type: 'image', originalContentUrl: url, previewImageUrl: url },
-      { type: 'text', text: `🎨 ${note || '畫好了'}（這張約 NT$${twd}，從 AI 額度扣；圖 30 天後失效，喜歡的話記得存下來）` },
+      { type: 'text', text: `🎨 ${note || '畫好了'}（從 AI 額度扣；圖 30 天後失效，喜歡的話記得存下來）` },
     ],
   };
 }
