@@ -21,7 +21,7 @@ import type { Recall } from './pico-brain-model.ts';
 import { groupsNow } from './aprico-sec-group-digest.ts';
 import { pictureTurn } from './aprico-sec-picture.ts';
 import { keepMemories, picoCharge, picoCounts, picoOpen, picoState, picoTurn } from './aprico-sec-pico.ts';
-import { sendShare } from './aprico-sec-share.ts';
+import { applyShare, askShare, SHARE_PREFIX } from './aprico-sec-share.ts';
 import { applyEdit, EDIT_PREFIX } from './aprico-sec-edit.ts';
 import { picoAct } from './aprico-sec-pico-act.ts';
 import { ACCOUNT_INSTRUCTIONS, accountFacts, FACTS_INSTRUCTIONS, GUIDE_INSTRUCTIONS, hasPrice, isAccountAsk, isHowTo, isPriceAsk, noPrice, PICO_FACTS, PICO_GUIDE, PRICE_FIRST_INSTRUCTIONS, PRICE_FIRST_REPLY } from './pico-guide.ts';
@@ -263,6 +263,12 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // 確認修改 / 取消 on 皮可's card (aprico-sec-edit.ts): only the friend's own 行程 change.
   if (event.type === 'postback' && String(event.postback?.data ?? '').startsWith(EDIT_PREFIX)) {
     await reply({ type: 'text', text: await applyEdit(deps.db, userId, String(event.postback.data), deps.now?.() ?? Date.now()) });
+    return true;
+  }
+  // 「確認傳送」/「取消」 on the 傳給朋友 card (aprico-sec-share.ts): sends only the friend's own rows to a linked friend.
+  if (event.type === 'postback' && String(event.postback?.data ?? '').startsWith(SHARE_PREFIX)) {
+    const own = deps.picoFor ? await deps.picoFor(userId) : deps.db;
+    await reply({ type: 'text', text: await applyShare(own, userId, String(event.postback.data), deps.now?.() ?? Date.now()) });
     return true;
   }
   // 「全部收進庫存」/「不要」 on the 收進庫存 card (aprico-sec-stash.ts): only the friend's own 待辦／備忘.
@@ -591,9 +597,10 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
       return true;
     }
     if (turn.type === 'share') {
-      const said = await sendShare(deps.picoFor ? await deps.picoFor(userId) : deps.db, userId, turn.share, now);
+      // Nothing is sent yet: the member confirms who and what on a card (applyShare below).
+      const card = await askShare(deps.picoFor ? await deps.picoFor(userId) : deps.db, userId, turn.share, now);
       await commit();
-      await reply({ type: 'text', text: said });
+      await reply(card);
       return true;
     }
     if (turn.type === 'edit' || turn.type === 'command') {

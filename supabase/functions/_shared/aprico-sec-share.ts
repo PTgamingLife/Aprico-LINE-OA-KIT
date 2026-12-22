@@ -165,22 +165,32 @@ export async function shareFriends(db: any, subject: string) {
 
 export type ShareAsk = { to: string; what: string; day: string; time: string; title: string };
 
+type Friend = { friend: string; name: string };
+type ShareRow = { kind: string; day: string | null; time: string; title: string };
+export const SHARE_PREFIX = 'sec_share:';
+const SHARE_MINUTES = 30;
+
 /**
- * 皮可 was asked to send something to a friend: find them by name, check both are members,
- * and leave it in their 收到的訊息. Returns 皮可's reply.
+ * What 皮可 would send and to whom: the friend found by name (or, from a confirmation card, by
+ * their id among the member's active links) and the member's own rows. `say` when it cannot.
  */
-export async function sendShare(db: any, subject: string, ask: ShareAsk, now = Date.now()) {
+async function planShare(db: any, subject: string, ask: ShareAsk, friendId = ''): Promise<{ say: string } | { f: Friend; rows: ShareRow[] }> {
   const friends = await shareFriends(db, subject);
-  if (!friends.length) return '你還沒有串接任何朋友。到選單的「訊息通知」輸入朋友的會員碼，對方同意後就能傳給他囉！';
-  const to = clip(ask.to, 12);
-  const hits = friends.filter((f) => f.name === to);
-  const match = hits.length ? hits : friends.filter((f) => to && (f.name.includes(to) || to.includes(f.name)));
-  if (match.length !== 1)
-    return `要傳給誰呢？你串接的朋友有：${friends.map((f) => f.name).join('、')}。`;
+  if (!friends.length) return { say: '你還沒有串接任何朋友。到選單的「訊息通知」輸入朋友的會員碼，對方同意後就能傳給他囉！' };
+  let match: Friend[];
+  if (friendId) {
+    match = friends.filter((f) => f.friend === friendId);
+    if (match.length !== 1) return { say: '你和這位朋友已經沒有串接了，沒有傳出去。' };
+  } else {
+    const to = clip(ask.to, 12);
+    const hits = friends.filter((f) => f.name === to);
+    match = hits.length ? hits : friends.filter((f) => to && (f.name.includes(to) || to.includes(f.name)));
+    if (match.length !== 1) return { say: `要傳給誰呢？你串接的朋友有：${friends.map((f) => f.name).join('、')}。` };
+  }
   const f = match[0];
-  let rows: any[] = [];
+  let rows: ShareRow[] = [];
   if (ask.what === 'copy_day') {
-    if (!DAY.test(ask.day)) return '要傳哪一天的行程呢？';
+    if (!DAY.test(ask.day)) return { say: '要傳哪一天的行程呢？' };
     const { data } = await db
       .from('pico_events')
       .select('day,time,title')
@@ -191,19 +201,112 @@ export async function sendShare(db: any, subject: string, ask: ShareAsk, now = D
       .order('time', { ascending: true })
       .limit(20);
     rows = (data ?? []).map((e: any) => ({ kind: 'event', day: e.day, time: e.time ?? '', title: e.title }));
-    if (!rows.length) return `${ask.day.slice(5).replace('-', '/')} 你沒有行程，沒有東西可以傳。`;
+    if (!rows.length) return { say: `${ask.day.slice(5).replace('-', '/')} 你沒有行程，沒有東西可以傳。` };
   } else if (['event', 'todo', 'memo'].includes(ask.what) && clip(ask.title, 80)) {
-    if (ask.what === 'event' && !DAY.test(ask.day)) return '是哪一天呢？說清楚日期我再幫你傳。';
+    if (ask.what === 'event' && !DAY.test(ask.day)) return { say: '是哪一天呢？說清楚日期我再幫你傳。' };
     rows = [{ kind: ask.what, day: DAY.test(ask.day) ? ask.day : null, time: ask.what === 'event' && HHMM.test(ask.time) ? ask.time : '', title: clip(ask.title, 80) }];
-  } else return '要傳什麼給對方呢？再說一次內容吧。';
+  } else return { say: '要傳什麼給對方呢？再說一次內容吧。' };
+  return { f, rows };
+}
+
+const kindLabel = (k: string) => (k === 'event' ? '行程' : k === 'todo' ? '待辦' : '備忘');
+
+async function sendRows(db: any, f: Friend, rows: ShareRow[]) {
   // The database checks both sides agreed and are members, and only writes into the friend's inbox.
   const { data, error } = await db.rpc('pico_share_send', { p_friend: f.friend, p_rows: rows });
   if (data?.error === 'not_member') return '傳給朋友是會員功能喔。';
   if (data?.error === 'friend_not_member') return `${f.name}目前不是會員，暫時收不到。`;
   if (data?.error === 'not_linked') return `你和${f.name}還沒完成串接，等對方同意後就能傳囉。`;
   if (error || !data?.ok) return '暫時傳不出去，請稍後再試。';
-  const label = rows[0].kind === 'event' ? '行程' : rows[0].kind === 'todo' ? '待辦' : '備忘';
-  return `📨 已把 ${rows.length} 筆${label}傳給${f.name}，等他同意後就會加進他的秘書。`;
+  return `📨 已把 ${rows.length} 筆${kindLabel(rows[0].kind)}傳給${f.name}，等他同意後就會加進他的秘書。`;
+}
+
+/** Send straight away (used once the member has tapped 確認傳送). Returns 皮可's reply. */
+export async function sendShare(db: any, subject: string, ask: ShareAsk, now = Date.now(), friendId = '') {
+  const p = await planShare(db, subject, ask, friendId);
+  return 'say' in p ? p.say : sendRows(db, p.f, p.rows);
+}
+
+/** Postback data of 確認傳送: who and what, valid for 30 minutes. The rows are read again on tap. */
+export function shareData(ask: ShareAsk, friend: string, now: number) {
+  const pack = (n: number) => SHARE_PREFIX + JSON.stringify({ f: friend, w: ask.what, d: ask.day, t: ask.time, n: clip(ask.title, n), x: Math.floor(now / 60000) + SHARE_MINUTES });
+  let n = 80;
+  while (n > 1 && pack(n).length > 300) n--;
+  return pack(n);
+}
+
+const INK = '#2B2A4A',
+  MUTE = '#8A8DB0',
+  ACCENT = '#5866D6',
+  SKY = '#E4E8FF';
+const line = (t: string, o: Record<string, unknown> = {}) => ({ type: 'text', text: t || ' ', size: 'sm', color: INK, wrap: true, ...o });
+
+/**
+ * 皮可 understood "send this to a friend": nothing is sent yet. The member sees who and what on a
+ * card and only 確認傳送 sends it, so a misheard name or an instruction hidden in a message cannot
+ * send their 行程 to someone on its own. Returns the LINE message (a text when it cannot).
+ */
+export async function askShare(db: any, subject: string, ask: ShareAsk, now = Date.now()) {
+  const p = await planShare(db, subject, ask);
+  if ('say' in p) return { type: 'text', text: p.say };
+  const { f, rows } = p;
+  const when = (r: ShareRow) => (r.day ? `${r.day.slice(5).replace('-', '/')}${r.time ? ` ${r.time}` : ''}` : '');
+  const shown = rows.slice(0, 10);
+  return {
+    type: 'flex',
+    altText: `要把 ${rows.length} 筆${kindLabel(rows[0].kind)}傳給${f.name}嗎？`,
+    contents: {
+      type: 'bubble',
+      size: 'kilo',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: SKY,
+        paddingAll: '12px',
+        contents: [line(`📨 要傳給${f.name}嗎？`, { weight: 'bold', size: 'md' }), line(`${rows.length} 筆${kindLabel(rows[0].kind)}`, { size: 'xs', color: MUTE, margin: 'xs' })],
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'sm',
+        contents: [
+          ...shown.map((r) => ({
+            type: 'box',
+            layout: 'horizontal',
+            spacing: 'md',
+            contents: [line(when(r), { size: 'xs', color: MUTE, flex: 3 }), line(r.title, { flex: 7 })],
+          })),
+          rows.length > shown.length ? line(`還有 ${rows.length - shown.length} 筆一起傳。`, { size: 'xs', color: MUTE }) : null,
+          line('按「確認傳送」才會傳出去；對方同意後才會加進他的秘書。', { size: 'xs', color: MUTE, margin: 'md' }),
+        ].filter(Boolean),
+      },
+      footer: {
+        type: 'box',
+        layout: 'horizontal',
+        spacing: 'md',
+        contents: [
+          { type: 'button', style: 'secondary', height: 'sm', action: { type: 'postback', label: '取消', data: SHARE_PREFIX + 'cancel', displayText: '取消' } },
+          { type: 'button', style: 'primary', height: 'sm', color: ACCENT, action: { type: 'postback', label: '確認傳送', data: shareData(ask, f.friend, now), displayText: '確認傳送' } },
+        ],
+      },
+    },
+  };
+}
+
+/** 確認傳送 / 取消 tapped on the card. The friend must still be linked; rows are read again. */
+export async function applyShare(db: any, subject: string, data: string, now = Date.now()) {
+  const raw = data.slice(SHARE_PREFIX.length);
+  if (raw === 'cancel') return '好，不傳了 👌';
+  let p: any = null;
+  try {
+    p = JSON.parse(raw);
+  } catch {
+    p = null;
+  }
+  if (!p || typeof p.f !== 'string' || !p.f) return '這張確認卡看不懂，請再跟皮可說一次。';
+  if (!(Number(p.x) * 60000 > now)) return '這張確認卡已經過期了，請再跟皮可說一次要傳什麼。';
+  const ask: ShareAsk = { to: '', what: String(p.w ?? ''), day: clip(p.d, 10), time: clip(p.t, 5), title: clip(p.n, 80) };
+  return sendShare(db, subject, ask, now, p.f);
 }
 
 /** For the morning / evening reminder: waiting items and new answers, as extra lines. */

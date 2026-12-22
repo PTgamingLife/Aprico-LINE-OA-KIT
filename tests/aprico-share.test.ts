@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inboxNews, sendShare, shareAction } from '../supabase/functions/_shared/aprico-sec-share.ts';
+import { applyShare, askShare, inboxNews, sendShare, SHARE_PREFIX, shareAction } from '../supabase/functions/_shared/aprico-sec-share.ts';
 import { picoShareRpc } from './pico-share-fake.ts';
 
 const A = 'U' + 'a'.repeat(32);
@@ -143,4 +143,35 @@ test('收到的訊息: a waiting item older than 7 days expires and cannot be ac
   assert.equal(got[0].status, 'expired');
   await act(B, { action: 'sec_inbox_decide', ids: [9], accept: true });
   assert.equal(tables.pico_events.filter((e) => e.line_user_id === B).length, 0);
+});
+
+test('皮可 傳給朋友: only a confirmation card first; 確認傳送 sends, 取消 or an old card does not', async () => {
+  const { tables, dbFor, act } = world();
+  await act(A, { action: 'sec_link_add', code: 'APR-BBBB', nickname: '小張' }, '小華');
+  const inv = (await act(B, { action: 'sec_inbox' })).body.invites[0];
+  await act(B, { action: 'sec_link_accept', id: inv.id, nickname: '小華' });
+  // Asking only shows the card: nothing is in the friend's inbox yet.
+  const card: any = await askShare(dbFor(A), A, { to: '小張', what: 'copy_day', day: '2026-12-19', time: '', title: '' }, NOW);
+  assert.equal(card.type, 'flex');
+  assert.match(card.altText, /2 筆行程傳給小張/);
+  assert.match(JSON.stringify(card.contents.body), /開會.*聚餐/);
+  assert.equal(tables.pico_inbox.length, 0);
+  const [cancel, ok] = card.contents.footer.contents.map((b: any) => b.action.data);
+  assert.ok(ok.startsWith(SHARE_PREFIX) && ok.length <= 300);
+  assert.match(await applyShare(dbFor(A), A, cancel, NOW), /不傳了/);
+  assert.equal(tables.pico_inbox.length, 0);
+  // An old card does nothing.
+  assert.match(await applyShare(dbFor(A), A, ok, NOW + 31 * 60000), /過期/);
+  assert.equal(tables.pico_inbox.length, 0);
+  // 確認傳送 sends to that friend, rows read again.
+  assert.match(await applyShare(dbFor(A), A, ok, NOW + 60000), /2 筆行程傳給小張/);
+  assert.equal(tables.pico_inbox.length, 2);
+  // A card naming someone who is not a linked friend sends nothing.
+  const forged = SHARE_PREFIX + JSON.stringify({ f: 'U' + 'c'.repeat(32), w: 'todo', d: '', t: '', n: 'x', x: Math.floor(NOW / 60000) + 30 });
+  assert.match(await applyShare(dbFor(A), A, forged, NOW), /沒有串接/);
+  assert.equal(tables.pico_inbox.length, 2);
+  // An unclear name gets a question, not a card.
+  const who: any = await askShare(dbFor(A), A, { to: '小明', what: 'todo', day: '', time: '', title: 'x' }, NOW);
+  assert.equal(who.type, 'text');
+  assert.match(who.text, /要傳給誰.*小張/);
 });

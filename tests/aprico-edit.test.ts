@@ -322,3 +322,16 @@ test('「取消週三的週會」 with the window closed: the card still comes, 
   assert.deepEqual(takes, [false]);
   void db;
 });
+
+test('皮可傳給朋友 through the secretary: an ask never sends by itself; its card\'s 取消 is answered', async () => {
+  const { SHARE_PREFIX } = await import('../supabase/functions/_shared/aprico-sec-share.ts');
+  const { tables, sent, payloads, deps } = setup();
+  payloads.push({ ...pico({}, 'share'), share: { to: '小張', what: 'todo', day: '', time: '', title: '買便當' } });
+  await secretaryGateway(msg('跟小張說買便當'), deps);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /還沒有串接/);
+  assert.equal((tables.pico_inbox ?? []).length, 0);
+  sent.length = 0;
+  await secretaryGateway(postback(SHARE_PREFIX + 'cancel'), deps);
+  assert.deepEqual(sent, [{ type: 'text', text: '好，不傳了 👌' }]);
+});
