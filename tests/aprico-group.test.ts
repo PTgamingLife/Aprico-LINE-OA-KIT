@@ -435,3 +435,23 @@ test('群組挑戰：發起人在群組做草稿（別人按不了），送出�
   await groupGateway(said(V, '+1'), deps);
   assert.equal(sent.length, n);
 });
+
+test('群組整理：別人的挑戰回報不收進我的待辦備忘（別人的「打卡」不給 AI、規則寫明）；我自己說的標 mine', async () => {
+  const { tables, payloads, seen, deps } = setup();
+  await groupGateway(said(U, '皮可 加入'), deps);
+  tables.pico_group_members[0].digested_at = '2026-12-05T00:00:00Z';
+  await groupGateway(said(V, '打卡 30'), deps);
+  await groupGateway(said(V, '今天主動關心了小明、阿華，挑戰第 3 天'), deps);
+  await groupGateway(said(V, '阿寶 週六記得帶鼓'), deps);
+  await groupGateway(said(U, '我週日不能來'), deps);
+  payloads.push({ events: [], todos: ['週六帶鼓'], memos: ['週日不能來'], tally: { title: '', body: '' } });
+  await groupGateway(said(U, '皮可 整理'), deps);
+  const req = JSON.stringify(seen.at(-1));
+  assert.match(req, /Skip other people's own challenge or habit progress/);
+  assert.match(req, /names or @mentions me/);
+  assert.doesNotMatch(req, /打卡 30/); // 別人的打卡指令根本不給 AI
+  assert.match(req, /小明、阿華/); // 其他文字仍給 AI（統計、對全群的決定可能用到），由規則判斷不收
+  assert.match(req, /\\"mine\\":true,\\"text\\":\\"我週日不能來\\"/);
+  assert.doesNotMatch(req, /\\"mine\\":true,\\"text\\":\\"阿寶 週六記得帶鼓\\"/);
+  assert.deepEqual(tables.pico_inbox.map((r) => [r.to_user, r.kind, r.title]), [[U, 'todo', '週六帶鼓'], [U, 'memo', '週日不能來']]);
+});
