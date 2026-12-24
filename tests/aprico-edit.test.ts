@@ -303,7 +303,7 @@ test('「取消12/25(五) 15:00 開會」 without 皮可 is read as a change to 
   for (const t of ['取消', '取消挑戰', '取消訂閱', '取消每天喝水的提醒', '明天下午三點開會', '把握今天']) assert.equal(editLike(t), false, t);
 });
 
-test('「取消週三的週會」 with the window closed: the card still comes, the window stays closed; in the tour it is not counted', async () => {
+test('「取消週三的週會」 with the window closed: the card still comes, the window stays closed; on trial it counts as one', async () => {
   const { tables, sent, payloads, deps, db } = setup();
   tables.pico_users[0].pico_until = null;
   payloads.push(pico({ op: 'delete', match: '週會', from: '2026-12-09' }));
@@ -311,15 +311,15 @@ test('「取消週三的週會」 with the window closed: the card still comes, 
   assert.match(sent[0].altText, /確認刪除 1 筆/);
   assert.equal(tables.pico_users[0].pico_until, null);
   assert.ok(ev(tables, 4)); // nothing deleted before 確認
-  // In the tour (a free message), the same: the card, and no free message used.
+  // A friend on trial, the same: the card, and it counts as one message.
   const t = setup();
   t.tables.pico_users[0].pico_until = null;
   const takes: boolean[] = [];
-  (t.deps as any).db = { ...t.db, rpc: async (name: string, a: any) => (name === 'pico_take' && takes.push(a.p_commit), { data: name === 'pico_take' ? { allowed: true, kind: 'free', left: 3, used: 2 } : null }) };
+  (t.deps as any).db = { ...t.db, rpc: async (name: string, a: any) => (name === 'pico_take' && takes.push(a.p_commit), { data: name === 'pico_take' ? { allowed: true, kind: 'trial', left: 90, used: 0 } : null }) };
   t.payloads.push(pico({ op: 'delete', match: '週會', from: '2026-12-09' }));
   await secretaryGateway(msg('取消12/09 10:00 週會'), t.deps);
   assert.match(t.sent[0].altText, /確認刪除 1 筆/);
-  assert.deepEqual(takes, [false]);
+  assert.deepEqual(takes, [false, true]);
   void db;
 });
 

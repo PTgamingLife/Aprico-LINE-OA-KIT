@@ -16,8 +16,9 @@ import { SHARE_ACTIONS, shareAction } from './aprico-sec-share.ts';
 import { NOTE_ACTIONS, noteAction } from './aprico-sec-note.ts';
 import { RM1_KIND } from './aprico-rm1-model.ts';
 import { PG_ACTIONS, pgAction } from './aprico-pg.ts';
+import { TG_ACTIONS, tgAction } from './aprico-tg.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
-export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings', 'sec_ics_link', 'sec_ics_reset', 'sec_memories', 'sec_forget', ...SHARE_ACTIONS, ...EVENT_ACTIONS, ...GROUP_ACTIONS, ...NOTE_ACTIONS, ...GCAL_ACTIONS, ...INVITE_ACTIONS, ...PG_ACTIONS];
+export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings', 'sec_ics_link', 'sec_ics_reset', 'sec_memories', 'sec_forget', ...SHARE_ACTIONS, ...EVENT_ACTIONS, ...GROUP_ACTIONS, ...NOTE_ACTIONS, ...GCAL_ACTIONS, ...INVITE_ACTIONS, ...PG_ACTIONS, ...TG_ACTIONS];
 const NOTE_KINDS = ['todo', 'memo', 'remind'];
 export const BASE_PRICE = { month: 180, year: 1800 };
 /** 3 referrals → 10% off, 5 → 20% off. */
@@ -62,6 +63,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
   if (GCAL_ACTIONS.includes(b.action)) return gcalAction(b, db, subject, respond);
   if (GROUP_ACTIONS.includes(b.action)) return groupAction(b, db, subject, respond);
   if (PG_ACTIONS.includes(b.action)) return pgAction(b, db, subject, respond);
+  if (TG_ACTIONS.includes(b.action)) return tgAction(b, db, subject, respond);
   if (b.action === 'sec_memories') return memories(db, subject, respond);
   if (b.action === 'sec_forget') {
     // Forget one fact, or a whole 主題 of a 類別; only the friend's own.

@@ -1,6 +1,7 @@
 // 單次提醒（rm1_）：讀一句話設提醒、按鈕（做完了／30 分鐘後再提醒／取消）、排程送出。規則見 aprico-rm1-model.ts。
 import { claudeText, FAST_MODEL } from './metered-text.ts';
 import { logUsage } from './pico-brain.ts';
+import { tgLog } from './aprico-tg.ts';
 import { askBack } from './aprico-sec-pico-act.ts';
 import { remindOn, secSettings } from './aprico-sec-model.ts';
 import {
@@ -164,8 +165,12 @@ export async function rm1Tick(db: any, push: (to: string, messages: any[]) => Pr
     const { error } = await mark(true);
     if (error) continue;
     const ok = await Promise.resolve(push(id, [rm1DueMessage(rows, slot.day)])).then((r: any) => !(r instanceof Response) || r.ok, () => false);
-    if (ok) pushed++;
-    else await mark(false);
+    if (!ok) {
+      await mark(false);
+      continue;
+    }
+    pushed++;
+    await tgLog(db, id, 'remind_sent', 'once', rows.length);
   }
   return pushed;
 }

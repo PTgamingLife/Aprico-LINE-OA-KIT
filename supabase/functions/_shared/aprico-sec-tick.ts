@@ -22,9 +22,10 @@ import { apricoBuildCenterOpen } from './aprico-closed.ts';
 import { brainAfter, brainAsk, knownFor } from './aprico-sec-brain.ts';
 import type { Brain } from './pico-brain.ts';
 import { obCleanup, obFlush, obQueue, obWaiting } from './aprico-ob.ts';
-import { obDueAt } from './aprico-ob-model.ts';
+import { obDueAt, obSlots } from './aprico-ob-model.ts';
 import { rm1Tick } from './aprico-rm1.ts';
 import { RM1_DAY_KINDS } from './aprico-rm1-model.ts';
+import { tgLog, tgTick } from './aprico-tg.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
 const WEEK = '日一二三四五六';
@@ -46,8 +47,8 @@ async function paidMembers(db: any, today: string) {
 
 /** 免費試用中的人（trial_until 還沒到）：和會員一樣收得到提醒推播；群組整理仍只給會員。 */
 async function trialUsers(db: any, now: number) {
-  const { data } = await db.from('pico_users').select('line_user_id,trial_until').gte('trial_until', new Date(now).toISOString()).limit(2000);
-  return (data ?? []).map((u: any) => u.line_user_id as string).filter((id: string) => /^U[0-9a-f]{32}$/.test(id));
+  const { data } = await db.from('pico_users').select('line_user_id,trial_until,tg_started_at,tg_first_at,tg_hint_at,tg_end_for').gte('trial_until', new Date(now).toISOString()).limit(2000);
+  return (data ?? []).filter((u: any) => /^U[0-9a-f]{32}$/.test(u.line_user_id)) as any[];
 }
 
 /** Their own OA was just connected: Aprico's reminders go off once, and they are told so. */
@@ -116,7 +117,8 @@ export async function organizeUser(db: any, aiKey: string, id: string, list: any
 export async function secTick(req: Request, db: any, aiKey: string, push: Push, now = Date.now(), fetcher: typeof fetch = fetch, brain?: Brain) {
   if (!(await useTick(req, db))) return Response.json({ error: 'unauthorized' }, { status: 401 });
   const slot = secSlot(now);
-  const [paid, trial] = await Promise.all([paidMembers(db, slot.day), trialUsers(db, now).catch(() => [] as string[])]);
+  const [paid, trying] = await Promise.all([paidMembers(db, slot.day), trialUsers(db, now).catch(() => [] as any[])]);
+  const trial = trying.map((u) => u.line_user_id as string).filter((id) => !paid.ids.includes(id));
   let organised = 0,
     pushed = 0;
 
@@ -208,11 +210,17 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     // 定時提醒: the time the person chose themselves — sent at that time, not counted in the two.
     for (const r of (reminds ?? []).filter((r: any) => remindSlot(r.time) === slot.time)) {
       await push(r.line_user_id, [{ type: 'text', text: `⏰ 提醒你：${r.title}` }]).catch(() => {});
+      await tgLog(db, r.line_user_id, 'remind_sent', 'daily');
       pushed++;
     }
     // 單次提醒: sent once at its slot, then done (aprico-rm1.ts).
     pushed += await rm1Tick(db, push, pushTo, slot).catch(() => 0);
   }
+
+  // 試用中的人：加好友當天 20:00 的提示、到期前一晚的通知（aprico-tg.ts）。
+  const tg = await tgTick(db, push, trying.filter((u) => trial.includes(u.line_user_id) && pushTo.has(u.line_user_id)), (id) => obSlots(settings.get(id) ?? secSettings(null)).ob_night, slot, now).catch(() => ({ queued: [] as string[], pushed: 0 }));
+  queued.push(...tg.queued);
+  pushed += tg.pushed;
 
   // 早上／晚上這一則：lead ＋ 佇列（排隊的人只在自己的早上或晚上時間送），每人一次推播。
   const dueQueue = [...new Set(queued)].filter((id) => obDueAt(settings.get(id) ?? secSettings(null), slot.time));

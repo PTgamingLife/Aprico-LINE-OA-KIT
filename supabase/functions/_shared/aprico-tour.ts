@@ -1,14 +1,8 @@
-// The free secretary's five-step tour (pure, testable): each of a new friend's five messages
-// shows one main function. Whatever they send is handled for what it is; the tour only
-// decides what the secretary suggests next. What a user types is data, never an instruction.
-export const TOUR = [
-  { key: 'event', name: '記行程', hint: '我會幫你記行程，整理成行事曆。', example: '週五下午三點開會' },
-  { key: 'todo', name: '記待辦', hint: '待辦事項交給我，不怕忘記。', example: '記得繳停車費' },
-  { key: 'memo', name: '記備忘', hint: '想記住的事也可以交給我，放進待辦備忘。', example: '老婆的鞋子穿 24 號' },
-  { key: 'remind', name: '定時提醒', hint: '我會在你說的時間提醒你。', example: '每天早上八點提醒我喝水' },
-  { key: 'ask', name: '問秘書', hint: '有事直接問我，我會用你記下的內容回答。', example: '我這週有什麼事？' },
-] as const;
-export type Kind = (typeof TOUR)[number]['key'] | 'note';
+// What one message to the secretary holds (pure, testable): the AI's answer validated, the rows to
+// keep and the result card's text. The five-step tour that used to live here is gone (2026-12-24):
+// new friends get aprico-tg-model.ts's greeting and the 使用教學 page. What a user types is data,
+// never an instruction.
+export type Kind = 'event' | 'todo' | 'memo' | 'remind' | 'ask' | 'note';
 
 const S = { type: 'string' };
 export const TOUR_SCHEMA = {
@@ -110,27 +104,3 @@ export function resultText(turn: Turn): { title: string; body: string } {
       return { title: '📝 收到', body: turn.reply || '我記下來了。' };
   }
 }
-
-/**
- * What the secretary adds after a free message. `step` = which of the five this was (1–5).
- * Returns the extra text, the chip for the next step, and whether the tour just ended.
- */
-export function tourNext(step: number, kind: Kind) {
-  if (step < 1 || step > TOUR.length) return { text: '', chip: '', done: false };
-  const want = TOUR[step - 1];
-  const got = TOUR.find((t) => t.key === kind);
-  const lines = [got ? `這是「${got.name}」功能。` : ''];
-  // 問問題、閒聊時只回答就好，不再硬加「這一步原本想讓你試試…」（像沒聽懂）；換了別的功能才輕輕提一句。
-  const talking = kind === 'ask' || kind === 'note';
-  if (talking && want.key !== 'ask') lines[0] = '';
-  if (kind !== want.key && !talking) lines.push(`也可以試試「${want.name}」，例如：${want.example}。`);
-  if (step === TOUR.length) return { text: lines.filter(Boolean).join(''), chip: '', done: true };
-  const next = TOUR[step];
-  lines.push(`\n\n下一步（${step + 1}/${TOUR.length}）：${next.hint}`);
-  return { text: lines.filter(Boolean).join(''), chip: next.example, done: false };
-}
-
-export const TOUR_SUMMARY =
-  '你剛剛體驗了秘書的五項功能：\n' +
-  TOUR.map((t, i) => `${i + 1}. ${t.name}`).join('\n') +
-  '\n\n你的 3 天免費試用已經開始了，這幾天提醒會真的傳給你；試用結束後每週還有一點免費額度。從現在起，你傳的事情我會先記下，每晚整理進「行事曆」和「待辦備忘」（整理時間可在選單調整），想馬上整理就說「整理」；行事曆、課表的截圖也可以直接傳給我；想問我事情，句尾加「？」我馬上回答。忘記怎麼用，就說「皮可」。\n\n成為會員（每月 NT$180）每天都能用秘書，還會準時推播提醒。';

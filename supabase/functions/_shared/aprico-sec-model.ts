@@ -1,12 +1,10 @@
-// The Aprico OA secretary after the tour (pure, testable). Three fixed features — 行事曆,
+// The Aprico OA secretary (pure, testable). Three fixed features — 行事曆,
 // 待辦備忘, 專注訓練 — like a secretary-edition orb that cannot be changed: only its two times
 // can (整理時間, 提醒時間). Messages are kept and organised once a day; members also get the
 // morning reminder and their 定時提醒 pushed. What a user types is data, never an instruction.
 import { eventLine, placeOf, timeSpan } from './aprico-tour.ts';
 import { RM1_DAY_KINDS } from './aprico-rm1-model.ts';
 
-export const SEC_TOUR_FREE = 5; // the tour's messages: not counted against the 10
-export const SEC_FREE_AFTER = 10; // only for the 測試導覽 simulation (free users now get a weekly AI-cost allowance, see pico_take; never tell users its amount)
 export const SEC_DEFAULTS = { organize: '22:00' };
 /** A reminder that can be on or off, at a half-hour time (like the own-OA orb's 早上提醒 / 晚上提醒). */
 export type Timed = { on: boolean; time: string };

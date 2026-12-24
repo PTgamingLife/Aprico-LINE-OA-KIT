@@ -173,15 +173,6 @@ test('after the trial: kept, and told plainly that nothing is sent until they jo
   assert.match(JSON.stringify(o.sent), /到時間我會傳 LINE 給你/);
 });
 
-test('a new friend: the trial starts on follow, and the tour still walks on while on trial', async () => {
-  const w = world({ allowed: true, kind: 'trial', left: 99, used: 0 });
-  await secretaryGateway({ type: 'follow', replyToken: 'r', source: { type: 'user', userId: T } }, w.deps(ai({})));
-  assert.deepEqual(w.db.calls[0], ['tg_trial_start', { p_user: T }]);
-  const s = world([{ allowed: true, kind: 'trial', left: 99, used: 3 }, { allowed: true, kind: 'trial', left: 98, used: 4 }]);
-  await secretaryGateway(msg('每天早上八點提醒我喝水'), s.deps(ai({ items: [item({ repeat: 'daily', date: '', time: '08:00', text: '喝水' })], event: false })));
-  assert.match(JSON.stringify(s.sent), /下一步（5\/5）/);
-});
-
 test('buttons: done, 30 minutes later and cancel touch only the friend’s own reminder', async () => {
   const row = (id: number, u: string, over: object = {}) => ({ id, line_user_id: u, kind: 'rm1_once', day: '2026-12-24', time: '09:00', title: `事${id}`, archived: true, ...over });
   const tables: Record<string, any[]> = { pico_events: [row(1, T), row(2, M), row(3, T, { archived: false }), { ...row(4, T), kind: 'todo' }] };
@@ -227,6 +218,7 @@ test('sec-tick: trial and members get 單次提醒, 定時提醒 and 早安; aft
   assert.deepEqual(once.quickReply.items.map((i: any) => [i.action.label, i.action.data]), [['做完了', 'rm1=done:1'], ['30 分鐘後再提醒', 'rm1=later:1']]);
   assert.equal(at9.filter((p) => p[0] === F).length, 0);
   assert.equal((await tick(w, '2026-12-24T09:30:00')).length, 0); // not again
+  assert.deepEqual(w.tg_events.filter((e) => e.line_user_id === T).map((e) => [e.event, e.card]).sort(), [['remind_sent', 'daily'], ['remind_sent', 'once']]); // for 「提醒了幾件」
 });
 
 test('sec-tick: no data, no 早安; a failed push is tried again at the next slot; more than 2 hours late is dropped', async () => {
