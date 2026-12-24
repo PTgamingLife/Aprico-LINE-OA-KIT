@@ -36,7 +36,7 @@ export const ROUTE_INSTRUCTIONS =
   'trial, expiry date or allowance, how to use 皮可, its price, or a general question (「我這週忙不忙」「下次看牙醫是哪天」' +
   '「我的會員到幾號」「群組要說什麼」「推薦台北好吃的拉麵」), even without a question mark; ' +
   '"chat" — small talk or feelings with nothing to keep or look up (「今天好累」「早安」「哈哈」); ' +
-  '"edit" — change, move, rename, cancel or delete an appointment or memo they already have; ' +
+  '"edit" — change, move, rename, cancel or delete an appointment, reminder or memo they already have (「取消明天9點的提醒」); ' +
   '"command" — open something by name in plain words: calendar (行事曆、這週行程表), todo (待辦清單), organize (整理訊息), ' +
   'challenge (7 天挑戰進度、打卡狀況), games (小遊戲), page (限時頁), member (會員中心), inbox (訊息通知), ' +
   'memory (皮可記得我什麼); set command, otherwise command is none; ' +

@@ -16,7 +16,7 @@ const TIMES = Array.from({ length: 48 }, (_, i) => `${pad2(Math.floor(i / 2))}:$
 /** 「18:00–20:00」 or 「18:00」 (a 行程 may have an end time). */
 const span = (e) => (e.time ? (e.end_time ? `${e.time}–${e.end_time}` : e.time) : '');
 const LAYOUTS = [['wall', '筆記牆'], ['list', '列表'], ['timeline', '時間軸']];
-const KIND = { todo: '待辦', memo: '備忘', remind: '提醒' };
+const KIND = { todo: '待辦', memo: '備忘', remind: '提醒', rm1_once: '提醒' };
 export const RECORD_VIEWS = ['calendar', 'notes'];
 
 export function secretaryTab(ctx, start) {
@@ -82,7 +82,7 @@ export function secretaryTab(ctx, start) {
           organize: organize.value,
           cal: { morning: { on: cm.box.checked, time: morning.value }, night: cn.get() },
           todo: { morning: { on: tm.box.checked, time: morning.value }, layout: lay.value },
-          ...(me.paid ? { remind: remind.box.checked } : {}),
+          ...(me.paid || me.trialUntil ? { remind: remind.box.checked } : {}),
           ...(me.connected ? { here: here.box.checked } : {}),
         });
         layout = lay.value;
@@ -106,7 +106,7 @@ export function secretaryTab(ctx, start) {
       h('h3', { class: 'sec-sub' }, '待辦備忘'),
       field('sec-layout', '版型', lay),
       h('h3', { class: 'sec-sub' }, '提醒'),
-      me.paid ? remind.row : h('p', { class: 'muted' }, '提醒推播只有會員才會收到；整理每個人都有。'),
+      me.paid || me.trialUntil ? remind.row : h('p', { class: 'muted' }, '提醒推播在試用期間和成為會員後才會收到；整理每個人都有。'),
       me.paid && me.connected && h('p', { class: 'muted' }, '你的秘書已經搬到你自己的官方帳號，Aprico 的提醒預設關閉。打開後，兩邊都可能傳提醒。'),
       me.connected && here.row,
       me.connected && h('p', { class: 'muted' }, '打開後，在 Aprico 這裡傳訊息、傳圖、說「整理」都會直接由秘書處理，不再提醒你去自己的官方帳號（也會一起打開提醒）。會用到 Aprico 的每日則數，資料和你自己官方帳號的分開存。'),
@@ -315,6 +315,7 @@ export function secretaryTab(ctx, start) {
     noteSheet(ctx, n, {
       stash: notes.stash,
       onHold: () => loadNotes({ id: n.id, archived: !notes.stash }),
+      onDeleted: () => ((notes.notes = notes.notes.filter((x) => x.id !== n.id)), ctx.render()),
       onSaved: (row) => {
         if (row.kind === 'event') {
           const me = ctx.me();
@@ -343,7 +344,7 @@ export function secretaryTab(ctx, start) {
     if (!notes) return [panel(h('p', { class: busy === '讀取中…' ? 'muted' : 'error' }, busy || '讀取中…'))];
     const all = notes.notes;
     layout ??= ctx.me().settings.todo?.layout ?? 'list';
-    const text = (n) => [h('span', {}, n.title), n.kind === 'remind' ? h('small', {}, `每天 ${n.time}`) : null];
+    const text = (n) => [h('span', {}, n.title), n.kind === 'remind' ? h('small', {}, `每天 ${n.time}`) : n.kind === 'rm1_once' ? h('small', {}, `${n.day.slice(5).replace('-', '/')} ${n.time} 一次`) : null];
     const label = (n) => h('b', { class: `s-kind ${n.kind}` }, KIND[n.kind]);
     const swap = h('button', { class: 'btn3d ghost sec-swap', type: 'button', onclick: () => loadNotes({ stash: !notes.stash }) }, notes.stash ? '← 回到待辦備忘' : '庫存');
     const bar = h('div', { class: 's-bar' }, h('p', { class: 's-hint' }, '長按可以修改、改成行程或收進庫存'), swap);

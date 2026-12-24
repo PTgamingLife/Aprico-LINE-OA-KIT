@@ -118,11 +118,11 @@ test('the five steps: each kind is saved for what it is, and the fifth ends with
   assert.deepEqual(n.saved.map((r) => [r.kind, r.title]), [['memo', '老婆的鞋子 24 號']]);
   assert.match(JSON.stringify(n.sent), /已記下備忘/);
   assert.match(JSON.stringify(n.sent), /下一步（4\/5）/);
-  // Step 4, reminder: shown as a demonstration and said to be one.
+  // Step 4, reminder: really set (the trial starts when they add the OA).
   const r = fixture([{ allowed: true, kind: 'free', left: 2 }, { allowed: true, kind: 'free', left: 1 }]);
   await secretaryGateway(msg('每天早上八點提醒我喝水'), r.deps(ai(turn({ remind: { time: '08:00', text: '喝水' } }))));
   assert.deepEqual([r.saved[0].kind, r.saved[0].time, r.saved[0].title], ['remind', '08:00', '喝水']);
-  assert.match(JSON.stringify(r.sent), /不會真的傳提醒/);
+  assert.match(JSON.stringify(r.sent), /時間到我就會傳 LINE 提醒你/);
   // Off script: step 3 expects a todo but a calendar entry arrives; it is still kept.
   const o = fixture([{ allowed: true, kind: 'free', left: 3 }, { allowed: true, kind: 'free', left: 2 }]);
   await secretaryGateway(msg('明天九點看牙醫'), o.deps(ai(turn({ events: [{ date: '2026-11-25', time: '09:00', title: '看牙醫' }] }))));

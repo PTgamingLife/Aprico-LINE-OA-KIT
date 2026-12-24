@@ -1,5 +1,5 @@
-// The Aprico OA is itself a secretary. A new friend is walked through five messages (not
-// counted), then a 3-day trial starts by itself, then 10 free messages for life; a referral gift adds 3 trial days, and
+// The Aprico OA is itself a secretary. A new friend's 3-day trial starts the moment they add the OA
+// (tg_trial_start) and they are walked through five messages; after it a small weekly free allowance; a referral gift adds 3 trial days, and
 // members (NT$180 a month) and the trial spend a monthly AI-cost allowance, at most 1/10 of it a day. During the tour each message is answered at once;
 // after it, messages are kept and organised at the friend's 整理時間 (aprico-sec-tick.ts),
 // and questions are answered at once. 「行事曆」 lists entries (free). What a user types is
@@ -33,6 +33,8 @@ import { lastPick, pickAsk, pickIds, savePick } from './aprico-sec-pick.ts';
 import { applyNoteEdit, NOTE_EDIT_PREFIX, noteEditAsk, noteEditCard } from './aprico-sec-note-edit.ts';
 import { lmAutoCard, lmChallengeOA } from './lm-challenge-oa.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
+import { rm1Apply, type Rm1Set, rm1Set } from './aprico-rm1.ts';
+import { RM1_DAY_KINDS, RM1_PREFIX, rm1Like } from './aprico-rm1-model.ts';
 
 export type Deps = {
   authenticated: boolean;
@@ -217,8 +219,8 @@ const MAX_LINES = 12;
 const more = (lines: string[]) =>
   lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), `…還有 ${lines.length - MAX_LINES} 筆`] : lines;
 /** 「行事曆」: the next 7 days, and a button to the 行事曆 page. */
-export function calendarCard(events: { day: string; time: string; title: string }[]) {
-  return card('📅 接下來 7 天', events.length ? more(events.map(eventLine)).join('\n') : '接下來 7 天沒有行程。', {
+export function calendarCard(events: { kind?: string; day: string; time: string; title: string }[]) {
+  return card('📅 接下來 7 天', events.length ? more(events.map((e) => eventLine(e.kind === 'rm1_once' ? { ...e, title: `⏰ ${e.title}` } : e))).join('\n') : '接下來 7 天沒有行程。', {
     button: { label: '打開行事曆', uri: `${MEMBER_URL}?tab=records&view=calendar` },
     chips: SUGGESTIONS,
   });
@@ -243,6 +245,29 @@ export function limitCard(take: { kind: string; reason?: string }) {
   return { type: 'text', text: `🐣 ${TIRED[Math.floor(Math.random() * TIRED.length)]} 💤\n（${until}；早晚整理和提醒照常）` };
 }
 
+/** Which of the five tour messages this one was (0 = not in the tour); `used` counts them. */
+const tourStep = (inTour: boolean, take: any) =>
+  !inTour || !['free', 'trial'].includes(take?.kind) ? 0 : Number.isInteger(take.used) ? take.used : take.kind === 'free' ? TOUR.length - take.left : 0;
+/** After the fifth: the summary, and that 「皮可」 shows every command from now on. */
+const tourEnd = () => [
+  card('🎉 五項功能都試過了', TOUR_SUMMARY + '\n\n推薦 1 位朋友，試用再加 3 天。', { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true }),
+  card('🐣 你現在可以呼叫秘書皮可', `忘記怎麼用的時候，輸入「${PICO_WORD}」，我會把所有指令變成按鈕給你選。`, { chips: [PICO_WORD], sun: true }),
+];
+
+/** 設好提醒的確認卡（aprico-rm1.ts）：實際會送的時間、內容，附「取消這個提醒」。 */
+async function rm1Card(db: any, userId: string, text: string, set: Rm1Set, o: { said?: string; more?: string; chip?: string }) {
+  // 同一句也講了行程（「明天三點看牙醫，兩點提醒我」）：這句照舊留給整理時間記行程。
+  if (set.event) await db.from('pico_messages').insert([{ line_user_id: userId, text }]);
+  const event = set.event ? '這句話裡的行程，我會在整理時間記進「行事曆」；想馬上整理就說「整理」。' : '';
+  const c: any = card(set.title, [o.said, set.body, event, o.more].filter(Boolean).join('\n\n'), {
+    ...(set.join ? { button: { label: '打開會員中心', uri: MEMBER_URL } } : {}),
+    chips: [o.chip || CAL_WORD],
+    sun: true,
+  });
+  if (set.cancel) c.quickReply.items.push({ type: 'action', action: { type: 'postback', label: '取消這個提醒', data: set.cancel, displayText: '取消這個提醒' } });
+  return c;
+}
+
 export async function secretaryGateway(event: any, deps: Deps): Promise<boolean> {
   if (!deps.authenticated || !deps.db || event?.source?.type !== 'user') return false;
   const userId: string = event.source.userId ?? '';
@@ -256,7 +281,8 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     return deps.reply(event.replyToken, [...m.flat(), ...(extra ? [extra] : [])].slice(0, 5));
   };
   if (event.type === 'follow') {
-    await deps.db.rpc('pico_user', { p_user: userId });
+    // 加好友就開始 3 天試用（每人一次；封鎖再加回來、會員都不動）。
+    await deps.db.rpc('tg_trial_start', { p_user: userId });
     // On a course day the five-step tour waits: new friends follow the class instead.
     await reply(courseDay(deps.now?.() ?? Date.now()) ? COURSE_HINT() : greeting());
     return true;
@@ -264,6 +290,11 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // 確認修改 / 取消 on 皮可's card (aprico-sec-edit.ts): only the friend's own 行程 change.
   if (event.type === 'postback' && String(event.postback?.data ?? '').startsWith(EDIT_PREFIX)) {
     await reply({ type: 'text', text: await applyEdit(deps.db, userId, String(event.postback.data), deps.now?.() ?? Date.now()) });
+    return true;
+  }
+  // 單次提醒的按鈕（aprico-rm1.ts）：做完了／30 分鐘後再提醒／取消這個提醒，只動本人的提醒。
+  if (event.type === 'postback' && String(event.postback?.data ?? '').startsWith(RM1_PREFIX)) {
+    await reply({ type: 'text', text: await rm1Apply(deps.db, userId, String(event.postback.data), deps.now?.() ?? Date.now()) });
     return true;
   }
   // 「確認傳送」/「取消」 on the 傳給朋友 card (aprico-sec-share.ts): sends only the friend's own rows to a linked friend.
@@ -316,6 +347,13 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     // 用語音說「改備忘 A改成B」：一樣給確認卡，不另外記一則。
     const spokenEdit = noteEditAsk(heard.text);
     if (spokenEdit) return (await reply({ type: 'text', text: `🎙️ 我聽到：「${heard.text}」` }, await noteEditCard(deps.db, userId, spokenEdit, deps.now?.() ?? Date.now())), true);
+    // 用語音說「明天早上九點提醒我…」：一樣馬上設提醒。
+    if (rm1Like(heard.text)) {
+      const commit = async () => (await deps.db.rpc('pico_take', { p_user: userId, p_commit: true })).data;
+      const set = await rm1Set({ db: deps.db, aiKey: deps.aiKey, userId, now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher ?? fetch, peek, testing: false, commit }, heard.text);
+      const said = `🎙️ 我聽到：「${heard.text}」`;
+      if (set) return (await reply('ask' in set ? { type: 'text', text: `${said}\n\n${set.ask}` } : await rm1Card(deps.db, userId, heard.text, set, { said })), true);
+    }
     const done = await voiceToRecords(deps.db, deps.aiKey, userId, heard.text, deps.now?.() ?? Date.now(), deps.fetcher ?? fetch, deps.brain);
     if (!done) return (await reply(card('秘書暫時沒聽清楚', '請再傳一次。這一則不會扣次數。')), true);
     await deps.db.rpc('pico_take', { p_user: userId, p_commit: true });
@@ -368,9 +406,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     const week = new Date(now + 8 * 3600 * 1000 + 7 * 86400000).toISOString().slice(0, 10);
     const { data } = await deps.db
       .from('pico_events')
-      .select('day,time,end_time,title,location')
+      .select('kind,day,time,end_time,title,location')
       .eq('line_user_id', userId)
-      .eq('kind', 'event')
+      .in('kind', RM1_DAY_KINDS)
       .eq('archived', false)
       .gte('day', today)
       .lte('day', week)
@@ -536,7 +574,8 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     return true;
   }
   // After the tour, a message is kept for 整理時間; only a question is answered at once.
-  const inTour = peek?.kind === 'free' && !(Number(peek.used) >= SEC_TOUR_FREE);
+  // 加好友就開始試用，所以試用中也可能還在走教學（used < 5）。
+  const inTour = ['free', 'trial'].includes(peek?.kind) && !(Number(peek.used ?? (peek.kind === 'trial' ? SEC_TOUR_FREE : 0)) >= SEC_TOUR_FREE);
   // 皮可聊天模式 (not during the tour): each message counts 0.2, so 4 in 5 need no allowance.
   const pico = inTour ? { open: false, units: 0 } : await picoState(deps.db, userId, now);
   if (!(pico.open && !picoCounts(pico.units)) && !peek?.allowed) {
@@ -552,6 +591,16 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     if (said) {
       await commit();
       return (await reply(drawCard(said)), true);
+    }
+  }
+  // 「明天早上9點提醒我回電」「每天晚上10點提醒我記帳」：馬上設好提醒，不等整理時間（aprico-rm1.ts）。
+  if (rm1Like(text)) {
+    const set = await rm1Set({ db: deps.db, aiKey: deps.aiKey, userId, now, fetcher: deps.fetcher ?? fetch, peek, testing: !!testing, commit }, text);
+    if (set && 'ask' in set) return (await reply({ type: 'text', text: set.ask }), true);
+    if (set) {
+      const next = tourNext(tourStep(inTour, set.take), 'remind');
+      const c = await rm1Card(deps.db, userId, text, set, { more: next.text, chip: next.chip });
+      return (await reply(next.done ? [c, ...tourEnd()] : [c]), true);
     }
   }
   // 「取消週五的開會」「把明天的看牙醫改到後天」：不用先說「皮可」，也列出那幾筆行程給你確認（按確認才改）。
@@ -715,21 +764,14 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     result.body = [result.body, evdNote(dup)].filter(Boolean).join('\n\n');
   }
   // The tour's messages: `used` after this one tells which of the five it was.
-  const step = !inTour || take?.kind !== 'free' ? 0 : Number.isInteger(take.used) ? take.used : TOUR.length - take.left;
+  const step = tourStep(inTour, take);
   const next = tourNext(step, turn.kind);
   const main = card(result.title, result.body + (next.text ? `\n\n${next.text}` : ''), {
     chips: next.chip ? [next.chip] : step ? undefined : turn.kind === 'event' ? ['行事曆'] : SUGGESTIONS,
     sun: turn.kind !== 'note',
   });
   await reply(
-    next.done
-      ? [
-          main,
-          card('🎉 五項功能都試過了', TOUR_SUMMARY + '\n\n推薦 1 位朋友，試用再加 3 天。', { button: { label: '打開會員中心', uri: MEMBER_URL }, sun: true }),
-          // The tour is over: from now on 「皮可」 shows every command.
-          card('🐣 你現在可以呼叫秘書皮可', `忘記怎麼用的時候，輸入「${PICO_WORD}」，我會把所有指令變成按鈕給你選。`, { chips: [PICO_WORD], sun: true }),
-        ]
-      : [main],
+    next.done ? [main, ...tourEnd()] : [main],
   );
   await brainAfter(deps.db, deps.brain, userId, asking ? 'question' : 'record', r, out, asking ? rec : null, [{ kind: 'event', titles: rows.map((x: any) => x.title) }], now);
   return true;
