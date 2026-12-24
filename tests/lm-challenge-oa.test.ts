@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 (globalThis as any).Deno ??= { env: { get: () => undefined } };
-const { lmChallengeOA, lmAutoCard, lmAutoTap, lmHasNumber, LM_AUTO_DAILY } = await import('../supabase/functions/_shared/lm-challenge-oa.ts');
+const { lmChallengeOA, lmAutoCard, lmAutoTap, lmHasNumber, lmMaybeEdit, LM_ASK_MAX, LM_AUTO_DAILY } = await import('../supabase/functions/_shared/lm-challenge-oa.ts');
 
 const ME = 'U' + 'a'.repeat(32);
 const F1 = 'U' + 'b'.repeat(32);
@@ -21,11 +21,12 @@ function world() {
     pico_ai_usage: [],
     lm_challenge_checkins: [],
   };
-  const state = { quota: { allowed: true, kind: 'member' } as any, commits: 0, ai: null as any };
+  const state = { quota: { allowed: true, kind: 'member' } as any, commits: 0, ai: null as any, edit: false, onDraft: null as null | (() => Promise<any>) };
   const from = (t: string) => {
     const where: ((r: any) => boolean)[] = [];
     let del = false;
     let counting = false;
+    let patch: any = null;
     const rows = () => tables[t].filter((r) => where.every((w) => w(r)));
     const q: any = {
       select: (_c?: string, o?: any) => ((counting = !!o?.count), q),
@@ -35,6 +36,7 @@ function world() {
       order: () => q,
       limit: () => q,
       delete: () => ((del = true), q),
+      update: (p: any) => ((patch = p), q),
       insert: (rs: any[]) => (tables[t].push(...rs), Promise.resolve({})),
       upsert: (p: any) => {
         tables[t] = tables[t].filter((r) => r.user_id !== p.user_id).concat([p]);
@@ -43,6 +45,7 @@ function world() {
       maybeSingle: () => Promise.resolve({ data: rows()[0] ?? null }),
       then: (res: any) => {
         const m = rows();
+        if (patch) m.forEach((r) => Object.assign(r, patch));
         if (del) {
           tables[t] = tables[t].filter((r) => !m.includes(r));
           return res({});
@@ -77,17 +80,21 @@ function world() {
     const body = JSON.parse(init.body);
     calls.push([url.split('/').pop(), body]);
     if (url.includes('api.anthropic.com')) {
-      const ai = state.ai ?? { match: -1, value: 0 };
+      const ai = body.model.includes('haiku') ? { edit: state.edit } : state.ai ?? { match: -1, value: 0 };
       return new Response(JSON.stringify({ model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 400, output_tokens: 20 }, content: [{ type: 'text', text: JSON.stringify(ai) }] }));
     }
-    if (url.endsWith('lm-challenge-ai'))
+    if (url.endsWith('lm-challenge-ai')) {
+      const during = state.onDraft;
+      state.onDraft = null;
+      await during?.();
       return new Response(
         JSON.stringify({
           draft: { process: ['走路 30 分鐘'], restrict_rules: ['不熬夜'], metric_name: '走路分鐘', metric_unit: '分鐘', daily_target: 30, direction: 'up', reason: '溫和起步' },
           // 改過的草稿：lm-challenge-ai 新版會回 usage；舊版沒有，用估計。
-          ...(String(body.goal).includes('修改要求') ? { model: 'claude-sonnet-5-5', usage: { input_tokens: 1000, output_tokens: 500 } } : {}),
+          ...(body.edits ? { goal: body.goal + '（改' + body.edits.length + '）', model: 'claude-sonnet-5-5', usage: { input_tokens: 1000, output_tokens: 500 } } : {}),
         }),
       );
+    }
     if (body.action === 'create') return new Response(JSON.stringify({ challenge_id: 'cid', invites_sent: 2 }));
     if (body.action === 'add')
       return body.challenge_id === 'closed'
@@ -96,7 +103,7 @@ function world() {
     if (body.action === 'checkin') return new Response(JSON.stringify({ checkin_id: 'k', day_no: 2, score: 86.7, confirmers_notified: 1 }));
     return new Response('{}', { status: 400 });
   };
-  const deps = { now: NOW, fetcher, limit: (t: any) => ({ type: 'text', text: 'LIMIT ' + t.kind }), memberUrl: 'https://m' };
+  const deps = { now: NOW, aiKey: 'k', fetcher, limit: (t: any) => ({ type: 'text', text: 'LIMIT ' + t.kind }), memberUrl: 'https://m' };
   const say = (text: string) => lmChallengeOA({ type: 'message', message: { type: 'text', text } }, ME, db, deps);
   const tap = (data: string) => lmChallengeOA({ type: 'postback', postback: { data: 'lm_ch=' + data } }, ME, db, deps);
   const raw = (data: string) => lmChallengeOA({ type: 'postback', postback: { data } }, ME, db, deps);
@@ -117,7 +124,9 @@ test('發起挑戰 walks from category to the invites, and AI drafts count once 
   const draft = (await w.say('每天走路'))![0];
   assert.match(draft.altText, /健康挑戰草稿/);
   await w.say('改成每天 20 分鐘');
-  assert.equal(w.calls[1][1].goal, '每天走路（修改要求：每天 20 分鐘）');
+  assert.equal(w.calls[1][1].goal, '每天走路');
+  assert.deepEqual(w.calls[1][1].edits, ['改成每天 20 分鐘']);
+  assert.equal(w.calls[1][1].prev.metric_name, '走路分鐘');
   assert.equal(await w.say('明天九點看牙醫'), null, 'other text in the draft step is not taken');
   assert.deepEqual(chips((await w.tap('use'))![0]), ['lm_ch=f:0', 'lm_ch=f:1', 'lm_ch=cancel']);
   await w.tap('f:0');
@@ -133,7 +142,7 @@ test('發起挑戰 walks from category to the invites, and AI drafts count once 
   assert.equal(w.state.commits, 2);
   // 每份草稿的 AI 費用都記進每月額度：第一份沒回 usage 用估計，第二份用實際 usage。
   assert.deepEqual(
-    w.tables.pico_ai_usage.map((u) => [u.line_user_id, u.purpose, u.usd]),
+    w.tables.pico_ai_usage.filter((u) => u.line_user_id).map((u) => [u.line_user_id, u.purpose, u.usd]),
     [[ME, 'challenge', 0.011], [ME, 'challenge', 0.007]],
   );
   assert.equal(w.tables.lm_ch_drafts.length, 0);
@@ -305,4 +314,119 @@ test('群組裡開始的草稿，私訊打字不會接上；「+1」不會被當
   assert.equal(w.calls.length, 0);
   assert.equal(await lmAutoCard(w.db, ME, '+1', { aiKey: 'k', now: NOW, fetcher: w.fetcher }), null);
   assert.equal(w.calls.length, 0);
+});
+
+/** 走到草稿那一步；ai() 是問過幾次「是不是在改草稿」，drafts() 是送去寫草稿的內容。 */
+async function atDraft() {
+  const w = world();
+  await w.say('發起挑戰');
+  await w.tap('cat:health');
+  await w.say('每天走路');
+  return {
+    ...w,
+    ai: () => w.calls.filter((c) => c[0] === 'messages').length,
+    drafts: () => w.calls.filter((c) => c[0] === 'lm-challenge-ai').map((c) => c[1]),
+    draft: () => w.tables.lm_ch_drafts[0],
+  };
+}
+
+test('口語修改：不用「改成」開頭；前幾次的修改和目前的草稿都一起帶，重新產生也不會不見', async () => {
+  const w = await atDraft();
+  assert.match(JSON.stringify(w.draft().data.ai), /走路 30 分鐘/);
+  w.state.edit = true;
+  const one = (await w.say('每天 20 分鐘就好'))![0];
+  assert.match(one.altText, /挑戰草稿/);
+  const two = JSON.stringify((await w.say('皮可，不要跑步'))![0]);
+  assert.match(two, /你說過的修改：每天 20 分鐘就好／不要跑步/);
+  assert.match(two, /前面改過的會留著/);
+  await w.say('改成晚上做');
+  const all = ['每天 20 分鐘就好', '不要跑步', '改成晚上做'];
+  assert.deepEqual(w.drafts().map((b) => b.edits), [undefined, all.slice(0, 1), all.slice(0, 2), all]);
+  assert.ok(w.drafts()[3].prev.process.length, '從目前的草稿改起');
+  assert.equal(w.ai(), 2, '「改成…」不用問 AI');
+  // 目標跟著改，之後送出的就是新的目標
+  assert.match(w.draft().data.goal, /^每天走路（改1）/);
+  await w.tap('regen');
+  assert.deepEqual(w.drafts()[4].edits, all);
+  assert.equal(w.drafts()[4].prev, undefined, '重新產生是重做一份');
+  // 是修改：判斷的費用記在自己；一次修改算一則
+  assert.equal(w.tables.pico_ai_usage.filter((u) => u.purpose === 'route' && u.line_user_id === ME).length, 2);
+  assert.equal(w.state.commits, 5);
+  // 「用這個」照舊
+  assert.deepEqual(chips((await w.tap('use'))![0]), ['lm_ch=f:0', 'lm_ch=f:1', 'lm_ch=cancel']);
+  assert.equal(await w.say('太難了，簡單一點'), null, '按了用這個就不再當修改');
+});
+
+test('草稿階段說別的事：交回原本的功能，草稿不動，不扣他的額度', async () => {
+  const w = await atDraft();
+  const before = JSON.stringify(w.draft().data.ai);
+  const expires = w.draft().expires_at;
+  assert.equal(await w.say('明天早上九點看牙醫'), null);
+  assert.equal(w.ai(), 1);
+  assert.equal(w.drafts().length, 1);
+  assert.equal(w.state.commits, 1, '只有第一份草稿算則數');
+  assert.equal(JSON.stringify(w.draft().data.ai), before);
+  assert.equal(w.draft().expires_at, expires, '聊別的不延長草稿');
+  assert.deepEqual(w.tables.pico_ai_usage.filter((u) => u.purpose === 'route').map((u) => u.line_user_id), [null]);
+  // 指令、回應、提醒、網址、「+1」、標別人：連 AI 都不問
+  for (const t of ['行事曆', '待辦', '整理', '好', '謝謝', '改備忘 A改成B', '明天早上9點提醒我回電', '看這個 https://a.b/c', '+1', '👍👍']) assert.equal(await w.say(t), null, t);
+  assert.equal(w.ai(), 1);
+  assert.equal(lmMaybeEdit('不要跑步', { message: { mention: { mentionees: [{ type: 'user', userId: F1 }] } } }), false);
+  assert.equal(lmMaybeEdit('不要跑步', { message: { mention: { mentionees: [{ type: 'user', isSelf: true }] } } }), true);
+  // AI 壞掉：當成不是
+  const dead = await lmChallengeOA({ type: 'message', message: { type: 'text', text: '不要跑步' } }, ME, w.db, { ...w.deps, fetcher: (async () => new Response('{}', { status: 500 })) as any });
+  assert.equal(dead, null);
+  // 沒有草稿時完全不問
+  await w.tap('cancel');
+  assert.equal(await w.say('每天 20 分鐘就好'), null);
+  assert.equal(w.ai(), 1);
+});
+
+test('同一份草稿問 AI 有上限；到了上限「改成…」還是能改', async () => {
+  const w = await atDraft();
+  for (let i = 0; i < LM_ASK_MAX + 5; i++) await w.say('今天天氣真好');
+  assert.equal(w.ai(), LM_ASK_MAX);
+  await w.say('改成每天 10 分鐘');
+  assert.deepEqual(w.drafts()[1].edits, ['改成每天 10 分鐘']);
+  await w.say('今天天氣真好');
+  assert.equal(w.ai(), LM_ASK_MAX + 1, '改過一次就重算');
+});
+
+test('連續說兩句：後面那句帶著兩次修改，前面那份不回；中途按了「用這個」或取消不會被蓋回來', async () => {
+  const w = await atDraft();
+  w.state.edit = true;
+  let second: any = null;
+  w.state.onDraft = async () => {
+    second = await lmChallengeOA({ type: 'message', message: { type: 'text', text: '不要跑步' } }, ME, w.db, { ...w.deps, now: NOW + 1500 });
+  };
+  assert.deepEqual(await w.say('每天 20 分鐘就好'), [], '前面那份不回');
+  assert.match(JSON.stringify(second[0]), /每天 20 分鐘就好／不要跑步/);
+  assert.deepEqual(w.draft().data.edits, ['每天 20 分鐘就好', '不要跑步']);
+  assert.equal(w.state.commits, 2, '沒給他看的那份不算則數');
+  // 想的時候按了「用這個」
+  w.state.onDraft = () => w.tap('use');
+  assert.match((await w.say('再簡單一點'))![0].text, /已經按了「用這個」/);
+  assert.equal(w.draft().step, 'friends');
+  // 想的時候取消
+  const c = await atDraft();
+  c.state.onDraft = () => c.tap('cancel');
+  assert.deepEqual(await c.say('改成散步'), []);
+  assert.equal(c.tables.lm_ch_drafts.length, 0);
+});
+
+test('沒額度時說修改：給額度用完的卡，原本的草稿還在，可以按「用這個」', async () => {
+  const w = await atDraft();
+  w.state.quota = { allowed: false, kind: 'free' };
+  assert.equal((await w.say('改成每天 20 分鐘'))![0].text, 'LIMIT free');
+  assert.equal(w.drafts().length, 1);
+  assert.deepEqual(chips((await w.tap('use'))![0]), ['lm_ch=f:0', 'lm_ch=f:1', 'lm_ch=cancel']);
+});
+
+test('改版前還沒作廢的草稿（data.edit）也接得上', async () => {
+  const w = await atDraft();
+  const d = w.draft().data;
+  delete d.edits;
+  d.edit = '不要跑步';
+  await w.say('改成每天 20 分鐘');
+  assert.deepEqual(w.drafts()[1].edits, ['不要跑步', '改成每天 20 分鐘']);
 });

@@ -455,3 +455,49 @@ test('群組整理：別人的挑戰回報不收進我的待辦備忘（別人�
   assert.doesNotMatch(req, /\\"mine\\":true,\\"text\\":\\"阿寶 週六記得帶鼓\\"/);
   assert.deepEqual(tables.pico_inbox.map((r) => [r.to_user, r.kind, r.title]), [[U, 'todo', '週六帶鼓'], [U, 'memo', '週日不能來']]);
 });
+
+test('群組挑戰草稿的口語修改：只聽發起人的；跟別人聊天不回也不扣額度；「皮可 …」也可以', async () => {
+  const { tables, sent, deps } = setup();
+  tables.lm_ch_drafts = [];
+  tables.lm_challenges = [];
+  tables.pico_ai_usage = [];
+  let edit = false;
+  let asks = 0;
+  const drafts: any[] = [];
+  deps.fetcher = (async (url: string, init: any) => {
+    const body = JSON.parse(init.body);
+    if (url.endsWith('lm-challenge-ai')) {
+      drafts.push(body);
+      return Response.json({ draft: { process: ['走路 30 分鐘'], restrict_rules: ['不熬夜'], metric_name: '走路分鐘', metric_unit: '分鐘', daily_target: 30, direction: 'up', reason: '' } });
+    }
+    asks++;
+    assert.equal(JSON.parse(body.messages[0].content).where, 'group');
+    return Response.json({ model: 'claude-haiku-5-5', stop_reason: 'end_turn', usage: { input_tokens: 900, output_tokens: 10 }, content: [{ type: 'text', text: JSON.stringify({ edit }) }] });
+  }) as any;
+  await groupGateway(said(U, '發起挑戰'), deps);
+  await groupGateway(tap(U, 'lm_ch=cat:health'), deps);
+  await groupGateway(said(U, '每天走路'), deps);
+  assert.match(JSON.stringify(sent.at(-1)), /只聽發起人的/);
+  const n = sent.length;
+  // 發起人跟別人聊天：不回、草稿不動、不記在他身上
+  await groupGateway(said(U, '我也不想跑步啊哈哈'), deps);
+  assert.equal(asks, 1);
+  assert.deepEqual(tables.pico_ai_usage.filter((u) => u.purpose === 'route').map((u) => u.line_user_id), [null]);
+  // 標別人、別人說的話：不問 AI
+  await groupGateway(said(U, '@小華 不要跑步', { mention: { mentionees: [{ type: 'user', userId: V }] } }), deps);
+  edit = true;
+  await groupGateway(said(V, '不要跑步'), deps);
+  await groupGateway(said(V, '皮可 不要跑步'), deps);
+  assert.equal(asks, 1);
+  assert.equal(sent.length, n);
+  assert.equal(drafts.length, 1);
+  // 發起人說修改，叫不叫皮可都可以（他沒有「皮可 加入」）
+  await groupGateway(said(U, '每天 20 分鐘就好'), deps);
+  await groupGateway(said(U, '皮可 不要跑步'), deps);
+  assert.deepEqual(drafts.at(-1).edits, ['每天 20 分鐘就好', '不要跑步']);
+  assert.match(JSON.stringify(sent.at(-1)), /每天 20 分鐘就好／不要跑步/);
+  // 「皮可 說明」這些指令照舊，不問 AI
+  const before = asks;
+  await groupGateway(said(U, '皮可 整理'), deps);
+  assert.equal(asks, before);
+});
