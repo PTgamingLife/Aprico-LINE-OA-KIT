@@ -1,4 +1,4 @@
-// 秘書讀圖（從 aprico-secretary.ts 移出）：教學結束後，朋友傳的圖一張算一則。行事曆／課表截圖：讀到的行程與待辦
+// 秘書讀圖（從 aprico-secretary.ts 移出）：朋友傳的圖一張算一則。行事曆／課表截圖：讀到的行程與待辦
 // 直接存進行事曆和待辦備忘；一般照片：皮可聊這張照片。之後 10 分鐘內的追問走皮可聊天，帶著照片的文字描述
 // （pico_photo，不存圖片）。有皮可大腦時順便抽實體。
 import { evdCheck, evdFill, evdNote, evdRemember } from './aprico-evd.ts';
@@ -10,20 +10,15 @@ import { card, type Deps } from './aprico-secretary.ts';
 /** 傳圖後多久內的追問會帶著這張照片的描述（也開著皮可聊天）。 */
 export const PICO_PHOTO_MINUTES = 10;
 
-/** A picture: read at once after the tour (one message); during the tour, text first. */
+/** A picture: read at once (one message). */
 export async function pictureTurn(
   deps: Deps,
   userId: string,
   messageId: string,
-  inTour: boolean,
   today: string,
   reply: (...m: any[]) => Promise<unknown>,
   commit: () => Promise<any>,
 ) {
-  if (inTour) {
-    await reply(card('📷 圖片等一下再傳', '教學中先用文字試試。五步教學完成後，傳行事曆或課表的截圖，我會幫你讀進行事曆。這張不扣次數。'));
-    return true;
-  }
   if (!deps.content || !deps.push || !/^\d{1,30}$/.test(String(messageId ?? ''))) {
     await reply(card('秘書看不到這張圖', '請再傳一次，或改用文字。這張不扣次數。'));
     return true;

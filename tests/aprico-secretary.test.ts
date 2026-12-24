@@ -86,68 +86,47 @@ test('events from the AI are validated before they are saved', () => {
 
 const turn = (over: object) => ({ kind: 'note', events: [], todos: [], memos: [], remind: { time: '', text: '' }, reply: '好的', ...over });
 
-test('a message is answered, saved and only then counted; the tour says which step is next', async () => {
-  const f = fixture([{ allowed: true, kind: 'free', left: 5 }, { allowed: true, kind: 'free', left: 4 }]);
-  const ok = await secretaryGateway(
-    msg('週五下午三點開會'),
-    f.deps(ai(turn({ kind: 'event', events: [{ date: '2026-11-27', time: '15:00', title: '開會' }] }))),
-  );
-  assert.equal(ok, true);
-  assert.deepEqual(f.saved, [{ line_user_id: U, kind: 'event', day: '2026-11-27', time: '15:00', title: '開會', amount: null }]);
-  assert.deepEqual(f.calls.map((c) => [c[0], c[1].p_commit]), [
-    ['pico_take', false],
-    ['pico_take', true],
-  ]);
-  const sent = JSON.stringify(f.sent);
-  assert.match(sent, /已記下行程/);
-  assert.match(sent, /這是「記行程」功能/);
-  assert.match(sent, /下一步（2\/5）：待辦事項交給我/);
-  assert.match(sent, /記得繳停車費/); // the chip for step 2
-  assert.equal(f.sent.length, 1);
+test('a record asked as a question is answered, saved and only then counted; no tour any more', async () => {
+  const kinds: [string, object, any[], RegExp][] = [
+    ['可以幫我記週五下午三點開會嗎？', { events: [{ date: '2026-11-27', time: '15:00', title: '開會' }] }, ['event', '2026-11-27', '15:00', '開會'], /已記下行程/],
+    ['可以幫我記得繳停車費嗎？', { todos: ['繳停車費'] }, ['todo', '2026-11-24', '', '繳停車費'], /已加入待辦/],
+    ['幫我記老婆的鞋子穿 24 號好嗎？', { memos: ['老婆的鞋子 24 號'] }, ['memo', '2026-11-24', '', '老婆的鞋子 24 號'], /已記下備忘/],
+  ];
+  for (const [text, over, row, title] of kinds) {
+    const f = fixture([{ allowed: true, kind: 'trial', left: 90, used: 0 }, { allowed: true, kind: 'trial', left: 89, used: 1 }]);
+    await secretaryGateway(msg(text), f.deps(ai(turn(over))));
+    assert.deepEqual(f.saved.map((r: any) => [r.kind, r.day, r.time, r.title]), [row]);
+    assert.deepEqual(f.calls.map((c: any) => c[1].p_commit), [false, true]);
+    assert.match(JSON.stringify(f.sent), title);
+    assert.doesNotMatch(JSON.stringify(f.sent), /下一步|這是「|五項功能/);
+    assert.equal(f.sent.length, 1);
+  }
 });
 
-test('the five steps: each kind is saved for what it is, and the fifth ends with a summary', async () => {
-  // Step 2, todo; step 3, memo (with the new SQL `used` says which step it is).
-  const e = fixture([{ allowed: true, kind: 'free', left: 14, used: 1 }, { allowed: true, kind: 'free', left: 13, used: 2 }]);
-  await secretaryGateway(msg('記得繳停車費'), e.deps(ai(turn({ todos: ['繳停車費'] }))));
-  assert.deepEqual(e.saved.map((r) => [r.kind, r.title]), [['todo', '繳停車費']]);
-  assert.match(JSON.stringify(e.sent), /已加入待辦/);
-  assert.match(JSON.stringify(e.sent), /下一步（3\/5）：想記住的事/);
-  const n = fixture([{ allowed: true, kind: 'free', left: 13, used: 2 }, { allowed: true, kind: 'free', left: 12, used: 3 }]);
-  await secretaryGateway(msg('老婆的鞋子穿 24 號'), n.deps(ai(turn({ memos: ['老婆的鞋子 24 號'] }))));
-  assert.deepEqual(n.saved.map((r) => [r.kind, r.title]), [['memo', '老婆的鞋子 24 號']]);
-  assert.match(JSON.stringify(n.sent), /已記下備忘/);
-  assert.match(JSON.stringify(n.sent), /下一步（4\/5）/);
-  // Step 4, reminder: really set (the trial starts when they add the OA).
-  const r = fixture([{ allowed: true, kind: 'free', left: 2 }, { allowed: true, kind: 'free', left: 1 }]);
-  await secretaryGateway(msg('每天早上八點提醒我喝水'), r.deps(ai(turn({ remind: { time: '08:00', text: '喝水' } }))));
-  assert.deepEqual([r.saved[0].kind, r.saved[0].time, r.saved[0].title], ['remind', '08:00', '喝水']);
-  assert.match(JSON.stringify(r.sent), /時間到我就會傳 LINE 提醒你/);
-  // Off script: step 3 expects a todo but a calendar entry arrives; it is still kept.
-  const o = fixture([{ allowed: true, kind: 'free', left: 3 }, { allowed: true, kind: 'free', left: 2 }]);
-  await secretaryGateway(msg('明天九點看牙醫'), o.deps(ai(turn({ events: [{ date: '2026-11-25', time: '09:00', title: '看牙醫' }] }))));
-  assert.equal(o.saved[0].kind, 'event');
-  assert.match(JSON.stringify(o.sent), /也可以試試「記備忘」，例如：老婆的鞋子穿 24 號/);
-  assert.doesNotMatch(JSON.stringify(o.sent), /原本想讓你試試/);
-  // Step 5, a question: answered from records, nothing saved, then the summary card.
-  const q = fixture([{ allowed: true, kind: 'free', left: 1 }, { allowed: true, kind: 'free', left: 0 }]);
-  let seen = '';
-  await secretaryGateway(
-    msg('我這週有什麼事？'),
-    q.deps(async (_u: any, init: any) => ((seen = String(init.body)), ai(turn({ kind: 'ask', reply: '週五 15:00 開會。' }))())),
-  );
-  assert.match(seen, /records/);
-  assert.equal(q.saved.length, 0);
-  assert.equal(q.sent.length, 3);
-  assert.match(JSON.stringify(q.sent[0]), /秘書的回答/);
-  assert.match(JSON.stringify(q.sent[1]), /五項功能都試過了/);
-  assert.match(JSON.stringify(q.sent[1]), /member\.html/);
-  assert.match(JSON.stringify(q.sent[2]), /你現在可以呼叫秘書皮可/);
-  assert.equal(q.sent[2].quickReply.items[0].action.text, '皮可'); // one tap shows the commands
-  // Members are not on the tour.
-  const m = fixture([{ allowed: true, kind: 'member', left: 19 }, { allowed: true, kind: 'member', left: 18 }]);
-  await secretaryGateway(msg('我明天有什麼事？'), m.deps(ai(turn({ kind: 'ask', reply: '明天沒有行程。' }))));
-  assert.doesNotMatch(JSON.stringify(m.sent), /下一步|這是「/);
+test('a new friend: the trial starts, two messages, three sentences to tap; the second card says what is true', async () => {
+  const greet = async (start: any, now?: () => number) => {
+    const f = fixture([]);
+    const rpc = f.db.rpc;
+    f.db.rpc = async (name: string, args: any) => (name === 'tg_trial_start' ? (f.calls.push([name, args]), { data: start }) : rpc(name, args));
+    await secretaryGateway({ type: 'follow', replyToken: 'r', source: { type: 'user', userId: U } }, { ...f.deps(), ...(now ? { now } : {}) });
+    return f;
+  };
+  const f = await greet({ started: true, trial_until: '2026-11-27T04:00:00Z' });
+  assert.deepEqual(f.calls, [['tg_trial_start', { p_user: U }]]);
+  assert.equal(f.sent.length, 2);
+  assert.match(f.sent[0].text, /^嗨，我是皮可 🐣 你的 LINE 秘書。\n怕忘的事丟給我，時間到我會傳 LINE 叫你。/);
+  const all = JSON.stringify(f.sent);
+  assert.match(all, /3 天免費試用已經開始/);
+  assert.match(all, /不用綁卡/);
+  assert.match(all, /liff\.line\.me\/[\w-]+\/tg\.html/);
+  assert.doesNotMatch(all, /NT\$|五種功能|第一步/); // no price, no tour
+  assert.deepEqual(f.sent[1].quickReply.items.map((i: any) => i.action.text), ['明天早上9點提醒我回電王經理', '今天下午3點提醒我繳停車費', '每天晚上10點提醒我記帳']);
+  // Added late: the second sentence is never a time already past.
+  const late = await greet({ started: true }, () => Date.parse('2026-11-24T21:00:00+08:00'));
+  assert.equal(late.sent[1].quickReply.items[1].action.text, '明天下午3點提醒我繳停車費');
+  // Back after a block with the trial used, or a member: never told a new trial started.
+  assert.doesNotMatch(JSON.stringify((await greet({ started: false, trial_until: '2026-11-01T00:00:00Z' })).sent), /已經開始|不用綁卡/);
+  assert.match(JSON.stringify((await greet({ started: false, member: true })).sent), /你是皮可會員/);
 });
 
 test('the AI reply is validated: bad amounts, times and kinds never reach the database', async () => {
@@ -162,7 +141,7 @@ test('the AI reply is validated: bad amounts, times and kinds never reach the da
 
 test('when the AI fails nothing is counted; when the allowance is used up the AI is not called', async () => {
   const f = fixture([{ allowed: true, kind: 'free', left: 5 }]);
-  await secretaryGateway(msg('明天開會'), f.deps(async () => new Response('{}', { status: 500 })));
+  await secretaryGateway(msg('我明天有什麼事？'), f.deps(async () => new Response('{}', { status: 500 })));
   assert.equal(f.calls.length, 1);
   assert.match(JSON.stringify(f.sent[0]), /不會扣/);
   const g = fixture([{ allowed: false, kind: 'free', left: 0 }]);
@@ -236,31 +215,20 @@ test('the operator tries everything as a new friend with 「測試導覽」: 15 
     const q: any = from(table);
     if (table !== 'pico_users') return q;
     q.maybeSingle = async () => ({ data: { tour_test: tour, settings: {} } });
-    q.update = (v: any) => ((tour = v.tour_test), q);
+    q.update = (v: any) => ('tour_test' in v && (tour = v.tour_test), q);
     return q;
   };
   const deps = (fetcher?: any) => ({ ...f.deps(fetcher), operator: U });
   await secretaryGateway(msg('測試導覽'), deps());
   assert.equal(tour, 15);
   assert.match(JSON.stringify(f.sent), /測試模式/);
-  assert.match(JSON.stringify(f.sent), /第一步（1\/5）/);
+  assert.match(JSON.stringify(f.sent), /嗨，我是皮可/);
+  assert.match(JSON.stringify(f.sent), /3 天免費試用已經開始/);
   f.sent.length = 0;
-  await secretaryGateway(msg('週五下午三點開會'), deps(ai(turn({ events: [{ date: '2026-11-27', time: '15:00', title: '開會' }] }))));
-  assert.equal(tour, 14);
-  assert.match(JSON.stringify(f.sent), /下一步（2\/5）/);
-  assert.equal(f.calls.filter((c) => c[0] === 'pico_take').length, 0);
-  // The fifth tour message ends the tour; the test goes on with the 10 free messages.
-  tour = 11;
-  f.sent.length = 0;
-  await secretaryGateway(msg('我這週有什麼事？'), deps(ai(turn({ kind: 'ask', reply: '週五開會。' }))));
-  assert.equal(tour, 10);
-  assert.match(JSON.stringify(f.sent), /五項功能都試過了/);
-  f.sent.length = 0;
-  f.saved.length = 0;
   await secretaryGateway(msg('明天九點看牙醫'), deps());
-  assert.equal(tour, 9);
-  assert.deepEqual(f.saved, [{ line_user_id: U, text: '明天九點看牙醫' }]); // kept for 整理時間
-  assert.doesNotMatch(JSON.stringify(f.sent), /免費額度還剩|NT\$1/);
+  assert.equal(tour, 14);
+  assert.deepEqual(f.saved, [{ line_user_id: U, text: '明天九點看牙醫' }]); // kept for 整理時間, like a friend on trial
+  assert.equal(f.calls.filter((c) => c[0] === 'pico_take').length, 0);
   // 「結束測試」 stops it; afterwards the account is itself again.
   await secretaryGateway(msg('結束測試'), deps());
   assert.equal(tour, 0);
@@ -273,7 +241,7 @@ test('the operator tries everything as a new friend with 「測試導覽」: 15 
   assert.match(JSON.stringify(g.sent), /這週的免費額度用完了[\s\S]*下週一會再補滿/);
 });
 
-test('on a course day the free five messages are paused: a hint card, nothing counted, no AI', async () => {
+test('on a course day a friend without a trial follows the class: a hint card, nothing counted, no AI', async () => {
   const day = () => Date.parse('2026-11-29T02:00:00Z'); // 10:00 in Taipei on the course day
   let called = false;
   const spy = async () => ((called = true), new Response('{}'));
@@ -297,14 +265,9 @@ test('on a course day the free five messages are paused: a hint card, nothing co
   await secretaryGateway(msg('記得繳停車費'), { ...m.deps(ai(turn({ todos: ['繳停車費'] }))), now: day });
   assert.doesNotMatch(JSON.stringify(m.sent), /今天是課程日/);
   assert.equal(m.saved.length, 1);
-  // The day after, the tour is back.
-  const t = fixture([{ allowed: true, kind: 'free', left: 5 }, { allowed: true, kind: 'free', left: 4 }]);
-  await secretaryGateway(msg('週五下午三點開會'), { ...t.deps(ai(turn({ events: [{ date: '2026-12-04', time: '15:00', title: '開會' }] }))), now: () => Date.parse('2026-11-30T02:00:00Z') });
-  assert.match(JSON.stringify(t.sent), /下一步（2\/5）/);
 });
 
-test('after the tour: a message is kept for 整理時間 and counted; a question is answered at once', async () => {
-  // A free friend who finished the five tour messages.
+test('a message is kept for 整理時間 and counted; a question is answered at once', async () => {
   const f = fixture([{ allowed: true, kind: 'free', left: 10, used: 5 }, { allowed: true, kind: 'free', left: 9, used: 6 }]);
   let called = false;
   await secretaryGateway(msg('明天九點看牙醫'), f.deps(async () => ((called = true), new Response('{}'))));
@@ -313,30 +276,18 @@ test('after the tour: a message is kept for 整理時間 and counted; a question
   assert.deepEqual(f.calls.map((c) => c[1].p_commit), [false, true]);
   assert.match(JSON.stringify(f.sent), /22:00 會幫你整理/);
   assert.doesNotMatch(JSON.stringify(f.sent), /免費額度還剩|NT\$1/);
-  // A question is answered now from what was saved, without the tour.
+  // A question is answered now from what was saved.
   const q = fixture([{ allowed: true, kind: 'free', left: 9, used: 6 }, { allowed: true, kind: 'free', left: 8, used: 7 }]);
   await secretaryGateway(msg('我明天有什麼事？'), q.deps(ai(turn({ kind: 'ask', reply: '明天 09:00 看牙醫。' }))));
   assert.match(JSON.stringify(q.sent), /明天 09:00 看牙醫/);
   assert.doesNotMatch(JSON.stringify(q.sent), /下一步|五項功能/);
-  // The tour's fifth message ends with the summary that explains the 10 messages.
-  const t = fixture([{ allowed: true, kind: 'free', left: 11, used: 4 }, { allowed: true, kind: 'free', left: 10, used: 5 }]);
-  await secretaryGateway(msg('我這週有什麼事？'), t.deps(ai(turn({ kind: 'ask', reply: '週五開會。' }))));
-  assert.match(JSON.stringify(t.sent), /五項功能都試過了/);
-  assert.match(JSON.stringify(t.sent), /3 天免費試用.*每週還有一點免費額度/);
 });
 
 const pic = { type: 'message', replyToken: 'r', source: { type: 'user', userId: U }, message: { type: 'image', id: '123456' } };
 
-test('a picture after the tour is read at once, saved and counted; during the tour it waits', async () => {
-  // During the tour: a hint, nothing counted, no AI.
-  const t = fixture([{ allowed: true, kind: 'free', left: 13, used: 2 }]);
-  let called = false;
-  await secretaryGateway(pic, { ...t.deps(async () => ((called = true), new Response('{}'))), content: async () => ({ type: 'image/png', data: 'AA==' }) });
-  assert.equal(called, false);
-  assert.match(JSON.stringify(t.sent), /教學中先用文字/);
-  assert.deepEqual(t.calls.map((c) => c[1].p_commit), [false]);
-  // After the tour: answered now, the result pushed when it is ready.
-  const f = fixture([{ allowed: true, kind: 'free', left: 8, used: 7 }, { allowed: true, kind: 'free', left: 7, used: 8 }]);
+test('a picture is read at once, saved and counted, from the very first message', async () => {
+  // Answered now, the result pushed when it is ready.
+  const f = fixture([{ allowed: true, kind: 'trial', left: 99, used: 0 }, { allowed: true, kind: 'trial', left: 98, used: 1 }]);
   let seen: any = null;
   await secretaryGateway(pic, {
     ...f.deps(async (_u: any, init: any) => ((seen = JSON.parse(init.body)), ai({ events: [{ date: '2026-12-09', time: '19:00', title: '價值共識', place: '', note: '示範：世華', sure: true }], todos: [], summary: '12 月課表' })())),
@@ -419,7 +370,8 @@ test('「皮可」 lists the commands as buttons; the operator also gets theirs'
   const items = f.sent[0].quickReply.items.map((i: any) => i.action);
   assert.deepEqual(items.slice(0, 3).map((a: any) => a.text), ['行事曆', '整理', '我這週有什麼事？']);
   assert.equal(items[3].text, '待辦');
-  assert.match(items[4].uri, /member\.html\?tab=member$/);
+  assert.match(items[4].uri, /\/tg\.html$/); // 📖 使用教學
+  assert.match(items[5].uri, /member\.html\?tab=member$/);
   assert.ok(!items.some((a: any) => a.text === '測試導覽'));
   assert.ok(items.every((a: any) => a.label.length <= 20));
   const o = fixture([]);
