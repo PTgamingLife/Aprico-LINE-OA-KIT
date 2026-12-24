@@ -3,9 +3,10 @@
 // (old → new), and nothing changes until 確認 is tapped (a postback that carries the ask; it is
 // checked again against the friend's own rows). What a friend types is data, never an instruction.
 import { pickHint } from './aprico-sec-pick.ts';
+import { RM1_DAY_KINDS, RM1_KIND, rm1Slot } from './aprico-rm1-model.ts';
 
 export type EditAsk = { op: 'update' | 'delete'; match: string; from: string; to: string; day: string; time: string; end: string; title: string };
-type Row = { id: number; day: string; time: string; end_time?: string; title: string };
+type Row = { id: number; kind?: string; day: string; time: string; end_time?: string; title: string };
 
 export const EDIT_PREFIX = 'sec_edit:';
 export const MAX_EDIT = 15;
@@ -58,7 +59,7 @@ export async function editTargets(db: any, userId: string, ask: EditAsk, today: 
     .from('pico_events')
     .select('id,day,time,end_time,title')
     .eq('line_user_id', userId)
-    .eq('kind', 'event')
+    .in('kind', RM1_DAY_KINDS) // 單次提醒和行程一起改、刪
     .neq('source_kind', 'google') // Google 行事曆的行程只能在 Google 改
     .eq('archived', false)
     .gte('day', from);
@@ -87,7 +88,7 @@ export const editShownIds = (ask: EditAsk, rows: Row[], now: number): number[] =
 /** 挑過的那幾筆行程：本人的、還在的，照卡片上的順序。 */
 export async function editRows(db: any, userId: string, ids: number[]) {
   if (!ids.length) return [];
-  const { data } = await db.from('pico_events').select('id,day,time,end_time,title').eq('line_user_id', userId).eq('kind', 'event').eq('archived', false).in('id', ids);
+  const { data } = await db.from('pico_events').select('id,day,time,end_time,title').eq('line_user_id', userId).in('kind', RM1_DAY_KINDS).eq('archived', false).in('id', ids);
   const byId = new Map(((data ?? []) as Row[]).map((r) => [r.id, r]));
   return ids.map((id) => byId.get(id)).filter(Boolean) as Row[];
 }
@@ -231,21 +232,24 @@ export async function applyEdit(db: any, userId: string, data: string, now: numb
   const ask: EditAsk = { op: p.o === 'd' ? 'delete' : 'update', match: '', from: '', to: '', day: day(p.d), time: hhmm(p.t), end: hhmm(p.e), title: clip(p.n, 40) };
   const { data: rows } = await db
     .from('pico_events')
-    .select('id,day,time,end_time,title')
+    .select('id,kind,day,time,end_time,title')
     .eq('line_user_id', userId)
-    .eq('kind', 'event')
+    .in('kind', RM1_DAY_KINDS)
     .neq('source_kind', 'google')
     .in('id', ids);
   const list = (rows ?? []) as Row[];
   if (!list.length) return '這些行程已經改過或不在了。';
   if (ask.op === 'delete') {
-    const { error } = await db.from('pico_events').delete().eq('line_user_id', userId).eq('kind', 'event').in('id', list.map((r) => r.id));
+    const { error } = await db.from('pico_events').delete().eq('line_user_id', userId).in('kind', RM1_DAY_KINDS).in('id', list.map((r) => r.id));
     return error ? '暫時刪不了，請稍後再按一次。' : `🗑️ 已刪除 ${list.length} 筆行程。`;
   }
   if (!ask.day && !ask.time && !ask.end && !ask.title) return '這張確認卡看不懂，請再跟皮可說一次。';
   let done = 0;
   for (const r of list) {
-    const { error } = await db.from('pico_events').update(patchOf(r, ask)).eq('id', r.id).eq('line_user_id', userId);
+    const p = patchOf(r, ask);
+    // 單次提醒存實際會送的那一格（半小時）；改過時間就會再送。
+    const patch = r.kind === RM1_KIND ? { ...p, end_time: '', ...(rm1Slot(p.day, p.time, now) ?? {}) } : p;
+    const { error } = await db.from('pico_events').update(patch).eq('id', r.id).eq('line_user_id', userId);
     if (!error) done++;
   }
   return done ? `✅ 已修改 ${done} 筆行程，打開行事曆就能看到。` : '暫時改不了，請稍後再按一次。';

@@ -115,7 +115,7 @@ test('questions about price, trial, reminders and other assistants are recognise
 test('the facts are always given (price, trial, reminders, cancelling, other assistants) and match the product', async () => {
   const { PICO_FACTS, FACTS_INSTRUCTIONS } = await import('../supabase/functions/_shared/pico-guide.ts');
   const { TOUR_SUMMARY } = await import('../supabase/functions/_shared/aprico-tour.ts');
-  for (const w of ['NT$180', '3 天免費試用', '每週有一點免費額度', '會員才有推播', '不會在每個行程開始前', '確認刪除', '不批評']) assert.ok(PICO_FACTS.includes(w), w);
+  for (const w of ['NT$180', '3 天免費試用', '每週有一點免費額度', '試用中和會員會推播', '不會在每個行程開始前', '確認刪除', '不批評']) assert.ok(PICO_FACTS.includes(w), w);
   assert.match(TOUR_SUMMARY, /3 天免費試用/);
   assert.match(TOUR_SUMMARY, /NT\$180/);
   assert.match(FACTS_INSTRUCTIONS, /never criticise/);

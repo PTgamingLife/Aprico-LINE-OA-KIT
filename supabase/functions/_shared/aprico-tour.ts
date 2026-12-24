@@ -42,7 +42,7 @@ export const TOUR_INSTRUCTIONS =
   'memo: facts or notes the user wants kept (sizes, numbers to remember, ideas), each a short phrase. ' +
   'remind: a repeating reminder the user asks for: time HH:MM and text (what to be reminded of). ' +
   'ask: the user asks a question; answer it in reply using only records, today, facts and guide (when given) (records of kind remind are ' +
-  'daily reminders at their time, todo / memo are open to-dos and notes), and say so plainly ' +
+  'daily reminders at their time, rm1_once are one-time reminders at their day and time, todo / memo are open to-dos and notes), and say so plainly ' +
   'when records hold nothing about it. note: anything else. ' +
   'Leave the other lists empty and remind as {"time":"","text":""}. ' +
   'reply: one friendly sentence in Traditional Chinese, at most 60 characters (for ask: the answer, at most ' +
@@ -101,8 +101,8 @@ export function resultText(turn: Turn): { title: string; body: string } {
       return { title: '📝 已記下備忘', body: turn.memos.map((t) => `・${t}`).join('\n') };
     case 'remind':
       return {
-        title: '⏰ 提醒設定的樣子',
-        body: `每天 ${turn.remind!.time}：${turn.remind!.text}\n\n這是示範，免費體驗不會真的傳提醒。成為會員後，秘書會每天準時提醒你。`,
+        title: '⏰ 提醒設好了',
+        body: `每天 ${turn.remind!.time}：${turn.remind!.text}\n\n試用期間和會員，時間到我就會傳 LINE 提醒你。`,
       };
     case 'ask':
       return { title: '💬 秘書的回答', body: turn.reply || '我還沒有記下相關的內容。' };
@@ -133,4 +133,4 @@ export function tourNext(step: number, kind: Kind) {
 export const TOUR_SUMMARY =
   '你剛剛體驗了秘書的五項功能：\n' +
   TOUR.map((t, i) => `${i + 1}. ${t.name}`).join('\n') +
-  '\n\n接下來送你 3 天免費試用（從你下一則訊息開始算），試用結束後每週還有一點免費額度。從現在起，你傳的事情我會先記下，每晚整理進「行事曆」和「待辦備忘」（整理時間可在選單調整），想馬上整理就說「整理」；行事曆、課表的截圖也可以直接傳給我；想問我事情，句尾加「？」我馬上回答。忘記怎麼用，就說「皮可」。\n\n成為會員（每月 NT$180）每天都能用秘書，還會準時推播提醒。';
+  '\n\n你的 3 天免費試用已經開始了，這幾天提醒會真的傳給你；試用結束後每週還有一點免費額度。從現在起，你傳的事情我會先記下，每晚整理進「行事曆」和「待辦備忘」（整理時間可在選單調整），想馬上整理就說「整理」；行事曆、課表的截圖也可以直接傳給我；想問我事情，句尾加「？」我馬上回答。忘記怎麼用，就說「皮可」。\n\n成為會員（每月 NT$180）每天都能用秘書，還會準時推播提醒。';

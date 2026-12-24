@@ -131,7 +131,7 @@ function member() {
 function memberInfo() {
   const status = h('p', { class: 'error' });
   const left = me.tour
-    ? '先完成五步教學（不算次數），之後送 3 天試用，試用後每週還有免費額度。'
+    ? '傳第一則訊息就開始 3 天免費試用，試用後每週還有免費額度。'
     : me.kind === 'free' ? `本週免費額度剩 ${me.left}%` : me.kind === 'trial' ? `試用中・今日剩 ${me.dayPct ?? me.left}%` : `今日剩 ${me.dayPct ?? me.left}%・本月剩 ${me.monthPct ?? 0}%`;
   const out = [
     hero(),
@@ -226,7 +226,7 @@ function gift() {
 }
 
 function refer() {
-  const text = `我在用 Aprico AI 秘書，LINE 上直接用，跟著五步教學就會用，之後送 3 天免費試用。加好友後輸入我的會員碼 ${me.refCode}：${OA_ADD}`;
+  const text = `我在用 Aprico AI 秘書，LINE 上直接用，加好友就有 3 天免費試用。加好友後輸入我的會員碼 ${me.refCode}：${OA_ADD}`;
   const share = h('button', { class: 'btn3d', type: 'button' }, '分享給朋友');
   share.addEventListener('click', async () => {
     try {

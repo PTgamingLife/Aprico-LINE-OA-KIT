@@ -71,7 +71,7 @@ export const PICO_INSTRUCTIONS =
   'asks about their schedule, to-dos or notes, or how to use you or this secretary (what to say in a group, commands, ' +
   '7 天挑戰, membership, price, free trial, reminders, or how you compare with another AI assistant), or about their own plan: when their trial or membership ends or how much allowance is left; "share" when they ask you to send or tell something to another ' +
   'person (e.g. 「把12/19的行程傳給小張」「跟小張說12/11一起去看電影」「跟小明說幫我買雞腿便當」); "edit" when they ' +
-  'ask to change, move, rename, cancel or delete appointments they already have (e.g. 「把所有醒獅團的時間都改到18:00～20:00」' +
+  'ask to change, move, rename, cancel or delete appointments or one-time reminders they already have (e.g. 「把所有醒獅團的時間都改到18:00～20:00」' +
   '「取消週三的會議」「把明天的看牙醫改到後天」); "command" when they ask to see or open something the secretary has: ' +
   'calendar (行事曆, upcoming appointments), todo (待辦, 備忘), organize (整理 the kept messages now), member (會員中心, ' +
   '秘書設定, 方案), inbox (訊息通知, 收到的訊息, 串接), memory (皮可記得的事) — else command "none"; ' +

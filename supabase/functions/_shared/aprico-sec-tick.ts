@@ -1,8 +1,8 @@
 // POST /sec-tick (pg_cron every half hour, one-use tick): the Aprico OA secretary's clock.
 //   * 整理: whoever's 整理時間 it is gets the day's kept messages organised into 行事曆 and
 //     待辦備忘 (everyone; members are also sent the summary).
-//   * 提醒 (members only): 行事曆 早上/晚上, 待辦備忘 早上 (each with its own switch and time),
-//     and each 定時提醒 at its time.
+//   * 提醒 (members and friends on trial): 行事曆 早上/晚上, 待辦備忘 早上 (each with its own switch and
+//     time), each 定時提醒 at its time and each 單次提醒 (rm1_) once.
 //   * 推播佇列 (ob_, everyone): what waits in ob_queue (外部 AI 提議、整理結果、挑戰通知、續費提醒) goes out with
 //     the morning or evening message, at each person's own two times: at most two pushes a day.
 // Once a member's own OA is connected, Aprico's reminders are off unless they turn them back on.
@@ -23,6 +23,8 @@ import { brainAfter, brainAsk, knownFor } from './aprico-sec-brain.ts';
 import type { Brain } from './pico-brain.ts';
 import { obCleanup, obFlush, obQueue, obWaiting } from './aprico-ob.ts';
 import { obDueAt } from './aprico-ob-model.ts';
+import { rm1Tick } from './aprico-rm1.ts';
+import { RM1_DAY_KINDS } from './aprico-rm1-model.ts';
 
 type Push = (to: string, messages: any[]) => Promise<unknown>;
 const WEEK = '日一二三四五六';
@@ -40,6 +42,12 @@ async function paidMembers(db: any, today: string) {
   if (!ids.length || !apricoBuildCenterOpen()) return { ids, own: new Set<string>() }; // 建置中心關閉：沒有自建 OA
   const { data: own } = await db.from('line_oa_kit_runtime_keys').select('line_subject').in('line_subject', ids).is('revoked_at', null);
   return { ids, own: new Set<string>((own ?? []).map((k: any) => k.line_subject)) };
+}
+
+/** 免費試用中的人（trial_until 還沒到）：和會員一樣收得到提醒推播；群組整理仍只給會員。 */
+async function trialUsers(db: any, now: number) {
+  const { data } = await db.from('pico_users').select('line_user_id,trial_until').gte('trial_until', new Date(now).toISOString()).limit(2000);
+  return (data ?? []).map((u: any) => u.line_user_id as string).filter((id: string) => /^U[0-9a-f]{32}$/.test(id));
 }
 
 /** Their own OA was just connected: Aprico's reminders go off once, and they are told so. */
@@ -108,7 +116,7 @@ export async function organizeUser(db: any, aiKey: string, id: string, list: any
 export async function secTick(req: Request, db: any, aiKey: string, push: Push, now = Date.now(), fetcher: typeof fetch = fetch, brain?: Brain) {
   if (!(await useTick(req, db))) return Response.json({ error: 'unauthorized' }, { status: 401 });
   const slot = secSlot(now);
-  const paid = await paidMembers(db, slot.day);
+  const [paid, trial] = await Promise.all([paidMembers(db, slot.day), trialUsers(db, now).catch(() => [] as string[])]);
   let organised = 0,
     pushed = 0;
 
@@ -123,9 +131,9 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
   const byUser = new Map<string, any[]>();
   for (const m of waiting ?? []) byUser.set(m.line_user_id, [...(byUser.get(m.line_user_id) ?? []), m]);
   const queued = await obWaiting(db).catch(() => [] as string[]);
-  const settings = await settingsOf(db, [...new Set([...byUser.keys(), ...paid.ids, ...queued])]);
-  // Who gets pushes: paid members with reminders on.
-  const pushTo = new Set(paid.ids.filter((id) => remindOn(settings.get(id)!, paid.own.has(id))));
+  const settings = await settingsOf(db, [...new Set([...byUser.keys(), ...paid.ids, ...trial, ...queued])]);
+  // Who gets pushes: paid members and friends on trial, with reminders on.
+  const pushTo = new Set([...paid.ids, ...trial].filter((id) => remindOn(settings.get(id)!, paid.own.has(id))));
   const due = [...byUser.keys()].filter((id) => settings.get(id)?.organize === slot.time).slice(0, MAX_USERS);
   for (let i = 0; i < due.length; i += 4) {
     await Promise.all(
@@ -160,7 +168,7 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
   // Google 行事曆: the links not read for an hour, a few each tick (before the reminders read 行程).
   await gcalTick(db, now, fetcher).catch(() => 0);
 
-  // 提醒: members only — 行事曆 早上 (today) / 晚上 (tomorrow), 待辦備忘 早上, and each 定時提醒.
+  // 提醒: members and friends on trial — 行事曆 早上 (today) / 晚上 (tomorrow), 待辦備忘 早上, and each 定時提醒.
   // 早上、晚上的內容先放進 lead，最後和佇列一起，每人送一次。
   const lead = new Map<string, string[]>();
   const addLead = (id: string, text: string) => text && lead.set(id, [...(lead.get(id) ?? []), text]);
@@ -176,7 +184,7 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     const cols = 'line_user_id,kind,day,time,end_time,title,location';
     const eventsOn = (who: string[], day: string) =>
       who.length
-        ? db.from('pico_events').select(cols).in('line_user_id', who).eq('kind', 'event').eq('day', day).eq('archived', false).order('time', { ascending: true })
+        ? db.from('pico_events').select(cols).in('line_user_id', who).in('kind', RM1_DAY_KINDS).eq('day', day).eq('archived', false).order('time', { ascending: true })
         : { data: [] };
     const [{ data: today }, { data: next }, { data: todos }, { data: reminds }] = await Promise.all([
       eventsOn(calMorning, slot.day),
@@ -202,6 +210,8 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
       await push(r.line_user_id, [{ type: 'text', text: `⏰ 提醒你：${r.title}` }]).catch(() => {});
       pushed++;
     }
+    // 單次提醒: sent once at its slot, then done (aprico-rm1.ts).
+    pushed += await rm1Tick(db, push, pushTo, slot).catch(() => 0);
   }
 
   // 早上／晚上這一則：lead ＋ 佇列（排隊的人只在自己的早上或晚上時間送），每人一次推播。

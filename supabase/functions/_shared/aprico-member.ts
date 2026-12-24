@@ -14,6 +14,7 @@ import { MEMORY_CATEGORIES, memoriesOf } from './aprico-sec-pico.ts';
 import { SHARE_ACTIONS, shareAction } from './aprico-sec-share.ts';
 
 import { NOTE_ACTIONS, noteAction } from './aprico-sec-note.ts';
+import { RM1_KIND } from './aprico-rm1-model.ts';
 import { PG_ACTIONS, pgAction } from './aprico-pg.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 export const MEMBER_ACTIONS = ['sec_status', 'sec_gift', 'sec_report', 'sec_notes', 'sec_hold', 'sec_settings', 'sec_ics_link', 'sec_ics_reset', 'sec_memories', 'sec_forget', ...SHARE_ACTIONS, ...EVENT_ACTIONS, ...GROUP_ACTIONS, ...NOTE_ACTIONS, ...GCAL_ACTIONS, ...INVITE_ACTIONS, ...PG_ACTIONS];
@@ -31,13 +32,13 @@ const sha256 = async (text: string) =>
     (b) => b.toString(16).padStart(2, '0'),
   ).join('');
 
-/** 待辦備忘: to-dos, memos and 定時提醒; `stash` = the 庫存 (archived) ones. */
+/** 待辦備忘: to-dos, memos, 定時提醒 and 單次提醒; `stash` = the 庫存 (archived) ones. */
 async function notes(db: any, subject: string, stash: boolean, respond: Respond) {
   const { data, error } = await db
     .from('pico_events')
     .select('id,kind,day,time,title,created_at')
     .eq('line_user_id', subject)
-    .in('kind', NOTE_KINDS)
+    .in('kind', stash ? NOTE_KINDS : [...NOTE_KINDS, RM1_KIND]) // 單次提醒：還沒送的才列，送完的不進庫存
     .eq('archived', stash)
     .order('id', { ascending: false })
     .limit(200);
@@ -174,7 +175,7 @@ export async function memberAction(b: any, db: any, subject: string, respond: Re
     left: Number(take?.left) || 0, // free: this week's % left; trial／member: today's % left
     dayPct: Number.isFinite(Number(take?.day_pct)) ? Number(take.day_pct) : null, // trial／member: 今日剩 %
     monthPct: Number.isFinite(Number(take?.month_pct)) ? Number(take.month_pct) : null, // member: 本月剩 %
-    tour: take?.kind === 'free' && Number(take?.used) < 5, // the five tour messages are not done yet
+    tour: take?.kind === 'free' && !user.trial_until, // 還沒開始試用（下一次傳訊息就開始）
     settings,
     remind: remindOn(settings, Boolean(key?.data)), // does Aprico push reminders to this friend
     trialUntil: user.trial_until && Date.parse(user.trial_until) > Date.now() ? user.trial_until : null,
