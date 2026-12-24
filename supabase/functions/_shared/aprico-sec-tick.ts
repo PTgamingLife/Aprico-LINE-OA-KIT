@@ -3,6 +3,8 @@
 //     待辦備忘 (everyone; members are also sent the summary).
 //   * 提醒 (members and friends on trial): 行事曆 早上/晚上, 待辦備忘 早上 (each with its own switch and
 //     time), each 定時提醒 at its time and each 單次提醒 (rm1_) once.
+//   * 挑戰鼓勵 (lm_): whoever is in a running 7 天挑戰 gets a short encouragement inside that 早安 (lm-cheer.ts, no AI);
+//     a day with no 行程 and no 待辦 still gets it.
 //   * 推播佇列 (ob_, everyone): what waits in ob_queue (外部 AI 提議、整理結果、挑戰通知、續費提醒) goes out with
 //     the morning or evening message, at each person's own two times: at most two pushes a day.
 // Once a member's own OA is connected, Aprico's reminders are off unless they turn them back on.
@@ -23,6 +25,7 @@ import { brainAfter, brainAsk, knownFor } from './aprico-sec-brain.ts';
 import type { Brain } from './pico-brain.ts';
 import { obCleanup, obFlush, obQueue, obWaiting } from './aprico-ob.ts';
 import { obDueAt, obSlots } from './aprico-ob-model.ts';
+import { lmCheers } from './lm-cheer.ts';
 import { rm1Tick } from './aprico-rm1.ts';
 import { RM1_DAY_KINDS } from './aprico-rm1-model.ts';
 import { tgLog, tgTick } from './aprico-tg.ts';
@@ -201,9 +204,13 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     // 收到的訊息: waiting items and answers ride along with the morning / evening reminder.
     const news = await inboxNews(db, [...new Set([...morning, ...calNight])], now).catch(() => new Map<string, string>());
     const withNews = (text: string, id: string) => [text, news.get(id) ?? ''].filter(Boolean).join('\n\n');
-    // Morning: one message with both pieces.
+    // 挑戰鼓勵: read failures never hold back the 早安 itself.
+    const cheers = await lmCheers(db, morning, slot.day).catch((e) => (console.warn('lm_cheer', String(e?.message ?? e).slice(0, 200)), new Map<string, string>()));
+    // Morning: one message with both pieces, then the challenge encouragement.
     for (const id of morning) {
-      addLead(id, withNews(morningText(calMorning.includes(id) ? of(today, id) : null, todoMorning.includes(id) ? of(todos, id) : null), id));
+      const day = morningText(calMorning.includes(id) ? of(today, id) : null, todoMorning.includes(id) ? of(todos, id) : null);
+      const cheer = cheers.get(id) ?? '';
+      addLead(id, withNews([day || (cheer && '☀️ 早安！'), cheer].filter(Boolean).join('\n\n'), id));
       news.delete(id);
     }
     for (const id of calNight) addLead(id, withNews(nightText(of(next, id)), id));
