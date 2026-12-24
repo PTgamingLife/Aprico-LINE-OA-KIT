@@ -17,7 +17,7 @@ import { logUsage } from './pico-brain.ts';
 import { isPaidMember } from './aprico-sec-ics.ts';
 import { TIRED } from './aprico-sec-model.ts';
 import { digestMember, type GroupMember, MEMBER_COLS } from './aprico-sec-group-digest.ts';
-import { LM_POSTBACK, lmAutoCard, lmAutoTap, lmGroupOA } from './lm-challenge-oa.ts';
+import { LM_POSTBACK, lmAutoCard, lmAutoTap, lmGroupOA, lmGroupPicoSay } from './lm-challenge-oa.ts';
 
 type Deps = {
   authenticated: boolean;
@@ -162,6 +162,7 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
   }
   const lmDeps = {
     now,
+    aiKey: deps.aiKey,
     fetcher: deps.fetcher,
     limit: () => text('🐣 這個月的 AI 額度用完了，挑戰草稿先做不了。'),
     memberUrl: deps.pageUrl ?? '',
@@ -235,6 +236,14 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
   const ask = said.slice(PICO.length).replace(/^[\s,，:：、!！~～]+/, '');
   if (!me && ask !== '加入') await keep();
   if (!uid) return true;
+  // 發起人說「皮可 不要跑步」：正在做挑戰草稿、而且是在改草稿，就改草稿（不用先「皮可 加入」）。
+  if (ask && !['加入', '退出', '說明', '清空', '整理'].includes(ask)) {
+    const lm = await lmGroupPicoSay(event, uid, ask, db, { ...lmDeps, who: () => senderName(db, gid, uid, deps) }).catch(() => null);
+    if (lm) {
+      if (lm.length) await reply(lm);
+      return true;
+    }
+  }
   const own = deps.picoFor ? await deps.picoFor(uid) : db; // acts only as this LINE user
   if (ask === '加入') {
     if (me) return (await reply(text('你已經加入了 🐣 要收集什麼，到會員中心的「👥 群組」設定。')), true);

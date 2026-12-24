@@ -312,8 +312,12 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   const iching = await secIching(event, userId, deps.db, deps.now?.() ?? Date.now(), (t, b) => card(t, b, { button: { label: '打開會員中心', uri: MEMBER_URL } }));
   if (iching) return (await reply(iching), true);
   // 7 天挑戰（日常管理 lm_）: 「發起挑戰」「打卡 3」「我的挑戰」and lm_ch= buttons (lm-challenge-oa.ts).
-  const lm = await lmChallengeOA(event, userId, deps.db, { now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher, limit: limitCard, memberUrl: MEMBER_URL });
-  if (lm) return (await reply(lm), true);
+  const lm = await lmChallengeOA(event, userId, deps.db, { now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher, aiKey: deps.aiKey, limit: limitCard, memberUrl: MEMBER_URL });
+  if (lm) {
+    // 空的：後面又說了一句修改，由那一句回新的草稿。
+    if (lm.length) await reply(lm);
+    return true;
+  }
   if (event.type === 'message' && event.message?.type === 'text' && deps.aiKey)
     auto = lmAutoCard(deps.db, userId, String(event.message.text ?? ''), { aiKey: deps.aiKey, now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher }).catch(() => null);
   // 未滿 1 分鐘的語音：皮可聽寫成文字，馬上整理成行程或待辦（aprico-sec-voice.ts）。沒額度就不聽寫。
