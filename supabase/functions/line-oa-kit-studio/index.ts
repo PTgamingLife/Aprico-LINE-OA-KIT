@@ -140,6 +140,12 @@ Deno.serve(async (req: Request) => {
       const service = apricoServiceClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
       return await svWorker(b, service, response, svEnv());
     }
+    // 推廣頁成效數字：只回最近一週的總數，樣本不到 10 人回 ready=false（pico.pico_stats_public）。
+    if (b.action === 'pico_stats') {
+      const service = apricoServiceClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+      const { data, error } = await service.rpc('pico_stats_public');
+      return response(error || !data ? { ready: false } : data);
+    }
     if (b.action === 'trial_info') {
       try {
         return response(

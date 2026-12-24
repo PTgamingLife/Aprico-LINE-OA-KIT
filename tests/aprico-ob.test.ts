@@ -163,3 +163,26 @@ test('一整天：外部 AI、挑戰、整理、續費隨時進來，每人最�
   assert.equal(next.filter(([to]) => to === U).length, 1);
   assert.match(next.find(([to]) => to === U)![1][0].text, /Muse 的 IG 報告/);
 });
+
+test('推播紀錄：早安、晚上、定時提醒各記一筆（誰、哪種、這輪時段、成功與否），失敗記 ok=false，不存內容', async () => {
+  const tables = world();
+  tables.pico_events.push({ line_user_id: U, kind: 'event', day: '2026-12-22', time: '09:00', title: '週會', archived: false });
+  const logs: any[] = [];
+  const at = async (taipei: string, fail = false) => {
+    const tick = createHash('sha256').update(taipei).digest('hex');
+    tables.pico_ticks = [{ token_hash: createHash('sha256').update(tick).digest('hex') }];
+    clock.now = Date.parse(taipei + '+08:00') + 2000;
+    const db: any = { ...tickDb(tables), rpc: async (name: string, args: any) => (name === 'pico_push_log_add' && logs.push(...args.p_rows), { data: 1 }) };
+    const push = async () => (fail ? new Response('', { status: 500 }) : new Response('{}'));
+    await secTick(new Request('https://x/sec-tick', { method: 'POST', headers: { 'x-sec-tick': tick } }), db, 'k', push, clock.now);
+  };
+  await at('2026-12-21T08:00');
+  await at('2026-12-21T13:00', true);
+  await at('2026-12-21T21:00');
+  assert.deepEqual(logs.map((l) => [l.line_user_id, l.kind, l.slot_at, l.ok]), [
+    [U, 'morning', '2026-12-21T08:00:00+08:00', true],
+    [U, 'remind', '2026-12-21T13:00:00+08:00', false],
+    [U, 'night', '2026-12-21T21:00:00+08:00', true],
+  ]);
+  assert.ok(logs.every((l) => Object.keys(l).sort().join() === 'kind,line_user_id,ok,sent_at,slot_at'));
+});

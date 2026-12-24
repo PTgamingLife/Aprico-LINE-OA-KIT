@@ -19,7 +19,8 @@ begin
       raise exception 'FAIL %: RLS not enabled+forced', t; end if;
     checks := checks + 1;
     -- 系統表與全體共用表：pico_rules 沒有個人資料（唯讀），pico_ai_usage 只給 service_role。
-    continue when t in ('pico_budget', 'pico_ticks', 'pico_groups', 'pico_group_msgs', 'pico_rules', 'pico_ai_usage', 'pico_oauth_clients', 'pico_oauth_codes');
+    continue when t in ('pico_budget', 'pico_ticks', 'pico_groups', 'pico_group_msgs', 'pico_rules', 'pico_ai_usage', 'pico_oauth_clients', 'pico_oauth_codes',
+                    'pico_push_log', 'pico_stats_weekly', 'pico_stats_exclude');
     if not exists (select 1 from information_schema.columns where table_schema = 'pico' and table_name = t and column_name = 'line_user_id') then
       raise exception 'FAIL %: no line_user_id', t; end if;
     if not exists (select 1 from pg_policies where schemaname = 'pico' and tablename = t) then
