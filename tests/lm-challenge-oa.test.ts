@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 (globalThis as any).Deno ??= { env: { get: () => undefined } };
-const { lmChallengeOA, lmAutoCard, lmAutoTap, lmHasNumber, lmMaybeEdit, LM_ASK_MAX, LM_AUTO_DAILY } = await import('../supabase/functions/_shared/lm-challenge-oa.ts');
+const { lmChallengeOA, lmAutoCard, lmAutoTap, lmHasNumber, lmMaybeEdit, lmSaidCard, lmSaidRecord, LM_ASK_MAX, LM_AUTO_DAILY } = await import('../supabase/functions/_shared/lm-challenge-oa.ts');
 
 const ME = 'U' + 'a'.repeat(32);
 const F1 = 'U' + 'b'.repeat(32);
@@ -20,6 +20,7 @@ function world() {
     lm_challenges: [],
     pico_ai_usage: [],
     lm_challenge_checkins: [],
+    pico_users: [{ line_user_id: ME, pico_photo: null, pico_photo_until: null, pico_pick: null, pico_pick_until: null }],
   };
   const state = { quota: { allowed: true, kind: 'member' } as any, commits: 0, ai: null as any, edit: false, onDraft: null as null | (() => Promise<any>) };
   const from = (t: string) => {
@@ -315,6 +316,89 @@ test('群組裡開始的草稿，私訊打字不會接上；「+1」不會被當
   assert.equal(w.calls.length, 0);
   for (const t of ['+1', '+1 參加']) assert.equal(await lmAutoCard(w.db, ME, t, { aiKey: 'k', now: NOW, fetcher: w.fetcher }), null);
   assert.equal(w.calls.length, 0);
+});
+
+const CH = '11111111-2222-3333-4444-555555555555';
+const CH2 = '22222222-2222-3333-4444-555555555555';
+function withChallenge(over: any = {}, w = world()) {
+  const id = over.id ?? CH;
+  w.tables.lm_challenge_members.push({ challenge_id: id, member_id: ME, role: 'owner', status: 'accepted' });
+  w.tables.lm_challenges.push({ id, goal: '每天跟五位朋友打招呼', category: 'contacts', metric_name: '打招呼人數', metric_unit: '人', daily_target: 5, direction: 'up', start_date: '2026-12-15', end_date: '2026-12-21', status: 'active', created_at: '2026-12-15T00:00:00Z', ...over });
+  const o = { aiKey: 'k', now: NOW, fetcher: w.fetcher };
+  return { ...w, said: (t: string) => lmSaidCard(w.db, ME, t, o), auto: (t: string) => lmAutoCard(w.db, ME, t, o), ai: () => w.calls.filter((c) => c[0] === 'messages'), user: w.tables.pico_users[0], checkins: () => w.calls.filter((c) => c[1].action === 'checkin').length };
+}
+const acts = (m: any) => (m.contents.footer?.contents ?? []).map((b: any) => b.action.data);
+
+test('哪些話算「記到挑戰」：問做法、邀人、別天、取消、提醒都不算', () => {
+  for (const t of ['這張能放到挑戰嗎？', '幫我記到挑戰裡', '這張記到我的挑戰', '這個加到挑戰', '幫我放進健康挑戰', '挑戰幫我記一下', '幫我打卡', '幫我打卡五個人', '這樣算打卡嗎', '這張可以算挑戰嗎'])
+    assert.equal(lmSaidRecord(t), 'ask', t);
+  for (const t of ['我的挑戰是每天問候五位 這就是五位', '今天挑戰完成 40 分鐘']) assert.equal(lmSaidRecord(t), 'done', t);
+  for (const t of ['挑戰怎麼打卡？', '要怎麼記到挑戰', '把小明加進挑戰', '我想加入挑戰', '不要記到挑戰', '昨天的可以記到挑戰嗎', '晚上九點提醒我記到挑戰', '傳到挑戰群組', '我的挑戰', '打卡 3', '挑戰好難喔', '這是挑戰第三天', '明天三點看牙醫', '幫我打卡上班', '記得買牛奶'])
+    assert.equal(lmSaidRecord(t), null, t);
+});
+
+test('照片後說「這張能放到挑戰嗎」：沒有數字也給確認卡（先放每日目標），按了才打卡；打字「記進去」再給同一張', async () => {
+  const w = withChallenge();
+  Object.assign(w.user, { pico_photo: '聊天列表，很多人傳了照片', pico_photo_until: new Date(NOW + 300000).toISOString() });
+  const card = await w.said('這張能放到挑戰嗎？');
+  assert.match(card.altText, /要把 5 人 記到「每天跟五位朋友打招呼」第 2 天嗎/);
+  assert.match(card.altText, /這是每日目標，我還不確定你今天的數字/);
+  assert.deepEqual(acts(card), [`lm_ch=ak:${CH}:5:${ME}`, `lm_ch=an:${ME}`]);
+  // 照片描述有給 AI 看，並交代不能用猜的
+  const sent = w.ai()[0][1];
+  assert.match(sent.messages[0].content, /聊天列表/);
+  assert.match(sent.system, /never count or estimate/);
+  // 打字說「記進去」：再給一次卡，還是要按才打卡
+  assert.deepEqual(acts(await w.said('記進去')), acts(card));
+  assert.equal(w.checkins(), 0);
+  assert.equal(w.ai().length, 1, '再給卡片不用再問 AI');
+  await w.tap(acts(card)[0].slice(6));
+  assert.equal(w.checkins(), 1);
+  // 過了 10 分鐘，「記進去」照平常處理
+  w.user.pico_pick_until = new Date(NOW - 1).toISOString();
+  assert.equal(await w.said('記進去'), null);
+});
+
+test('「我的挑戰是…這就是五位」：不再被當成「我的挑戰」指令擋掉；「幫我記到挑戰裡」不用 AI 就給卡', async () => {
+  const w = withChallenge();
+  w.state.ai = { match: 0, value: 5 };
+  const t = '我的挑戰是每天問候五位 這就是五位';
+  for (const card of [await w.said(t), await w.auto(t)]) assert.deepEqual(acts(card), [`lm_ch=ak:${CH}:5:${ME}`, `lm_ch=an:${ME}`]);
+  // 聊天自動卡出來後打字「記進去」，帶的是那個數字，不是每日目標
+  w.state.ai = { match: 0, value: 4 };
+  await w.auto('今天問候了四個朋友');
+  assert.equal(acts(await w.said('記進去'))[0], `lm_ch=ak:${CH}:4:${ME}`);
+  const n = w.ai().length;
+  assert.equal(acts(await w.said('幫我記到挑戰裡'))[0], `lm_ch=ak:${CH}:5:${ME}`);
+  assert.equal(w.ai().length, n);
+  // 指令和「打卡 3」照舊不跳卡
+  for (const c of ['我的挑戰', '我的挑戰！', '發起挑戰', '打卡 3', '打卡3']) assert.equal(await w.auto(c), null, c);
+  // AI 說不是在回報：照平常處理，也不再問第二次
+  w.state.ai = { match: -1, value: 0 };
+  assert.equal(await w.said('挑戰完成三天了'), false);
+});
+
+test('兩個挑戰讓他選；今天記過會說會改成多少；「最多」型不先填數字；沒有挑戰、已確認、沒額度都有回覆', async () => {
+  const w = withChallenge();
+  withChallenge({ id: CH2, goal: '每天走路', metric_unit: '分鐘', daily_target: 30 }, w as any);
+  w.tables.lm_challenge_checkins.push({ challenge_id: CH, member_id: ME, day_no: 2, value: 3, confirmed_by: null });
+  const two = await w.said('記到挑戰');
+  assert.deepEqual(acts(two), [`lm_ch=ak:${CH}:5:${ME}`, `lm_ch=ak:${CH2}:30:${ME}`, `lm_ch=an:${ME}`]);
+  assert.match(two.altText, /今天已經記了 3 人，按了會改成 5 人/);
+  const down = withChallenge({ goal: '少喝飲料', metric_unit: '杯', daily_target: 1, direction: 'down' });
+  const d = await down.said('記到挑戰');
+  assert.deepEqual(acts(d), []);
+  assert.match(d.altText, /打「打卡 數字」/);
+  // 沒額度：不問 AI，還是給卡
+  const poor = withChallenge();
+  poor.state.quota = { allowed: false, kind: 'member' };
+  assert.equal(acts(await poor.said('今天五個人記到挑戰')).length, 2);
+  assert.equal(poor.ai().length, 0);
+  // 今天已確認／沒有挑戰
+  poor.tables.lm_challenge_checkins.push({ challenge_id: CH, member_id: ME, day_no: 2, value: 5, confirmed_by: F1 });
+  assert.match((await poor.said('記到挑戰')).text, /已經確認過/);
+  const none = world();
+  assert.match((await lmSaidCard(none.db, ME, '記到挑戰', { aiKey: 'k', now: NOW, fetcher: none.fetcher })).text, /沒有進行中的挑戰/);
 });
 
 /** 走到草稿那一步；ai() 是問過幾次「是不是在改草稿」，drafts() 是送去寫草稿的內容。 */
