@@ -18,8 +18,8 @@ begin
     if not (select relrowsecurity and relforcerowsecurity from pg_class where oid = ('pico.' || t)::regclass) then
       raise exception 'FAIL %: RLS not enabled+forced', t; end if;
     checks := checks + 1;
-    -- 系統表與全體共用表：pico_rules 沒有個人資料（唯讀），pico_ai_usage 只給 service_role。
-    continue when t in ('pico_budget', 'pico_ticks', 'pico_groups', 'pico_group_msgs', 'pico_rules', 'pico_ai_usage', 'pico_oauth_clients', 'pico_oauth_codes');
+    -- 系統表與全體共用表：pico_rules 沒有個人資料（唯讀），pico_ai_usage、pico_chat_log、pico_chatlog_control 只給 service_role（沒有 policy，pico_app 碰不到）。
+    continue when t in ('pico_budget', 'pico_ticks', 'pico_groups', 'pico_group_msgs', 'pico_rules', 'pico_ai_usage', 'pico_oauth_clients', 'pico_oauth_codes', 'pico_chat_log', 'pico_chatlog_control');
     if not exists (select 1 from information_schema.columns where table_schema = 'pico' and table_name = t and column_name = 'line_user_id') then
       raise exception 'FAIL %: no line_user_id', t; end if;
     if not exists (select 1 from pg_policies where schemaname = 'pico' and tablename = t) then
@@ -129,6 +129,15 @@ begin
   begin
     perform count(*) from pico.pico_oauth_codes;
     raise exception 'FAIL pico_app can read pico_oauth_codes';
+  exception when insufficient_privilege then null; end;
+  -- 對話紀錄（pico_chat_log）與開關只給 service_role。
+  begin
+    perform count(*) from pico.pico_chat_log;
+    raise exception 'FAIL pico_app can read pico_chat_log';
+  exception when insufficient_privilege then null; end;
+  begin
+    update pico.pico_chatlog_control set enabled = true;
+    raise exception 'FAIL pico_app can change pico_chatlog_control';
   exception when insufficient_privilege then null; end;
   begin
     update pico.pico_connections set revoked_at = now() where line_user_id = a;
