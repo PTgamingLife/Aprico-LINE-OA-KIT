@@ -1,6 +1,9 @@
 // 會員中心 → 👥 群組: the groups the friend bound with 「皮可 加入」, what each collects
 // (行事曆, 待辦備忘, 自訂整理, AI 回覆), whether its messages are kept 7 days, and the latest
 // 整理結果. Only the friend's own bindings.
+// brain: which parts of the friend's 大腦 a 挑戰草稿 they start in that group may use (pico_scopes,
+// the same four as 連接其他 AI, none by default; the database applies it in lm_group_brain).
+import { SCOPES } from './pico-mcp-model.ts';
 type Respond = (data: unknown, status?: number) => Response;
 
 export const GROUP_ACTIONS = ['sec_groups', 'sec_group_save', 'sec_group_leave'];
@@ -8,7 +11,7 @@ export const GROUP_ACTIONS = ['sec_groups', 'sec_group_save', 'sec_group_leave']
 async function list(db: any, subject: string, respond: Respond) {
   const { data: mine, error } = await db
     .from('pico_group_members')
-    .select('id,group_id,features,tally,keep7,digested_at')
+    .select('id,group_id,features,tally,keep7,digested_at,pico_scopes')
     .eq('line_user_id', subject)
     .order('id', { ascending: true })
     .limit(50);
@@ -33,6 +36,7 @@ async function list(db: any, subject: string, respond: Respond) {
         leftclear: m.features?.leftclear !== false,
         tally: m.tally ?? '',
         keep7: !!m.keep7,
+        brain: SCOPES.filter((s) => (m.pico_scopes ?? []).includes(s)),
         digestedAt: m.digested_at,
         notes: (notes ?? []).filter((n: any) => n.group_id === m.group_id).slice(0, 5).map(({ id, title, body, created_at }: any) => ({ id, title, body, at: created_at })),
       };
@@ -54,9 +58,11 @@ export async function groupAction(b: any, db: any, subject: string, respond: Res
   }
   const flag = (k: string) => b[k] === true;
   const tally = typeof b.tally === 'string' ? b.tally.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+  // 舊版頁面沒送 brain 就不動；空的 = 完全不讀。
+  const brain = Array.isArray(b.brain) ? { pico_scopes: SCOPES.filter((s) => b.brain.includes(s)) } : {};
   const { data, error } = await mine()
     // 「有人退群就清掉他的訊息」預設開；舊版頁面沒送這個欄位就維持開。
-    .update({ features: { calendar: flag('calendar'), todo: flag('todo'), ai: flag('ai'), leftclear: b.leftclear !== false }, tally, keep7: flag('keep7') })
+    .update({ features: { calendar: flag('calendar'), todo: flag('todo'), ai: flag('ai'), leftclear: b.leftclear !== false }, tally, keep7: flag('keep7'), ...brain })
     .eq('id', b.id)
     .eq('line_user_id', subject)
     .select('id');
