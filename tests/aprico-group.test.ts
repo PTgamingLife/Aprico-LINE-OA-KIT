@@ -548,6 +548,10 @@ test('群組挑戰草稿的口語修改：只聽發起人的；跟別人聊天�
   await groupGateway(said(U, '每天 20 分鐘就好'), deps);
   await groupGateway(said(U, '皮可 不要跑步'), deps);
   assert.deepEqual(drafts.at(-1).edits, ['每天 20 分鐘就好', '不要跑步']);
+  await groupGateway(tap(U, 'lm_ch=regen'), deps);
+  // 寫草稿、修改、重新產生都不帶發起人的 ID（lm-challenge-ai 靠它讀大腦）。
+  assert.equal(drafts.length, 4);
+  for (const d of drafts) assert.doesNotMatch(JSON.stringify(d), new RegExp(U));
   assert.match(JSON.stringify(sent.at(-1)), /每天 20 分鐘就好／不要跑步/);
   // 「皮可 說明」這些指令照舊，不問 AI
   const before = asks;

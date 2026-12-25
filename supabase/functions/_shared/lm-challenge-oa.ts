@@ -339,7 +339,8 @@ async function lmMakeDraft(uid: string, d0: LmDraft, ask: { goal?: string; edit?
     {
       category: data.category,
       goal: data.goal,
-      user_id: uid,
+      // 群組草稿整個群組都看得到：不帶 user_id，lm-challenge-ai 就不讀發起人的大腦。
+      ...(data.group ? {} : { user_id: uid }),
       ...(data.edits.length ? { edits: data.edits } : {}),
       ...(ask.edit && data.ai ? { prev: data.ai } : {}),
     },

@@ -125,6 +125,7 @@ test('發起挑戰 walks from category to the invites, and AI drafts count once 
   assert.match(draft.altText, /健康挑戰草稿/);
   await w.say('改成每天 20 分鐘');
   assert.equal(w.calls[1][1].goal, '每天走路');
+  assert.equal(w.calls[1][1].user_id, ME, '私訊的草稿照舊讀自己的大腦');
   assert.deepEqual(w.calls[1][1].edits, ['改成每天 20 分鐘']);
   assert.equal(w.calls[1][1].prev.metric_name, '走路分鐘');
   assert.equal(await w.say('明天九點看牙醫'), null, 'other text in the draft step is not taken');
