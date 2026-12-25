@@ -28,6 +28,8 @@ import { trialAction } from '../_shared/trial-handler.ts';
 import { previewPlatform } from '../_shared/trial-line.ts';
 import { learningAction } from '../_shared/learning-handler.ts';
 import { broadcastAction } from '../_shared/broadcast-handler.ts';
+import { pclAdminAction } from '../_shared/pico-chatlog.ts';
+import { isBroadcastOwner } from '../../../src/broadcast-model.ts';
 import { paymentAction } from '../_shared/payment-handler.ts';
 import { githubSettings, installationToken, ghRequest } from '../_shared/github-app.ts';
 import { issueRuntimeKey } from '../_shared/runtime-ai.ts';
@@ -159,6 +161,8 @@ Deno.serve(async (req: Request) => {
         'payment_confirm',
         'payment_reconcile',
         'owner_status',
+        'chatlog_status',
+        'chatlog_set',
         'broadcast_list',
         'broadcast_save',
         'broadcast_prepare',
@@ -226,6 +230,11 @@ Deno.serve(async (req: Request) => {
       { auth: { persistSession: false, autoRefreshToken: false } },
     );
     // Every query is scoped to the server-verified LINE subject, never a client owner ID.
+    // 皮可對話紀錄總開關（pico-chatlog.ts）：只限已綁定的擁有者。
+    if (b.action === 'chatlog_status' || b.action === 'chatlog_set') {
+      const r = await pclAdminAction(b, db, isBroadcastOwner(identity.sub, Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || ''), identity.sub);
+      return response(r.body, r.status);
+    }
     if (b.action === 'owner_status' || b.action.startsWith('broadcast_'))
       return await broadcastAction(
         b,

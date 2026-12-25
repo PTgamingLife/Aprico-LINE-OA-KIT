@@ -1,3 +1,4 @@
+import { pclEnabled, pclHeard, pclInbound, pclOutbound, pclWriter } from '../supabase/functions/_shared/pico-chatlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDraft } from '../src/model.ts';
@@ -153,6 +154,11 @@ test('integrated entrypoint validates raw platform and original assistant HMAC s
     'menuGateway',
     'courseGateway',
     'operatorGateway',
+    'pclEnabled',
+    'pclHeard',
+    'pclInbound',
+    'pclOutbound',
+    'pclWriter',
     code,
   )(
     {
@@ -176,6 +182,11 @@ test('integrated entrypoint validates raw platform and original assistant HMAC s
     async () => false,
     async () => false,
     async () => false,
+    pclEnabled,
+    pclHeard,
+    pclInbound,
+    pclOutbound,
+    pclWriter,
   );
   const raw = JSON.stringify({ events: [{ type: 'message' }] });
   async function signed(secret: string, text = raw) {

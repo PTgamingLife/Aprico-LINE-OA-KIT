@@ -53,6 +53,8 @@ export type Deps = {
   whisperKey?: string;
   reply: (token: string, messages: any[]) => Promise<unknown>;
   push?: (to: string, messages: any[]) => Promise<unknown>;
+  /** 對話紀錄（pico-chatlog.ts）：語音聽寫出來的字。後台開關關著時什麼都不記。 */
+  heard?: (userId: string, text: string) => unknown;
   fetcher?: typeof fetch;
   now?: () => number;
   /** 皮可大腦（OpenAI 向量）；沒傳就不查、不存大腦。 */
@@ -332,6 +334,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
       .from('pico_ai_usage')
       .insert([{ line_user_id: userId, purpose: 'voice', model: 'whisper-1', input_tokens: 0, output_tokens: 0, usd: voiceUsd(heard.seconds || Number(event.message.duration) / 1000) }])
       .then(() => {}, () => {});
+    if (heard.text) deps.heard?.(userId, heard.text);
     if (!heard.text) return (await reply(card('🎙️ 沒聽出內容', '這段語音聽不出字，請在安靜的地方再錄一次，或改用文字。')), true);
     // 用語音說「改備忘 A改成B」：一樣給確認卡，不另外記一則。
     const spokenEdit = noteEditAsk(heard.text);

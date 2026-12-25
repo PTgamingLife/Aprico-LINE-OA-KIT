@@ -1,5 +1,5 @@
 // 皮可隔離的純函式（無外部套件，可在 Node 測試）：簽 pico_app JWT、依表名分流。
-const PICO_SYSTEM = new Set(['pico_budget', 'pico_ticks', 'pico_ai_usage']);
+const PICO_SYSTEM = new Set(['pico_budget', 'pico_ticks', 'pico_ai_usage', 'pico_chat_log', 'pico_chatlog_control']);
 export const isPicoUserTable = (t: string) => t.startsWith('pico_') && !PICO_SYSTEM.has(t);
 /** RPCs that act as the JWT's user (security definer, identity from pico.pico_caller()). */
 export const PICO_USER_RPC = new Set([

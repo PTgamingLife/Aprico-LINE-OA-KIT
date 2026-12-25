@@ -15,6 +15,7 @@ import { courseGateway } from '../_shared/aprico-course.ts';
 import { operatorGateway } from '../_shared/aprico-operator.ts';
 import { chatDesignGateway } from '../_shared/chat-design.ts';
 import { introFollowGateway, processIntroJob } from '../_shared/intro-delivery.ts';
+import { pclEnabled, pclHeard, pclInbound, pclOutbound, pclWriter } from '../_shared/pico-chatlog.ts';
 // Aprico LINE webhook (Supabase Edge Function, Deno).
 //
 // The former 「小A」 group Q&A assistant was removed on 2026-12-08: this function no longer
@@ -142,6 +143,10 @@ Deno.serve(async (req) => {
   // A verified LINE user's own handle (pico_app JWT): friend sharing and group actions act only as them.
   const picoFor = (userId: string) => picoDbFor(trialDb, userId);
   const trialToken = Deno.env.get('LINE_OA_KIT_MESSAGING_ACCESS_TOKEN') || '';
+  // 對話紀錄（pico-chatlog.ts）：後台開關開著才記 1 對 1 私訊，3 天後自動刪；記不了也不擋回覆。
+  const pcl = pclWriter(trialDb, trialDb ? pclEnabled(trialDb) : false);
+  const pclPush = (to: string, messages: any[]) =>
+    trialLine(trialToken)('/v2/bot/message/push', 'POST', { to, messages }).finally(() => pcl(pclOutbound(to, messages)));
   // Persist follow/unfollow before acknowledging LINE. Sending remains background
   // work. If persistence fails, return 503 so a redelivery can safely enroll again.
   const introHandled = new Set<any>(),
@@ -176,7 +181,7 @@ Deno.serve(async (req) => {
             trialLine(trialToken)('/v2/bot/message/reply', 'POST', {
               replyToken: token,
               messages,
-            });
+            }).finally(() => e?.source?.type === 'user' && pcl(pclOutbound(e.source.userId, messages)));
           // 外部 AI app（pico-mcp）卡片按鈕：提議的「記住／不要」、開放寫入的「全部復原」。
           if (Deno.env.get('APRICO_SECRETARY_ENABLED') === 'true' && (await picoAppGateway(e, { authenticated: trialAuthenticated, db: trialDb, reply }))) return;
           // 群組 (Aprico secretary): the OA in a LINE group only answers, never pushes.
@@ -242,8 +247,8 @@ Deno.serve(async (req) => {
               route: Deno.env.get('PICO_ROUTER') !== 'off',
               // 畫圖（付費會員，PICO_DRAW=off 可關）。
               drawKey: Deno.env.get('PICO_DRAW') === 'off' ? '' : Deno.env.get('PICO_OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY') || Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '',
-              push: (to, messages) =>
-                trialLine(trialToken)('/v2/bot/message/push', 'POST', { to, messages }),
+              push: pclPush,
+              heard: (userId: string, text: string) => pcl(pclHeard(userId, text)),
               // 讀圖: the picture a friend sent, fetched from LINE (not stored).
               content: async (id) => {
                 const r = await fetch(`https://api-data.line.me/v2/bot/message/${id}/content`, {
@@ -308,6 +313,8 @@ Deno.serve(async (req) => {
             assistant: handleEvent,
           });
         }),
+      // 收到的訊息記進對話紀錄（放最後，前面的索引才對得上 pending）。
+      ...(trialDb ? payload.events.map((e) => pcl(pclInbound(e))) : []),
     ].map((p, i) =>
       // 記下原因（錯誤訊息＋事件類型，不含使用者內容），下次發生才查得到。
       p.catch((err) => {

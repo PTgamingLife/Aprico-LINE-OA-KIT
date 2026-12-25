@@ -31,6 +31,62 @@ async function api(body) {
   if (!r.ok) throw Error(data.error || '暫時無法連線');
   return data;
 }
+// 皮可對話紀錄總開關（pico-chatlog.ts）：開著才記 1 對 1 私訊，3 天後自動刪；群組不記。
+function ChatLogPanel() {
+  const [state, setState] = useState(null),
+    [busy, setBusy] = useState(false),
+    [note, setNote] = useState('');
+  async function load() {
+    try {
+      setState(await api({ action: 'chatlog_status' }));
+    } catch (e) {
+      setNote(e.message);
+    }
+  }
+  useEffect(() => {
+    load();
+  }, []);
+  async function flip() {
+    const next = !state?.enabled;
+    if (next && !confirm('開啟後，皮可會記錄用戶的私訊對話，3 天後自動刪除。確定開啟？')) return;
+    setBusy(true);
+    setNote('');
+    try {
+      await api({ action: 'chatlog_set', enabled: next });
+      await load();
+      setNote(next ? '已開啟：從現在起記錄私訊。' : '已關閉：不再記錄，已記的 3 天內自動刪除。');
+    } catch (e) {
+      setNote(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="panel chatlog">
+      <h2>皮可對話紀錄（找錯用）</h2>
+      <p className="small">
+        開著時記錄用戶與皮可的 1 對 1 私訊，供每日檢查找出答錯、答不知道、封鎖；3
+        天後自動刪除，群組不記，用戶看不到紀錄。
+      </p>
+      {state ? (
+        <>
+          <p>
+            目前：<strong>{state.enabled ? '開啟中' : '關閉'}</strong>
+            {state.updatedAt &&
+              `（${new Date(state.updatedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })} 更新）`}
+            ・近 3 天紀錄 {state.kept} 筆
+          </p>
+          <button className={state.enabled ? '' : 'primary'} disabled={busy} onClick={flip}>
+            {state.enabled ? '關閉紀錄' : '開啟紀錄'}
+          </button>
+        </>
+      ) : (
+        !note && <p className="small">讀取中…</p>
+      )}
+      {note && <p className="small">{note}</p>}
+    </section>
+  );
+}
 function Admin() {
   const [identity, setIdentity] = useState(null),
     [loading, setLoading] = useState(true),
@@ -573,6 +629,7 @@ function Admin() {
               <p>目前沒有本中心建立的卡片。之前由專員發送的活動不會自動匯入。</p>
             )}
           </section>
+          <ChatLogPanel />
         </>
       )}
       <footer>主要擁有者限定 · 金鑰留在伺服器 · 無 AI 文案費用 · 訊息額度依 LINE 規則</footer>

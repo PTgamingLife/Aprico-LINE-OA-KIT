@@ -146,7 +146,8 @@ function render(me) {
     h('section', { class: 'tg-box' }, h('h2', {}, '自己記 vs 交給皮可'),
       TG_COMPARE.map(([what, self, pico]) => h('div', { class: 'tg-row' }, h('div', {}, h('small', {}, what), self), h('div', {}, h('small', {}, '皮可'), h('b', {}, pico))))),
     plan(me),
-    advanced());
+    advanced(),
+    h('p', { class: 'tg-note' }, '為了找出錯誤、改善皮可，私訊內容最多保留 3 天，之後自動刪除；群組訊息不會留。'));
   const io = new IntersectionObserver((entries) => {
     for (const e of entries) {
       if (!e.isIntersecting) continue;

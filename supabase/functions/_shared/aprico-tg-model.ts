@@ -47,7 +47,7 @@ export function tgGreeting(start: { started?: boolean; trial_until?: string | nu
           ? ['👋 歡迎回來', '你的免費試用已經用過了，成為會員後提醒會準時送到。\n想看看我還能幫你做什麼？']
           : ['👋 很高興認識你', '想先看看我能幫你做什麼？'];
   return [
-    { type: 'text', text: '嗨，我是皮可 🐣 你的 LINE 秘書。\n怕忘的事丟給我，時間到我會傳 LINE 叫你。\n\n現在就試一件：點下面的句子，或用自己的話說。' },
+    { type: 'text', text: '嗨，我是皮可 🐣 你的 LINE 秘書。\n怕忘的事丟給我，時間到我會傳 LINE 叫你。\n\n現在就試一件：點下面的句子，或用自己的話說。\n\n（為了找出錯誤、改善皮可，私訊內容最多保留 3 天，之後自動刪除。）' },
     tgCard(second[0], second[1], button, tgExamples(now)),
   ];
 }
