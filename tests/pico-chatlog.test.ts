@@ -100,5 +100,5 @@ test('pcl: log tables are system tables (never through a user JWT)', () => {
 });
 
 test('pcl: greeting tells new friends about the 3-day log', () => {
-  assert.match(tgGreeting(null, Date.now())[0].text, /私訊內容最多保留 3 天，之後自動刪除/);
+  assert.match(tgGreeting(null, Date.now())[0].text, /私訊對話會另外記一份紀錄，3 天後自動刪除/);
 });

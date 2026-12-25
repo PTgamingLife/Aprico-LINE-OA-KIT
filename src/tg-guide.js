@@ -147,7 +147,7 @@ function render(me) {
       TG_COMPARE.map(([what, self, pico]) => h('div', { class: 'tg-row' }, h('div', {}, h('small', {}, what), self), h('div', {}, h('small', {}, '皮可'), h('b', {}, pico))))),
     plan(me),
     advanced(),
-    h('p', { class: 'tg-note' }, '為了找出錯誤、改善皮可，私訊內容最多保留 3 天，之後自動刪除；群組訊息不會留。'));
+    h('p', { class: 'tg-note' }, '為了找出錯誤、改善皮可，你和皮可的私訊對話會另外記一份紀錄，3 天後自動刪除；你存的行程、待辦、備忘不受影響。群組裡有人說「皮可 加入」後，皮可會替他暫存那個群組的訊息 24 小時（他在會員中心設定的話 7 天），用來整理行程和待辦。'));
   const io = new IntersectionObserver((entries) => {
     for (const e of entries) {
       if (!e.isIntersecting) continue;
