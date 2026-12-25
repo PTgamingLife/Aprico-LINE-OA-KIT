@@ -31,7 +31,7 @@ import { isShortVoice, transcribe, voiceToRecords, voiceUsd } from './aprico-sec
 import { applyStash, STASH_PREFIX, stashCard, stashCardOf, stashKinds, stashRows } from './aprico-sec-stash.ts';
 import { lastPick, pickAsk, pickIds, savePick } from './aprico-sec-pick.ts';
 import { applyNoteEdit, NOTE_EDIT_PREFIX, noteEditAsk, noteEditCard } from './aprico-sec-note-edit.ts';
-import { lmAutoCard, lmChallengeOA } from './lm-challenge-oa.ts';
+import { lmAutoCard, lmChallengeOA, lmSaidCard } from './lm-challenge-oa.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 import { rm1Apply, type Rm1Set, rm1Set } from './aprico-rm1.ts';
 import { RM1_DAY_KINDS, RM1_PREFIX, rm1Like } from './aprico-rm1-model.ts';
@@ -318,7 +318,13 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     if (lm.length) await reply(lm);
     return true;
   }
-  if (event.type === 'message' && event.message?.type === 'text' && deps.aiKey)
+  // 「幫我記到挑戰裡」「這張能放到挑戰嗎」：直接給確認卡，不走聊天、提問或整理（不算則數）。
+  let said: any = null;
+  if (event.type === 'message' && event.message?.type === 'text') {
+    said = await lmSaidCard(deps.db, userId, String(event.message.text ?? ''), { aiKey: deps.aiKey, now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher }).catch(() => null);
+    if (said) return (await reply(said), true);
+  }
+  if (event.type === 'message' && event.message?.type === 'text' && deps.aiKey && said !== false)
     auto = lmAutoCard(deps.db, userId, String(event.message.text ?? ''), { aiKey: deps.aiKey, now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher }).catch(() => null);
   // 未滿 1 分鐘的語音：皮可聽寫成文字，馬上整理成行程或待辦（aprico-sec-voice.ts）。沒額度就不聽寫。
   if (isShortVoice(event)) {

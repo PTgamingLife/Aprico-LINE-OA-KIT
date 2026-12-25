@@ -10,6 +10,9 @@
 // 聊天自動打卡（lmAutoCard）：私訊或群組裡提到進行中挑戰的數字，先免費篩（有進行中挑戰、訊息有數字、
 // 今天還沒確認），符合才請 AI 判斷（記 purpose challenge_auto，扣每月額度，每人每天最多 LM_AUTO_DAILY 次），
 // 判斷是就跳確認卡；按「記進去」等於打卡，只有本人按得動。
+// 直接說要記（lmSaidCard，只有私訊）：「幫我記到挑戰裡」「這張能放到挑戰嗎」一定給確認卡，不走一般聊天。數字從這句
+// 或剛傳的照片描述看得出來就先填好，看不出來就先放每日目標；一樣按了才打卡。卡片出來 10 分鐘內打字說「記進去」，
+// 再給一次同一張卡（pico_users.pico_pick，k = lm）。
 // 「我的挑戰」卡片下方有「看圖表」按鈕（最多 3 個），開 challenge.html；看板 token 由 lm_ch_board_issue 發。
 // 群組挑戰（lmGroupOA）：發起人在群組說「發起挑戰」，草稿整個在群組做（只有發起人按得動），送出後貼招募卡；
 // Aprico 付費會員 24 小時內回「+1」（或按卡上的「+1 參加」）就以「一起挑戰」加入，整組最多 10 人，
@@ -812,32 +815,34 @@ export function lmHasNumber(text: string, units: string[] = []) {
 
 export type LmAutoOpts = { aiKey: string; now: number; fetcher?: typeof fetch; group?: boolean; who?: () => Promise<string> };
 
-/** The confirm card for a message that reports a challenge number, or null (most messages). */
-export async function lmAutoCard(db: any, uid: string, text: string, o: LmAutoOpts): Promise<any | null> {
-  const said = String(text ?? '').trim();
-  if (!/^U[0-9a-f]{32}$/.test(uid) || !said || said.length > 300 || !o.aiKey) return null;
-  if (/^(打卡|發起挑戰|加入挑戰|我的挑戰|取消挑戰)/.test(said) || LM_PLUS1.test(said)) return null;
-  // 免費篩 1：訊息裡有數字（先擋掉大部分訊息，不查資料庫）。
-  if (!lmHasNumber(said)) return null;
-  // 免費篩 2：有進行中、自己要打卡的挑戰，今天還沒確認。
+/** 整句就是固定指令（或「打卡 3」）：由 lmChallengeOA 處理，不跳卡。「我的挑戰是…」這種句子不算指令。 */
+const LM_COMMAND = /^(?:(?:打卡|發起挑戰|加入挑戰|我的挑戰|取消挑戰)[\s!！~～。.]*$|打卡\s*[:：]?\s*[0-9０-９])/;
+/** 判斷最多等多久；太慢就當成沒有。 */
+const LM_JUDGE_MS = 8000;
+
+/** 進行中、自己要打卡、今天還沒確認的挑戰；had 是今天已經記的數字。active 是進行中的總數。 */
+async function lmOpenToday(uid: string, db: any, now: number) {
   const list = await lmMyChallenges(uid, db, ['active'], ['owner', 'partner'], ['accepted']);
-  const today = lmTwDate(o.now);
+  const today = lmTwDate(now);
   const open: any[] = [];
   for (const c of list) {
     const day = lmDaysBetween(c.start_date, today) + 1;
     if (!(day >= 1 && day <= 7)) continue;
     const { data: k } = await db
       .from('lm_challenge_checkins')
-      .select('confirmed_by')
+      .select('value,confirmed_by')
       .eq('challenge_id', c.id)
       .eq('member_id', uid)
       .eq('day_no', day)
       .maybeSingle();
     if (k?.confirmed_by) continue;
-    open.push({ ...c, day });
+    open.push({ ...c, day, had: k?.value ?? null });
   }
-  if (!open.length || !lmHasNumber(said, open.map((c) => String(c.metric_unit ?? '')))) return null;
-  // 每天上限，和額度（沒額度就不問 AI，也不跳卡）。
+  return { open, active: list.length };
+}
+
+/** 請 AI 看這句（和剛傳的照片描述）說的是哪個挑戰、多少；每天有上限，沒額度不問。看不出來就 null。 */
+async function lmJudge(db: any, uid: string, said: string, open: any[], o: LmAutoOpts, more: { photo?: string; asked?: boolean } = {}) {
   const since = new Date(o.now - ((o.now + 8 * 3600000) % 86400000)).toISOString();
   const { count } = await db
     .from('pico_ai_usage')
@@ -850,6 +855,7 @@ export async function lmAutoCard(db: any, uid: string, text: string, o: LmAutoOp
   if (!peek?.allowed) return null;
   const input = JSON.stringify({
     message: said,
+    ...(more.photo ? { photo: more.photo } : {}),
     challenges: open.slice(0, 5).map((c, i) => ({
       index: i,
       goal: c.goal,
@@ -859,7 +865,8 @@ export async function lmAutoCard(db: any, uid: string, text: string, o: LmAutoOp
       direction: c.direction,
     })),
   });
-  const r: any = await claudeText(o.aiKey, { instructions: LM_AUTO_INSTRUCTIONS, input, schema: LM_AUTO_SCHEMA }, 100, o.fetcher ?? fetch).catch(() => null);
+  const instructions = LM_AUTO_INSTRUCTIONS + (more.photo ? LM_PHOTO_INSTRUCTIONS : '') + (more.asked ? LM_ASKED_INSTRUCTIONS : '');
+  const r: any = await claudeText(o.aiKey, { instructions, input, schema: LM_AUTO_SCHEMA }, 100, o.fetcher ?? fetch).catch(() => null);
   if (r?.usage) await logUsage(db, uid, 'challenge_auto', r).catch(() => {});
   let out: any = null;
   try {
@@ -870,16 +877,156 @@ export async function lmAutoCard(db: any, uid: string, text: string, o: LmAutoOp
   const c = Number.isInteger(out?.match) ? open.slice(0, 5)[out.match] : null;
   const v = Number(out?.value);
   if (!c || !Number.isFinite(v) || v < 0 || v > 1e7) return null;
-  const val = Math.round(v * 10) / 10;
-  const unit = String(c.metric_unit ?? '');
-  const who = o.group && o.who ? String((await o.who().catch(() => '')) || '').slice(0, 20) : '';
-  const body = o.group
-    ? `${who ? who + '，' : ''}要把 ${lmNum(val)} ${unit} 記到你的挑戰今天嗎？只有你本人按得動。`
-    : `要把 ${lmNum(val)} ${unit} 記到「${c.goal}」第 ${c.day} 天嗎？\n按「記進去」就等於打卡，確認的人會收到通知。`;
-  return lmCard('📊 要記到挑戰嗎？', body, [
+  return { c, val: Math.round(v * 10) / 10 };
+}
+
+const lmKeepLine = (c: any, val: number) =>
+  c.had == null || Number(c.had) === val ? '' : `\n今天已經記了 ${lmNum(c.had)} ${c.metric_unit ?? ''}，按了會改成 ${lmNum(val)} ${c.metric_unit ?? ''}。`;
+/** 私訊的確認卡：一個挑戰、一個數字。 */
+const lmRecordCard = (uid: string, c: any, val: number) =>
+  lmCard(
+    '📊 要記到挑戰嗎？',
+    `要把 ${lmNum(val)} ${c.metric_unit ?? ''} 記到「${c.goal}」第 ${c.day} 天嗎？${lmKeepLine(c, val)}\n按「記進去」就等於打卡，確認的人會收到通知。`,
+    [
+      { label: '記進去', data: `ak:${c.id}:${val}:${uid}`, primary: true },
+      { label: '不是', data: `an:${uid}` },
+    ],
+  );
+
+/** 剛傳的照片的文字描述（10 分鐘內，aprico-sec-picture.ts 存的）。 */
+async function lmPhoto(db: any, uid: string, now: number) {
+  try {
+    const { data } = await db.from('pico_users').select('pico_photo,pico_photo_until').eq('line_user_id', uid).limit(1).maybeSingle();
+    return data?.pico_photo && Date.parse(data.pico_photo_until ?? '') > now ? String(data.pico_photo).slice(0, 400) : '';
+  } catch {
+    return '';
+  }
+}
+
+/** 記下剛給的卡片，等一下打字說「記進去」時再給一次。v 是 null 表示數字還不知道。 */
+async function lmRemember(db: any, uid: string, c: string | null, v: number | null, now: number) {
+  try {
+    await db
+      .from('pico_users')
+      .update({ pico_pick: { k: 'lm', c, v }, pico_pick_until: new Date(now + LM_SAID_MS).toISOString() })
+      .eq('line_user_id', uid);
+  } catch {
+    // 記不住只是不能打字說「記進去」，按鈕照常。
+  }
+}
+
+/** The confirm card for a message that reports a challenge number, or null (most messages). */
+export async function lmAutoCard(db: any, uid: string, text: string, o: LmAutoOpts): Promise<any | null> {
+  const said = String(text ?? '').trim();
+  if (!/^U[0-9a-f]{32}$/.test(uid) || !said || said.length > 300 || !o.aiKey) return null;
+  if (LM_COMMAND.test(said) || LM_PLUS1.test(said)) return null;
+  // 免費篩 1：訊息裡有數字（先擋掉大部分訊息，不查資料庫）。
+  if (!lmHasNumber(said)) return null;
+  // 免費篩 2：有進行中、自己要打卡的挑戰，今天還沒確認。
+  const { open } = await lmOpenToday(uid, db, o.now);
+  if (!open.length || !lmHasNumber(said, open.map((c) => String(c.metric_unit ?? '')))) return null;
+  const hit = await lmJudge(db, uid, said, open, o);
+  if (!hit) return null;
+  const { c, val } = hit;
+  if (!o.group) {
+    await lmRemember(db, uid, c.id, val, o.now);
+    return lmRecordCard(uid, c, val);
+  }
+  const who = o.who ? String((await o.who().catch(() => '')) || '').slice(0, 20) : '';
+  return lmCard('📊 要記到挑戰嗎？', `${who ? who + '，' : ''}要把 ${lmNum(val)} ${c.metric_unit ?? ''} 記到你的挑戰今天嗎？只有你本人按得動。`, [
     { label: '記進去', data: `ak:${c.id}:${val}:${uid}`, primary: true },
     { label: '不是', data: `an:${uid}` },
   ]);
+}
+
+// ---------- 直接說要記到挑戰（私訊） ----------
+const LM_SAID_MS = 10 * 60 * 1000;
+const LM_PHOTO_INSTRUCTIONS =
+  ' photo describes a picture the user sent a moment ago. The message may point at it (「這就是五位」「這張」): then it reports ' +
+  'today\'s progress. Take a number from photo only when photo itself states that amount; never count or estimate from it.';
+const LM_ASKED_INSTRUCTIONS =
+  ' Here the user is asking to record today\'s progress on a challenge now, possibly worded as a question (「這張能放到挑戰嗎」), so a ' +
+  'question is fine. When no amount is stated anywhere, match is -1.';
+/** 「記到挑戰」「丟進挑戰」「放到我的挑戰裡」。「把小明加進挑戰」是要邀人，不算；「這個加到挑戰」才算。 */
+const LM_SAID_PUT = /(?:記錄?|紀錄|登記|登錄|丟|放|(?<=(?:這|今天|數字|進度).{0,12})加|算|寫|填|存|更新|傳|貼|上傳)(?:一下|起來)?(?:到|進去?|在)(?:我的?|這個|那個|今天的?|人脈|健康|資產|專長|7\s*天|七天|的|\s)*挑戰/;
+/** 「挑戰幫我記一下」「幫我打卡」「這算打卡嗎」。 */
+const LM_SAID_LOG = /挑戰(?:裡面?|的)?[\s，,]*(?:也|要|請|幫我|幫忙)*(?:記錄?|紀錄|登記|打卡)(?:一下|起來|進去)?[\s，,]*(?:嗎|吧|了|喔)?[\s?？!！。.~～]*$|^(?:請|麻煩)?幫我(?:今天)?(?:的)?打卡(?:一下)?[\s0-9零〇一二兩三四五六七八九十百]*[個次人分鐘步公里杯頁]*(?:嗎|吧|了)?[\s?？!！。.~～]*$|(?:這|那)(?:個|張|些|樣)?(?:可以|能|也|就)*算(?:是)?(?:打卡|挑戰)/;
+/** 「我的挑戰是…這就是五位」「挑戰完成 5 個」：要有數字才算。 */
+const LM_SAID_DONE = /這(?:樣|些|張)?就(?:是|有|算)|達成|完成|做到/;
+/** 在問做法、說別天、取消、提醒，或在講群組、分享：照平常處理。 */
+const LM_SAID_NOT = /怎麼|怎樣|如何|為什麼|為何|什麼|哪|多少|幾點|誰|何時|發起|取消|不要|不用|不想|沒|停止|別[記放丟算]|提醒|明天|後天|昨天|前天|下週|下周|下禮拜|[週周]末|之後|以後|每天都|自動|群/;
+/** 卡片剛出來時打字說「記進去」。 */
+const LM_SAID_YES = /^(?:好|對|是|請|幫我|[，,\s])*(?:記|放|丟|加|算|記錄|紀錄)(?:進去|上去)(?:吧|了|喔|啊)?[\s!！。.~～]*$/;
+
+/** 這句是不是要記到挑戰（免費判斷）：ask 是直接說要記；done 是說做到了多少（還要 AI 看得出數字）；都不是就 null。 */
+export function lmSaidRecord(text: string): 'ask' | 'done' | null {
+  const t = String(text ?? '').trim();
+  if (t.length < 4 || t.length > 60 || /https?:\/\//i.test(t) || LM_COMMAND.test(t) || LM_SAID_NOT.test(t)) return null;
+  if (LM_SAID_PUT.test(t) || LM_SAID_LOG.test(t)) return 'ask';
+  return /挑戰/.test(t) && LM_SAID_DONE.test(t) && lmHasNumber(t) ? 'done' : null;
+}
+
+/** 數字不知道時的卡：先放每日目標，可以改用「打卡 數字」。「最多」型的目標不能先填，只請他打數字。 */
+function lmTargetCard(uid: string, open: any[]) {
+  const how = '數字不一樣的話，直接打「打卡 數字」，例如「打卡 3」。';
+  const show = open.slice(0, 3);
+  const can = show.filter((c) => c.direction !== 'down' && Number(c.daily_target) > 0);
+  if (!can.length)
+    return lmCard('📊 要記到挑戰嗎？', `可以，告訴我今天的數字就好：打「打卡 數字」，例如「打卡 3」。\n${show.map((c) => `・${String(c.goal).slice(0, 40)}（第 ${c.day} 天）`).join('\n')}`);
+  const val = (c: any) => Math.round(Number(c.daily_target) * 10) / 10;
+  if (show.length === 1) {
+    const c = can[0];
+    return lmCard(
+      '📊 要記到挑戰嗎？',
+      `要把 ${lmNum(val(c))} ${c.metric_unit ?? ''} 記到「${c.goal}」第 ${c.day} 天嗎？${lmKeepLine(c, val(c))}\n這是每日目標，我還不確定你今天的數字。${how}\n按「記進去」就等於打卡，確認的人會收到通知。`,
+      [
+        { label: '記進去', data: `ak:${c.id}:${val(c)}:${uid}`, primary: true },
+        { label: '不是', data: `an:${uid}` },
+      ],
+    );
+  }
+  const lines = show.map((c, i) => `${i + 1}. ${String(c.goal).slice(0, 40)}（第 ${c.day} 天）${can.includes(c) ? `：${lmNum(val(c))} ${c.metric_unit ?? ''}${lmKeepLine(c, val(c))}` : ''}`);
+  return lmCard('📊 要記到哪個挑戰？', `${lines.join('\n')}\n\n數字是每日目標，我還不確定你今天的數字。${how}\n按了就等於打卡，確認的人會收到通知。`, [
+    ...show.flatMap((c, i) => (can.includes(c) ? [{ label: `${i + 1}. 記 ${lmNum(val(c))} ${c.metric_unit ?? ''}`, data: `ak:${c.id}:${val(c)}:${uid}`, primary: true }] : [])),
+    { label: '不是', data: `an:${uid}` },
+  ]);
+}
+
+/**
+ * 私訊直接說要記到挑戰（「幫我記到挑戰裡」「這張能放到挑戰嗎」「我的挑戰是…這就是五位」），或卡片剛出來時打字說「記進去」：
+ * 回確認卡（或說明為什麼不能記），按了才打卡。不是這種句子就 null，照平常處理；false 是已經問過 AI、不是在回報
+ * （「挑戰完成三天了」），照平常處理，也不用再問一次（lmAutoCard）。
+ */
+export async function lmSaidCard(db: any, uid: string, text: string, o: LmAutoOpts): Promise<any | null | false> {
+  const said = String(text ?? '').trim().replace(/^皮可[\s,，:：、!！~～]*/, '');
+  const yes = said.length <= 12 && LM_SAID_YES.test(said);
+  const kind = yes ? 'ask' : lmSaidRecord(said);
+  if (!kind) return null;
+  let last: any = null;
+  if (yes) {
+    const { data } = await db.from('pico_users').select('pico_pick,pico_pick_until').eq('line_user_id', uid).limit(1).maybeSingle();
+    if (data?.pico_pick?.k !== 'lm' || !(Date.parse(data.pico_pick_until ?? '') > o.now)) return null;
+    last = data.pico_pick;
+  }
+  const { open, active } = await lmOpenToday(uid, db, o.now);
+  if (kind === 'done' && !open.length) return null;
+  if (!active) return lmText('你現在沒有進行中的挑戰。打「發起挑戰」開始一個，或打「我的挑戰」看等待中的邀請。');
+  if (!open.length) return lmText('今天沒有可以再記的挑戰：可能今天的已經確認過，或挑戰還沒開始。打「我的挑戰」看進度。');
+  const known = last?.c ? open.find((c) => c.id === last.c) : null;
+  if (known && Number.isFinite(last.v) && last.v !== null) return lmRecordCard(uid, known, Number(last.v));
+  const photo = yes ? '' : await lmPhoto(db, uid, o.now);
+  let hit: any = null;
+  if (!yes && o.aiKey && (photo || lmHasNumber(said, open.map((c) => String(c.metric_unit ?? ''))))) {
+    let timer: any;
+    hit = await Promise.race([
+      lmJudge(db, uid, said, open, o, { photo, asked: true }).catch(() => null),
+      new Promise((ok) => (timer = setTimeout(() => ok(null), LM_JUDGE_MS))),
+    ]);
+    clearTimeout(timer);
+  }
+  if (!hit && kind === 'done') return false;
+  await lmRemember(db, uid, hit?.c.id ?? null, hit?.val ?? null, o.now);
+  return hit ? lmRecordCard(uid, hit.c, hit.val) : lmTargetCard(uid, open);
 }
 
 /** 確認卡的按鈕（私訊和群組都用這個）：只有卡片上的本人按得動。 */
