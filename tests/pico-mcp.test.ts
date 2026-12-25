@@ -58,7 +58,7 @@ function fakeDb(tables: Record<string, any[]>) {
     };
     return q;
   };
-  const rpc = async (name: string, args: any) => (rpcCalls.push([name, args]), { data: name === 'pico_recall' ? [{ ref: 'e1', body: '行程 2026-12-20 看牙醫' }] : null, error: null });
+  const rpc = async (name: string, args: any) => (rpcCalls.push([name, args]), { data: name === 'pico_recall' ? [{ ref: 'e1', body: '行程 2026-12-20 看牙醫' }] : name === 'pico_scope_entities' ? [{ kind: 'topic', name: '耳穴班' }] : null, error: null });
   return { db: { from, rpc }, tables, rpcCalls };
 }
 
@@ -133,10 +133,15 @@ test('pico-mcp：註冊 → 授權（LINE 登入）→ 換 token（PKCE）→ �
   const recall = rpcCalls.find((c) => c[0] === 'pico_recall')[1];
   assert.equal(recall.p_user, U);
   assert.deepEqual([recall.p_event_kinds, recall.p_layers, recall.p_health, recall.p_messages], [[], ['L0', 'L1'], false, false]);
+  // 畫像只留開放範圍裡出現過的名稱。
+  tables.pico_profile = [{ line_user_id: U, people: [{ name: '小明' }], topics: [{ name: '耳穴班' }, { name: '看牙醫' }], recent: [{ name: '心情不好' }], hours: {} }];
+  const again = await (await call({ jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name: 'pico_search', arguments: { query: '最近' } } })).json();
+  assert.deepEqual(JSON.parse(again.result.content[0].text).profile, { people: [], topics: ['耳穴班'], hours: {}, recent: [] });
+  assert.deepEqual(rpcCalls.filter((c) => c[0] === 'pico_scope_entities').at(-1)[1], { p_user: U, p_scopes: ['memory'] });
   // Only memory was granted: no agenda.
   const ag = await (await call({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'pico_agenda', arguments: {} } })).json();
   assert.equal(ag.result.isError, true);
-  assert.deepEqual(tables.pico_access_log.map((l) => [l.action, l.line_user_id]), [['pico_search', U], ['pico_agenda', U]]);
+  assert.deepEqual(tables.pico_access_log.map((l) => [l.action, l.line_user_id]), [['pico_search', U], ['pico_search', U], ['pico_agenda', U]]);
 
   // Refresh rotates both tokens; the old access token stops working.
   const t2 = await (await token(form({ grant_type: 'refresh_token', refresh_token: t.refresh_token, client_id: reg.client_id }), d)).json();

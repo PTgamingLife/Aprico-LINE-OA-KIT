@@ -229,6 +229,18 @@ begin
   execute 'set local role pico_app';
   checks := checks + 14;
 
+  -- 4c-2. 外部 AI 沒開「生活、私人」（p_layers 沒有 L2）就讀不到生活類記憶；開了才讀得到；皮可自己讀不受影響。
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '', true);
+  insert into pico.pico_memories (line_user_id, category, topic, fact) values (a, '家庭', 'zz生活', 'zz生活');
+  select count(*) into n from pico.pico_recall(a, 'zz生活', array['zz生活'], null, 20, 0.5, '{}', array['L0', 'L1'], false, false, true);
+  if n <> 0 then raise exception 'FAIL life memory readable without memory_life'; end if;
+  select count(*) into n from pico.pico_recall(a, 'zz生活', array['zz生活'], null, 20, 0.5, '{}', array['L2'], false, false, false);
+  if n <> 1 then raise exception 'FAIL life memory hidden with memory_life'; end if;
+  select count(*) into n from pico.pico_recall(a, 'zz生活', array['zz生活'], null);
+  if n <> 1 then raise exception 'FAIL life memory hidden from the secretary'; end if;
+  checks := checks + 3;
+
   -- 4d. 群組的大腦範圍：預設不讀；開哪一項只給那一項的主題；只看本人、這個群組；人名不給；別人改不到。
   execute 'reset role';
   perform set_config('request.jwt.claims', '', true);
