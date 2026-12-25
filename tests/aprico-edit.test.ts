@@ -55,7 +55,7 @@ function fakeDb(tables: Record<string, any[]>, take: () => any) {
   };
   return { db: { from, rpc }, calls };
 }
-const ai = (payloads: any[]) => async () =>
+const ai = (payloads: any[]) => async (_u?: any, _i?: any) =>
   new Response(JSON.stringify({ model: 'm', id: 'm', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(payloads.shift()) }] }));
 const msg = (text: string) => ({ type: 'message', replyToken: 'r', source: { type: 'user', userId: U }, message: { type: 'text', text } });
 const NOW = Date.parse('2026-12-05T11:45:00Z'); // 19:45 in Taipei
@@ -409,4 +409,37 @@ test('清單挑幾筆: the delete card is numbered too; 「只刪 3」 keeps the
   tables.pico_users[0].pico_pick_until = '2026-12-05T10:00:00Z';
   const { lastPick } = await import('../supabase/functions/_shared/aprico-sec-pick.ts');
   assert.equal(await lastPick(deps.db, U, NOW), null);
+});
+
+test('照片後把對話記進挑戰：每一句都回確認卡，不走聊天、不存成待整理；其他追問照舊', async () => {
+  const { tables, payloads, deps, sent } = setup();
+  const CH = '11111111-2222-3333-4444-555555555555';
+  tables.lm_challenge_members = [{ challenge_id: CH, member_id: U, role: 'owner', status: 'accepted' }];
+  tables.lm_challenges = [{ id: CH, goal: '每天跟五位朋友打招呼', metric_name: '打招呼人數', metric_unit: '人', daily_target: 5, direction: 'up', start_date: '2026-12-05', end_date: '2026-12-11', status: 'active' }];
+  Object.assign(tables.pico_users[0], { pico_photo: '手機聊天列表的截圖。', pico_photo_until: '2026-12-05T11:50:00Z' });
+  const say = async (text: string, ...ais: any[]) => {
+    payloads.push(...ais);
+    sent.length = 0;
+    await secretaryGateway(msg(text), deps);
+    assert.equal(payloads.length, 0, `${text}：AI 次數`);
+    return [...sent];
+  };
+  const no = { match: -1, value: 0 };
+  const card = `lm_ch=ak:${CH}:5:${U}`;
+  for (const [text, ...ais] of [['這張能放到挑戰嗎？', no], ['記進去'], ['我的挑戰是每天問候五位 這就是五位', { match: 0, value: 5 }], ['幫我記到挑戰裡', no]] as [string, ...any[]][]) {
+    const out = await say(text, ...ais);
+    assert.equal(out.length, 1, text);
+    assert.equal(buttons(out[0])[0].data, card, text);
+  }
+  assert.equal((tables.pico_messages ?? []).length, 0);
+  assert.equal((tables.lm_challenge_checkins ?? []).length, 0);
+  // 照片追問照舊走聊天，帶著照片
+  const chat = await say('這是什麼畫面？', { ...pico({}, 'chat'), reply: '是聊天列表喔！' });
+  assert.match(JSON.stringify(chat), /是聊天列表喔/);
+  // 平常話裡的數字照舊：聊天回覆後面多一張卡
+  tables.pico_users[0].pico_photo_until = null;
+  deps.fetcher = async (_u: any, init: any) => ai([JSON.parse(init.body).system.startsWith('You read one LINE message') ? { match: 0, value: 4 } : { ...pico({}, 'chat'), reply: '好棒！' }])();
+  const both = await say('今天跟四個人打招呼了');
+  assert.equal(both.length, 2);
+  assert.equal(buttons(both[1])[0].data, `lm_ch=ak:${CH}:4:${U}`);
 });
