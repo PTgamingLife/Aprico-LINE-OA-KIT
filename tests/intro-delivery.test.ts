@@ -1,3 +1,4 @@
+import { pclEnabled, pclHeard, pclInbound, pclOutbound, pclWriter } from '../supabase/functions/_shared/pico-chatlog.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -186,6 +187,11 @@ test('LINE receives 503 rather than a success acknowledgement if follow persiste
     'broadcastGateway',
     'introFollowGateway',
     'processIntroJob',
+    'pclEnabled',
+    'pclHeard',
+    'pclInbound',
+    'pclOutbound',
+    'pclWriter',
     code,
   )(
     {
@@ -206,6 +212,11 @@ test('LINE receives 503 rather than a success acknowledgement if follow persiste
     async () => {
       throw Error('must not send');
     },
+    pclEnabled,
+    pclHeard,
+    pclInbound,
+    pclOutbound,
+    pclWriter,
   );
   const result = await handler(
     new Request('https://fixture.invalid', {
