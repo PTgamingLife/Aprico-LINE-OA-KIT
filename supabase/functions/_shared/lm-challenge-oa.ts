@@ -892,8 +892,13 @@ export async function lmAutoTap(p: string, presser: string, db: any, deps: LmDep
 }
 
 // ---------- 群組挑戰（群組發起，+1 加入） ----------
-/** 群組裡的「+1」（半形、全形都算）。 */
-export const LM_PLUS1 = /^[+＋]\s*[1１]$/;
+/**
+ * 群組裡要參加挑戰的說法（半形、全形都算），整句都是才算，後面可以有標點或表情：
+ * 一定要有 +1：「+1」「我 +1」「+1 參加」「+1 我要加入」「參加 +1」。
+ * 「便當 +1」「+1 杯」「+1 報名」「我要參加」這種可能在講別的事，不算。
+ */
+export const LM_PLUS1 =
+  /^(?:(?:算?我|我要)?\s*[+＋]\s*[1１](?:\s*[，,]?\s*(?:我?要)?(?:參加|加入)(?:這個)?(?:挑戰)?)?|(?:我?要)?(?:參加|加入)(?:(?:這個)?挑戰)?\s*[+＋]\s*[1１])[喔啊囉唷]?[\s!！~～。.\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]*$/u;
 export type LmGroupDeps = LmDeps & { gid: string; who: () => Promise<string> };
 const LM_GROUP_KEYS = /^(cat:|regen$|use$|d:|send$|cancel$)/;
 const LM_NOT_YOURS = () => lmText('這個按鈕是發起人的，其他人按不了喔。');
