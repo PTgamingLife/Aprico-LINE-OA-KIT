@@ -312,7 +312,7 @@ test('群組裡開始的草稿，私訊打字不會接上；「+1」不會被當
   w.tables.lm_ch_drafts.push({ user_id: ME, step: 'goal', data: { group: 'C' + '1'.repeat(32), category: 'health' }, expires_at: new Date(NOW + 600000).toISOString() });
   assert.equal(await w.say('每天走路'), null);
   assert.equal(w.calls.length, 0);
-  assert.equal(await lmAutoCard(w.db, ME, '+1', { aiKey: 'k', now: NOW, fetcher: w.fetcher }), null);
+  for (const t of ['+1', '+1 參加']) assert.equal(await lmAutoCard(w.db, ME, t, { aiKey: 'k', now: NOW, fetcher: w.fetcher }), null);
   assert.equal(w.calls.length, 0);
 });
 
@@ -369,7 +369,7 @@ test('草稿階段說別的事：交回原本的功能，草稿不動，不扣�
   assert.equal(w.draft().expires_at, expires, '聊別的不延長草稿');
   assert.deepEqual(w.tables.pico_ai_usage.filter((u) => u.purpose === 'route').map((u) => u.line_user_id), [null]);
   // 指令、回應、提醒、網址、「+1」、標別人：連 AI 都不問
-  for (const t of ['行事曆', '待辦', '整理', '好', '謝謝', '改備忘 A改成B', '明天早上9點提醒我回電', '看這個 https://a.b/c', '+1', '👍👍']) assert.equal(await w.say(t), null, t);
+  for (const t of ['行事曆', '待辦', '整理', '好', '謝謝', '改備忘 A改成B', '明天早上9點提醒我回電', '看這個 https://a.b/c', '+1', '+1 參加', '👍👍']) assert.equal(await w.say(t), null, t);
   assert.equal(w.ai(), 1);
   assert.equal(lmMaybeEdit('不要跑步', { message: { mention: { mentionees: [{ type: 'user', userId: F1 }] } } }), false);
   assert.equal(lmMaybeEdit('不要跑步', { message: { mention: { mentionees: [{ type: 'user', isSelf: true }] } } }), true);

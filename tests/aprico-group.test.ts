@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 (globalThis as any).Deno ??= { env: { get: () => undefined } };
 import { GROUP_CLEAR_POSTBACK, GROUP_HELLO, groupGateway } from '../supabase/functions/_shared/aprico-sec-group.ts';
+import { LM_PLUS1 } from '../supabase/functions/_shared/lm-challenge-oa.ts';
 import { groupCleanup, groupRows, groupTick } from '../supabase/functions/_shared/aprico-sec-group-digest.ts';
 import { memberAction } from '../supabase/functions/_shared/aprico-member.ts';
 import { shareAction } from '../supabase/functions/_shared/aprico-sec-share.ts';
@@ -434,6 +435,58 @@ test('群組挑戰：發起人在群組做草稿（別人按不了），送出�
   const n = sent.length;
   await groupGateway(said(V, '+1'), deps);
   assert.equal(sent.length, n);
+});
+
+test('群組 +1 的說法：「+1 參加」這類也能加入；聊別的事不算；沒有招募中的挑戰就不回', async () => {
+  const yes = ['+1', '＋１', '+1!', '我+1', '算我 +1', '+1 參加', '+1參加', '＋1 參加！', '+1 參加 🙋🏻‍♀️', '+1 加入', '+1 我要參加', '+1，我要加入', '+1 參加挑戰', '參加 +1', '我要參加+1'];
+  const no = ['便當 +1', '+1 杯', '+1杯', '+10', '+1 0', '1', '+1 +1', '+1 報名', '+1 參加電影', '+1 不參加', '+1 參加嗎', '+1 參加？', '我要參加', '參加', '我要加入', '我要參加挑戰', '加入挑戰', '電影我 +1', '你要參加挑戰嗎', '不要參加挑戰', '大家快來參加挑戰', '他 +1 參加'];
+  for (const t of yes) assert.equal(LM_PLUS1.test(t), true, t);
+  for (const t of no) assert.equal(LM_PLUS1.test(t), false, t);
+
+  const { tables, sent, deps } = setup();
+  const CH = '2'.repeat(8) + '-2222-2222-2222-' + '2'.repeat(12);
+  tables.lm_ch_drafts = [];
+  tables.lm_challenges = [];
+  const calls: any[] = [];
+  let error = '';
+  deps.fetcher = (async (url: string, init: any) => {
+    calls.push(JSON.parse(init.body));
+    return error ? Response.json({ error }, { status: 400 }) : Response.json({ challenge_id: CH, status: 'active', day_no: 1, count: 6 });
+  }) as any;
+  // 這個群組沒有招募中的挑戰（別的群組有）：不回、不呼叫。
+  tables.lm_challenges.push({ id: CH, goal: '早睡', status: 'active', created_at: new Date(NOW).toISOString(), group_id: 'C' + 'e'.repeat(32) });
+  await groupGateway(said(V, '+1 參加'), deps);
+  assert.deepEqual([sent.length, calls.length], [0, 0]);
+  // 挑戰已經開始，但還在 24 小時內：照樣加入。
+  tables.lm_challenges[0].group_id = G;
+  await groupGateway(said(V, '+1 參加'), deps);
+  assert.deepEqual([calls[0].action, calls[0].challenge_id, calls[0].member], ['group_join', CH, V]);
+  assert.match(sent.at(-1).text, /✅ 小華 加入「早睡」（目前 6\/10 人）/);
+  // 加不進去都要回原因。
+  for (const [code, why] of [
+    ['not_paid', /要是 Aprico 付費會員/],
+    ['already_in', /已經在挑戰裡了/],
+    ['owner', /你是發起人/],
+    ['full', /已經 10 人/],
+    ['add_closed', /已經超過 24 小時/],
+    ['db', /暫時加不進去/],
+  ] as [string, RegExp][]) {
+    error = code;
+    const n = sent.length;
+    await groupGateway(said(V, '+1 參加'), deps);
+    assert.equal(sent.length, n + 1, code);
+    assert.match(sent.at(-1).text, why);
+  }
+  // 聊別的事的 +1：不加入。
+  const n = calls.length;
+  await groupGateway(said(V, '便當 +1'), deps);
+  await groupGateway(said(V, '+1 杯'), deps);
+  assert.equal(calls.filter((c) => c.action === 'group_join').length, n);
+  // 過了 24 小時：不回。
+  tables.lm_challenges[0].created_at = new Date(NOW - 25 * 3600000).toISOString();
+  const m = sent.length;
+  await groupGateway(said(V, '+1 參加'), deps);
+  assert.deepEqual([sent.length, calls.length], [m, n]);
 });
 
 test('群組整理：別人的挑戰回報不收進我的待辦備忘（別人的「打卡」不給 AI、規則寫明）；我自己說的標 mine', async () => {
