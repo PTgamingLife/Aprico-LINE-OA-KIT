@@ -374,6 +374,21 @@ test('會員中心 👥 群組：「有人退群就清掉他的訊息」預設�
   assert.equal((await call({ action: 'sec_group_save', id: g.id, calendar: true })).groups[0].leftclear, true);
 });
 
+test('會員中心 👥 群組：可以讀的大腦範圍預設全不開，只收四種；舊頁面沒送就不動', async () => {
+  const { tables, dbFor, deps } = setup();
+  await groupGateway(said(U, '皮可 加入'), deps);
+  await groupGateway(said(V, '皮可 加入'), deps);
+  const call = async (b: any) => (await (await memberAction(b, dbFor(U), U, (d: unknown, status = 200) => Response.json(d, { status }))).json());
+  const g = (await call({ action: 'sec_groups' })).groups[0];
+  assert.deepEqual(g.brain, []);
+  assert.deepEqual((await call({ action: 'sec_group_save', id: g.id, brain: ['health', 'vault', 'agenda', 'agenda'] })).groups[0].brain, ['agenda', 'health']);
+  assert.deepEqual((await call({ action: 'sec_group_save', id: g.id })).groups[0].brain, ['agenda', 'health']);
+  assert.deepEqual((await call({ action: 'sec_group_save', id: g.id, brain: [] })).groups[0].brain, []);
+  const v = tables.pico_group_members.find((m) => m.line_user_id === V);
+  assert.equal((await call({ action: 'sec_group_save', id: v.id, brain: ['agenda'] })).error, '找不到這個群組');
+  assert.equal(v.pico_scopes, undefined);
+});
+
 test('群組挑戰：發起人在群組做草稿（別人按不了），送出貼招募卡；付費會員 +1 加入，非會員被告知', async () => {
   const { tables, sent, deps } = setup();
   tables.lm_ch_drafts = [];
@@ -549,9 +564,9 @@ test('群組挑戰草稿的口語修改：只聽發起人的；跟別人聊天�
   await groupGateway(said(U, '皮可 不要跑步'), deps);
   assert.deepEqual(drafts.at(-1).edits, ['每天 20 分鐘就好', '不要跑步']);
   await groupGateway(tap(U, 'lm_ch=regen'), deps);
-  // 寫草稿、修改、重新產生都不帶發起人的 ID（lm-challenge-ai 靠它讀大腦）。
+  // 寫草稿、修改、重新產生都不帶 user_id（那會讀整個大腦），只說是誰、哪個群組。
   assert.equal(drafts.length, 4);
-  for (const d of drafts) assert.doesNotMatch(JSON.stringify(d), new RegExp(U));
+  for (const d of drafts) assert.deepEqual([d.user_id, d.group_brain], [undefined, { user: U, group: G }]);
   assert.match(JSON.stringify(sent.at(-1)), /每天 20 分鐘就好／不要跑步/);
   // 「皮可 說明」這些指令照舊，不問 AI
   const before = asks;

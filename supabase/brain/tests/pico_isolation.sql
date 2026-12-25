@@ -229,6 +229,54 @@ begin
   execute 'set local role pico_app';
   checks := checks + 14;
 
+  -- 4d. 群組的大腦範圍：預設不讀；開哪一項只給那一項的主題；只看本人、這個群組；人名不給；別人改不到。
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '', true);
+  if public.lm_group_brain(b, g) is not null then raise exception 'FAIL group brain readable by default'; end if;
+  insert into public.line_oa_kit_subscriptions (line_subject, status, started_on, paid_until, source) values (b, 'active', current_date, current_date + 30, 'manual');
+  insert into pico.pico_memories (line_user_id, category, topic, fact) values (b, '心情', 'b', 'life'), (b, '健康', 'b', 'health');
+  insert into pico.pico_entities (line_user_id, kind, name) values
+    (b, 'topic', 'T行程'), (b, 'topic', 'T工作'), (b, 'topic', 'T心情'), (b, 'topic', 'T健康'), (b, 'topic', 'T聊天'), (b, 'topic', '和小B吃飯');
+  insert into pico.pico_relations (line_user_id, src_entity, dst_kind, dst_id)
+    select b, e.id, x.k, x.i from (values
+      ('T行程', 'event', evb), ('和小B吃飯', 'event', evb),
+      ('T工作', 'memory', (select id from pico.pico_memories where line_user_id = b and category = '工作')),
+      ('T心情', 'memory', (select id from pico.pico_memories where line_user_id = b and category = '心情')),
+      ('T健康', 'memory', (select id from pico.pico_memories where line_user_id = b and category = '健康')),
+      ('T聊天', 'message', (select id from pico.pico_messages where line_user_id = b))) x(n, k, i)
+    join pico.pico_entities e on e.line_user_id = b and e.name = x.n;
+  if public.lm_group_brain(b, g) is not null then raise exception 'FAIL group brain readable with nothing opened'; end if;
+  for t, bad in select * from (values ('agenda', 'T行程'), ('memory', 'T工作'), ('memory_life', 'T心情'), ('health', 'T健康')) x loop
+    update pico.pico_group_members set pico_scopes = array[t] where group_id = g and line_user_id = b;
+    res := public.lm_group_brain(b, g);
+    if res is distinct from jsonb_build_object('topics', jsonb_build_array(bad)) then raise exception 'FAIL group brain scope %: %', t, res; end if;
+    checks := checks + 1;
+  end loop;
+  update pico.pico_group_members set pico_scopes = '{agenda,memory,memory_life,health}' where group_id = g and line_user_id = b;
+  if public.lm_group_brain(b, 'C' || repeat('e', 32)) is not null then raise exception 'FAIL group brain read for another group'; end if;
+  if public.lm_group_brain(a, g) is not null then raise exception 'FAIL group brain read for a non-member'; end if;
+  update public.line_oa_kit_subscriptions set paid_until = current_date - 2 where line_subject = b;
+  if public.lm_group_brain(b, g) is not null then raise exception 'FAIL group brain read after membership ended'; end if;
+  begin
+    update pico.pico_group_members set pico_scopes = '{vault}' where group_id = g and line_user_id = b;
+    raise exception 'FAIL unknown group scope accepted';
+  exception when check_violation then null; end;
+  perform set_config('request.jwt.claims', json_build_object('role', 'pico_app', 'line_user_id', a)::text, true);
+  execute 'set local role pico_app';
+  with x as (update pico.pico_group_members set pico_scopes = '{}' where line_user_id = b returning 1) select count(*) into n from x;
+  if n <> 0 then raise exception 'FAIL A changed B group scopes'; end if;
+  begin
+    perform public.lm_group_brain(b, g);
+    raise exception 'FAIL pico_app can call lm_group_brain';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform * from pico.pico_scope_entities(b, '{agenda}');
+    raise exception 'FAIL A listed B entities';
+  exception when raise_exception then
+    if sqlerrm <> 'pico_not_you' then raise; end if;
+  end;
+  checks := checks + 9;
+
   -- 5. As A, own rows are visible (policies are not simply deny-all).
   select count(*) into n from pico.pico_events;
   if n <> 1 then raise exception 'FAIL A sees % own events, expected 1', n; end if;

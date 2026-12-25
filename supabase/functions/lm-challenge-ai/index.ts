@@ -4,8 +4,10 @@
 // 讓皮可秘書把草稿的 AI 費用記進每月額度（lm-challenge-oa.ts）。部署：
 // supabase functions deploy lm-challenge-ai --project-ref pcqdwmxlsvfsaofmzcrx --no-verify-jwt
 // 修改草稿：body 可帶 edits（說過的每一次修改，由舊到新）和 prev（目前的草稿），規則在 edit.ts；沒帶就和以前一樣。
+// 群組草稿：body 帶 group_brain（誰、哪個群組）而不是 user_id，只讀本人對這個群組開放的主題，規則在 group.ts。
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { lmEditAsk, lmEditFormat, lmEditText, LM_EDIT_SYSTEM } from "./edit.ts";
+import { LM_GROUP_SYSTEM, lmGroupAsk, lmGroupClean, lmGroupText } from "./group.ts";
 
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANTHROPIC_KEY = Deno.env.get("ANTHROPIC_API_KEY")!;
@@ -144,8 +146,15 @@ Deno.serve(async (req: Request) => {
   if (!goal) return json({ error: "need goal" }, 400);
 
   const ask = lmEditAsk(body);
+  const group = lmGroupAsk(body);
   let brain: unknown = null;
-  if (userId) {
+  if (group) {
+    // 範圍由資料庫查本人的設定；沒開放、沒加入、查不到都是 null。
+    if (group.user) {
+      const { data, error } = await db.rpc("lm_group_brain", { p_user: group.user, p_group: group.group });
+      if (!error) brain = data;
+    }
+  } else if (userId) {
     const { data, error } = await db.rpc("lm_brain_context", { p_user: userId, p_category: category });
     if (!error) brain = data;
   }
@@ -154,7 +163,7 @@ Deno.serve(async (req: Request) => {
     `類別: ${cat.label}`,
     `這個類別的基礎設計:\n${cat.guide}`,
     `使用者的目標 (資料): <goal>${goal}</goal>`,
-    `大腦摘要 (資料): <brain>${JSON.stringify(brain ?? {})}</brain>`,
+    ...(group ? lmGroupText(brain) : [`大腦摘要 (資料): <brain>${JSON.stringify(brain ?? {})}</brain>`]),
     ...(ask ? lmEditText(ask) : []),
   ].join("\n\n");
 
@@ -171,7 +180,7 @@ Deno.serve(async (req: Request) => {
       body: JSON.stringify({
         model: MODEL,
         max_tokens: 4000,
-        system: ask ? SYSTEM + "\n" + LM_EDIT_SYSTEM : SYSTEM,
+        system: SYSTEM + (group ? "\n" + LM_GROUP_SYSTEM : "") + (ask ? "\n" + LM_EDIT_SYSTEM : ""),
         output_config: { effort: "low", format: ask ? lmEditFormat(DRAFT_FORMAT) : DRAFT_FORMAT },
         messages: [{ role: "user", content: userMsg }],
       }),
@@ -188,7 +197,8 @@ Deno.serve(async (req: Request) => {
     const block = (out.content ?? []).find((b: { type: string }) => b.type === "text");
     if (!block) return json({ error: "ai gave no draft" }, 502);
     const parsed = JSON.parse(block.text);
-    const draft = clean(parsed);
+    const drafted = clean(parsed);
+    const draft = group ? lmGroupClean(drafted, [goal, ...(ask?.edits ?? [])].join("\n")) : drafted;
     // model / usage: 皮可秘書把這份草稿的 AI 費用記進每月額度。
     const usage = {
       input_tokens: Number(out.usage?.input_tokens) || 0,

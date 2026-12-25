@@ -1,10 +1,18 @@
 // 會員中心 → 👥 群組: the LINE groups bound with 「皮可 加入」. For each: what 皮可 collects
 // (行事曆, 待辦備忘, 自訂整理 such as 統計便當, AI 回覆), keep messages 7 days instead of 24
-// hours, the latest 整理結果, and 解除. Found 行程・待辦 wait in 訊息通知 to be agreed.
+// hours, which parts of my 大腦 my 挑戰草稿 there may use, the latest 整理結果, and 解除. Found 行程・待辦 wait in 訊息通知 to be agreed.
 const when = (iso) => {
   const d = new Date(Date.parse(iso) + 8 * 3600 * 1000).toISOString();
   return `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))} ${d.slice(11, 16)}`;
 };
+
+// 這個群組可以讀我的大腦：和「連接其他 AI」同樣四項，預設都不勾。
+const BRAIN = [
+  ['agenda', '行程、待辦、備忘', '包含看醫生這類行程'],
+  ['memory', '皮可記得的事（工作、一般）', ''],
+  ['memory_life', '皮可記得的事（生活、私人）', '家庭、興趣、心情、人際、生活'],
+  ['health', '健康相關的記憶', ''],
+];
 
 export function groupView(ctx) {
   const { h, panel, api } = ctx;
@@ -38,8 +46,9 @@ export function groupView(ctx) {
     const keep = toggle(id('keep'), '🗄️ 訊息保存 7 天', g.keep7, '預設只保存 24 小時');
     const leftclear = toggle(id('left'), '🚪 有人退群就清掉他的訊息', g.leftclear !== false, '只清你這份');
     const tally = h('input', { id: id('tally'), value: g.tally, maxlength: '60', placeholder: '例如：統計便當和飲料' });
+    const brain = BRAIN.map(([k, label, hint]) => [k, toggle(id('b-' + k), label, (g.brain ?? []).includes(k), hint)]);
     const save = h('button', { class: 'btn3d', type: 'button', onclick: () =>
-      run('sec_group_save', { id: g.id, calendar: cal.box.checked, todo: todo.box.checked, ai: ai.box.checked, keep7: keep.box.checked, leftclear: leftclear.box.checked, tally: tally.value }, `✅ 「${g.name}」已儲存`) }, '儲存設定');
+      run('sec_group_save', { id: g.id, calendar: cal.box.checked, todo: todo.box.checked, ai: ai.box.checked, keep7: keep.box.checked, leftclear: leftclear.box.checked, tally: tally.value, brain: brain.filter(([, t]) => t.box.checked).map(([k]) => k) }, `✅ 「${g.name}」已儲存`) }, '儲存設定');
     const leave = h('button', { class: 'ib-x', type: 'button', 'aria-label': `解除「${g.name}」`, onclick: () =>
       confirm(`確定不再整理「${g.name}」？`) && run('sec_group_leave', { id: g.id }, '已解除') }, '解除');
     return panel(
@@ -53,6 +62,9 @@ export function groupView(ctx) {
       ai.row,
       keep.row,
       leftclear.row,
+      h('h3', { class: 'sec-sub' }, '🧠 這個群組可以讀我的大腦'),
+      h('p', { class: 'muted grp-when' }, '只在你自己於這個群組發起挑戰時使用，草稿全群組都看得到。都不勾，就只照你打的目標寫。'),
+      brain.map(([, t]) => t.row),
       save,
       g.notes.length
         ? h('div', { class: 'grp-notes' },
