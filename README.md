@@ -14,7 +14,7 @@
 | `trial.html` | 個人試用的展示頁 |
 | `learning.html` | LINE AI 學習課程 |
 | `games.html` | 小遊戲專區（遊戲本體在 `public/games/`） |
-| `admin.html` | 主要擁有者的發送中心 |
+| `admin.html` | 皮可管理後台（主要擁有者）：做卡片、發送紀錄、對話紀錄開關 |
 | `index.html` | 轉到設計頁 |
 
 ## 開發

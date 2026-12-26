@@ -55,12 +55,14 @@ test('two-bubble LINE Flex carousel is a payload artifact, never a broadcast act
   const source = readFileSync(new URL('../src/onboarding-cards.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /fetch\(|Deno\.env|broadcast_send|api\.line\.me/);
 });
-test('public preview needs no login; templates do not bypass owner confirmation', () => {
+test('public preview needs no login; admin page has no old templates and keeps owner confirmation', () => {
   const page = readFileSync(new URL('../src/intro.jsx', import.meta.url), 'utf8'),
     admin = readFileSync(new URL('../src/admin.jsx', import.meta.url), 'utf8');
   assert.doesNotMatch(page, /fetch\(|getIDToken|\.login\(/);
   assert.match(page, /尚未自動發送/);
-  assert.match(admin, /套用 LINE OA 優勢卡/);
-  assert.match(admin, /套用方案比較卡/);
+  // 10 月的舊模板按鈕已拿掉（12/26）；群發仍要檢查、勾選、打字確認，對話紀錄開關仍要按確定。
+  assert.doesNotMatch(admin, /套用|oaWelcomeCard|oaValueCard|intro\.html/);
+  assert.match(code(admin), /!prepared\|\|!agreed/);
+  assert.match(code(admin), /if\(next&&!confirm\(/);
   assert.match(code(admin), /confirmText!=='確認發送給全部好友'/);
 });
