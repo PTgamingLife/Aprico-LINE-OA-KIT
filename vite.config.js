@@ -29,6 +29,7 @@ export default defineConfig({
           'pico',
           'challenge',
           'tg',
+          'sv-mic',
         ].map((n) => [n, fileURLToPath(new URL(`./${n}.html`, import.meta.url))]),
       ),
     },
