@@ -8,6 +8,7 @@
 // 2026-12-20: 通知和邀請不再馬上推播，排進推播佇列 public.ob_queue（ob_），在每人自己的早上或晚上時間
 //   和早安／明天行程一起送（每人每天最多兩次）；確認期限 36 小時。只有 selftest_push 仍馬上推給 OA 擁有者。
 // 2026-12-22: 群組挑戰 actions "group_create"（群組發起，24 小時招募）和 "group_join"（群組 +1，限付費會員）。
+// 2026-12-27: 新規則（lm_rules = 2）打卡多回 rules、done、total；一輪結束的通知帶「續下一輪」按鈕（kind "renew"）。
 // Not in deploy-functions.yml: deploy by hand (verify_jwt false).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -105,13 +106,25 @@ function buttons(body: string, actions: { label: string; uri: string }[]) {
   };
 }
 
-type Note = { to: string; text: string; kind?: string; token?: string };
+type Note = { to: string; text: string; kind?: string; token?: string; challenge_id?: string };
+
+/** 一輪結束：在 LINE 裡直接按續輪（lm-habit.ts 處理 lm_ch=hb:n:…）。 */
+function renewButtons(body: string, ch: string) {
+  const act = (label: string, how: string) => ({ type: "postback", label, data: `lm_ch=hb:n:${ch}:${how}`, displayText: label });
+  return {
+    type: "template",
+    altText: clip(body, 400),
+    template: { type: "buttons", text: clip(body, 160), actions: [act("續下一輪", "same"), act("減一點續輪", "less"), act("先暫停", "stop")] },
+  };
+}
 
 async function sendNotes(notes: Note[] | null | undefined) {
   let sent = 0;
   for (const n of notes ?? []) {
     const msg = n.kind === "confirm" && n.token
       ? buttons(n.text, [{ label: "確認", uri: link("confirm", n.token) }])
+      : n.kind === "renew" && isUuid(n.challenge_id)
+      ? renewButtons(n.text, n.challenge_id!)
       : { type: "text", text: clip(n.text, 1000) };
     if (await obQueue(n.to, n.kind === "confirm" ? "lm_confirm" : "lm_note", [msg])) sent++;
   }
@@ -208,7 +221,7 @@ Deno.serve(async (req) => {
       if (error) return json({ error: "db" }, 500);
       if (data?.error) return json(data, 400);
       const sent = await sendInvites(data.invites, data.goal, data.start_date);
-      return json({ challenge_id: data.challenge_id, start_date: data.start_date, invite_expires_at: data.invite_expires_at, invites_sent: sent });
+      return json({ challenge_id: data.challenge_id, start_date: data.start_date, status: data.status, invite_expires_at: data.invite_expires_at, invites_sent: sent });
     }
     case "add": {
       // 「加入挑戰」: the owner invites more linked friends within 24 hours of sending the first invites.
@@ -246,7 +259,7 @@ Deno.serve(async (req) => {
       if (error) return json({ error: "db" }, 500);
       if (data?.error) return json(data, 400);
       const sent = await sendNotes(data.notify);
-      return json({ checkin_id: data.checkin_id, day_no: data.day_no, score: data.score, confirmers_notified: sent });
+      return json({ checkin_id: data.checkin_id, day_no: data.day_no, score: data.score, rules: data.rules, done: data.done, total: data.total, confirmers_notified: sent });
     }
     case "confirm": {
       if (!isUuid(b.checkin_id) || !isUid(b.by)) return json({ error: "bad_input" }, 400);

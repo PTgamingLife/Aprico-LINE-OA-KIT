@@ -70,3 +70,9 @@ test('圖表頁不會把空的橫幅印成「null」（從「看圖表」打開�
   assert.doesNotMatch(call, /:\s*null\s*,/);
   assert.match(call, /\.\.\.\(banner \?/);
 });
+
+test('新規則：有做就算，不等確認；舊資料照原本的樣子', () => {
+  const m = lmbModel(lmbData([{ label: '我', role: 'owner', me: true, days: [{ day: 1, value: 1, confirmed: true, done: true }, { day: 2, value: 0, confirmed: false, done: false }] }], { lm_rules: 2, lm_round: 3 }));
+  assert.deepEqual([m.solo, m.round, m.me.confirmedDays], [true, 3, 1]);
+  assert.equal(lmbModel(lmbData([])).solo, false);
+});

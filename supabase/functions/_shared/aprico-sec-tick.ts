@@ -4,7 +4,8 @@
 //   * 提醒 (members and friends on trial): 行事曆 早上/晚上, 待辦備忘 早上 (each with its own switch and
 //     time), each 定時提醒 at its time and each 單次提醒 (rm1_) once.
 //   * 挑戰鼓勵 (lm_): whoever is in a running 7 天挑戰 gets a short encouragement inside that 早安 (lm-cheer.ts, no AI);
-//     a day with no 行程 and no 待辦 still gets it.
+//     a day with no 行程 and no 待辦 still gets it. New-rule challenges (lm-habit.ts) have their own morning lines and an
+//     evening review card that rides with 明天行程 (sent even when tomorrow is empty). No AI.
 //   * 推播佇列 (ob_, everyone): what waits in ob_queue (外部 AI 提議、整理結果、挑戰通知、續費提醒) goes out with
 //     the morning or evening message, at each person's own two times: at most two pushes a day.
 // Once a member's own OA is connected, Aprico's reminders are off unless they turn them back on.
@@ -26,6 +27,7 @@ import type { Brain } from './pico-brain.ts';
 import { obCleanup, obFlush, obQueue, obWaiting } from './aprico-ob.ts';
 import { obDueAt, obSlots } from './aprico-ob-model.ts';
 import { lmCheers } from './lm-cheer.ts';
+import { lmHabitMornings, lmHabitNights } from './lm-habit.ts';
 import { rm1Tick } from './aprico-rm1.ts';
 import { RM1_DAY_KINDS } from './aprico-rm1-model.ts';
 import { tgLog, tgTick } from './aprico-tg.ts';
@@ -206,10 +208,12 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
     const withNews = (text: string, id: string) => [text, news.get(id) ?? ''].filter(Boolean).join('\n\n');
     // 挑戰鼓勵: read failures never hold back the 早安 itself.
     const cheers = await lmCheers(db, morning, slot.day).catch((e) => (console.warn('lm_cheer', String(e?.message ?? e).slice(0, 200)), new Map<string, string>()));
+    // 新規則的挑戰（一輪 7 天、每類不同的提醒）：早上併進早安。
+    const habits = await lmHabitMornings(db, morning, now).catch((e) => (console.warn('lm_habit_morning', String(e?.message ?? e).slice(0, 200)), new Map<string, string>()));
     // Morning: one message with both pieces, then the challenge encouragement.
     for (const id of morning) {
       const day = morningText(calMorning.includes(id) ? of(today, id) : null, todoMorning.includes(id) ? of(todos, id) : null);
-      const cheer = cheers.get(id) ?? '';
+      const cheer = [cheers.get(id), habits.get(id)].filter(Boolean).join('\n\n');
       addLead(id, withNews([day || (cheer && '☀️ 早安！'), cheer].filter(Boolean).join('\n\n'), id));
       news.delete(id);
     }
@@ -229,10 +233,14 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
   queued.push(...tg.queued);
   pushed += tg.pushed;
 
+  // 挑戰的晚上復盤卡：併進晚上那一則（晚上時間照每個人的設定，明天沒有行程也會送）。
+  const nightNow = [...pushTo].filter((id) => obSlots(settings.get(id) ?? secSettings(null)).ob_night === slot.time);
+  const nights = await lmHabitNights(db, nightNow, now).catch((e) => (console.warn('lm_habit_night', String(e?.message ?? e).slice(0, 200)), new Map<string, any[]>()));
+
   // 早上／晚上這一則：lead ＋ 佇列（排隊的人只在自己的早上或晚上時間送），每人一次推播。
   const dueQueue = [...new Set(queued)].filter((id) => obDueAt(settings.get(id) ?? secSettings(null), slot.time));
-  for (const id of new Set([...lead.keys(), ...dueQueue]))
-    pushed += await obFlush(db, push, id, (lead.get(id) ?? []).join('\n\n'), now).catch(() => 0);
+  for (const id of new Set([...lead.keys(), ...nights.keys(), ...dueQueue]))
+    pushed += await obFlush(db, push, id, (lead.get(id) ?? []).join('\n\n'), now, nights.get(id) ?? []).catch(() => 0);
   if (slot.time === '04:00') await obCleanup(db, now).catch(() => {});
   return Response.json({ slot: slot.time, organised, pushed });
 }

@@ -99,7 +99,7 @@ function lmbLegend(m) {
     m.me ? item('k-me', '我') : null,
     item('k-avg', '全組平均'),
     m.target > 0 ? item('k-target', '目標') : null,
-    m.me ? item('k-wait', '等確認') : null);
+    m.me ? item('k-wait', m.solo ? '沒做到' : '等確認') : null);
 }
 
 // ---------- 每人 7 格 ----------
@@ -112,7 +112,7 @@ function lmbGrid(m, changed) {
       const flash = changed.has(`${r.label}:${c.day}`) ? ' lmb-pop' : '';
       const style = c.value != null ? `--lmb-a:${(0.18 + 0.82 * c.achieve).toFixed(2)}` : '';
       const label = c.state === 'missed' ? '・' : c.value != null ? lmbNum(c.value) : '';
-      return lmbEl('span', { class: `lmb-cell s-${c.state}${flash}`, style, 'aria-label': `第 ${c.day} 天 ${label || '沒有紀錄'}${c.state === 'pending' ? '（等確認）' : ''}` }, label);
+      return lmbEl('span', { class: `lmb-cell s-${c.state}${flash}`, style, 'aria-label': `第 ${c.day} 天 ${label || '沒有紀錄'}${c.state === 'pending' ? (m.solo ? '（沒做到）' : '（等確認）') : ''}` }, label);
     })));
   return lmbEl('div', { class: 'lmb-grid' }, head, ...rows);
 }
@@ -128,9 +128,9 @@ function lmbRanking(m) {
 }
 
 function lmbStateLine(m) {
-  if (m.status === 'pending') return `等待朋友接受，第 1 天還沒開始`;
-  if (m.status === 'done') return `挑戰已結束`;
-  return `進行中，第 ${m.dayNo}/${m.days} 天`;
+  if (m.status === 'pending') return m.solo ? '第 1 天還沒開始' : `等待朋友接受，第 1 天還沒開始`;
+  if (m.status === 'done') return m.solo ? `第 ${m.round} 輪已結束` : `挑戰已結束`;
+  return `${m.solo ? `第 ${m.round} 輪` : '進行中'}，第 ${m.dayNo}/${m.days} 天`;
 }
 
 function lmbRender(m, changed, note, stamp) {
@@ -145,8 +145,8 @@ function lmbRender(m, changed, note, stamp) {
       lmbEl('p', { class: 'lmb-sub' }, `${lmbStateLine(m)}　每天目標 ${lmbNum(m.target)} ${m.unit}${m.direction === 'down' ? '以內' : ''}`)),
     card(`📈 每天的${m.metric || '數字'}`, lmbLineChart(m, changed), lmbLegend(m)),
     card('🗓️ 每個人的 7 天', lmbGrid(m, changed),
-      lmbEl('p', { class: 'lmb-hint' }, '顏色越深越接近目標。實心＝已確認，虛線框＝等確認，・＝那天沒打卡。')),
-    card('🏅 已確認天數', lmbRanking(m)),
+      lmbEl('p', { class: 'lmb-hint' }, m.solo ? '顏色越深越接近目標。實心＝有做，虛線框＝沒做到，・＝那天沒打卡。' : '顏色越深越接近目標。實心＝已確認，虛線框＝等確認，・＝那天沒打卡。')),
+    card(m.solo ? '🏅 有做的天數' : '🏅 已確認天數', lmbRanking(m)),
     lmbEl('p', { class: 'lmb-foot', id: 'lmb-foot', 'data-t': lmbTime() }, stamp),
   );
 }

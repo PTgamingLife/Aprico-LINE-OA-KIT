@@ -368,10 +368,10 @@ test('「皮可」 lists the commands as buttons; the operator also gets theirs'
   await secretaryGateway(msg('皮可'), f.deps());
   assert.ok(!f.calls.some((c) => c[0] === 'pico_take')); // free
   const items = f.sent[0].quickReply.items.map((i: any) => i.action);
-  assert.deepEqual(items.slice(0, 3).map((a: any) => a.text), ['行事曆', '整理', '我這週有什麼事？']);
-  assert.equal(items[3].text, '待辦');
-  assert.match(items[4].uri, /\/tg\.html$/); // 📖 使用教學
-  assert.match(items[5].uri, /member\.html\?tab=member$/);
+  assert.deepEqual(items.slice(0, 4).map((a: any) => a.text), ['今天的挑戰', '行事曆', '整理', '我這週有什麼事？']);
+  assert.equal(items[4].text, '待辦');
+  assert.match(items[5].uri, /\/tg\.html$/); // 📖 使用教學
+  assert.match(items[6].uri, /member\.html\?tab=member$/);
   assert.ok(!items.some((a: any) => a.text === '測試導覽'));
   assert.ok(items.every((a: any) => a.label.length <= 20));
   const o = fixture([]);

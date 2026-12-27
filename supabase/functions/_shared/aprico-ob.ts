@@ -3,6 +3,8 @@
 import { OB_KEEP_DAYS, obPack, obProposalId, type ObRow } from './aprico-ob-model.ts';
 
 export type ObPush = (to: string, messages: any[]) => Promise<unknown>;
+/** 沒有進佇列的那一筆。 */
+const OB_NOW = -1;
 const UID = /^U[0-9a-f]{32}$/;
 
 /** 和 LINE push 一樣的寫法，但只是排進佇列：(to, messages) → 等早上或晚上時間再送。 */
@@ -21,9 +23,9 @@ export async function obWaiting(db: any) {
 
 /**
  * 這個人現在的這一則：早安／明天行程（lead）＋佇列裡的訊息，合成一次推播。提議已經回覆或過期的卡片不送。
- * 回傳推了幾次（0 或 1）。
+ * cards：只有這一次要給的卡片（挑戰的晚上復盤），排在佇列前面，不進佇列。回傳推了幾次（0 或 1）。
  */
-export async function obFlush(db: any, push: ObPush, to: string, lead: string, now = Date.now()) {
+export async function obFlush(db: any, push: ObPush, to: string, lead: string, now = Date.now(), cards: any[] = []) {
   const { data } = await db.from('ob_queue').select('id,messages,created_at').eq('to_user', to).is('sent_at', null).order('id', { ascending: true }).limit(50);
   let rows: ObRow[] = (data ?? []).filter((r: any) => typeof r.id === 'number');
   const at = new Date(now).toISOString();
@@ -38,7 +40,8 @@ export async function obFlush(db: any, push: ObPush, to: string, lead: string, n
       rows = rows.filter((r) => !stale.includes(r.id));
     }
   }
-  const { messages, used } = obPack(lead, rows);
+  const { messages, used: all } = obPack(lead, cards.length ? [{ id: OB_NOW, messages: cards }, ...rows] : rows);
+  const used = all.filter((id) => id !== OB_NOW);
   if (!messages.length) return 0;
   await push(to, messages).catch(() => {});
   if (used.length) await db.from('ob_queue').update({ sent_at: at }).in('id', used);
