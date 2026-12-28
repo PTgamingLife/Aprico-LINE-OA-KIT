@@ -17,6 +17,8 @@
 // 群組挑戰（lmGroupOA）：發起人在群組說「發起挑戰」，草稿整個在群組做（只有發起人按得動），送出後貼招募卡；
 // Aprico 付費會員 24 小時內回「+1」（或按卡上的「+1 參加」）就以「一起挑戰」加入，整組最多 10 人，
 // 24 小時沒人 +1 自動取消。私訊的「加入挑戰」照舊只能邀串接的朋友。
+// 「挑戰結束」（2026-12-28）：整則訊息剛好是這四個字才算；只有發起人能用，按確認後照目前的打卡結算，群組貼成績卡，
+// 「看分數」開 challenge.html。群組沒有進行中的挑戰時不回話。
 // 2026-12-27 改版（lm_rules = 2）：一輪 7 天可以續輪、一個人也能做、自己打卡就算數；人脈先問人數和目的（不用 AI）；
 // 健康先選減重瘦身（同意卡、安全題，只在私訊）或一般習慣。指令和復盤在 lm-habit.ts，內容規則在 lm-habit-model.ts。
 import { shareFriends } from './aprico-sec-share.ts';
@@ -34,6 +36,8 @@ const LM_START = '發起挑戰';
 const LM_MINE = '我的挑戰';
 const LM_CANCEL = '取消挑戰';
 const LM_ADD = '加入挑戰';
+/** 只在群組、整則訊息剛好是這四個字才觸發（群組很容易聊到這句話）。 */
+const LM_GROUP_END = '挑戰結束';
 const LM_TTL = 30 * 60 * 1000;
 /** 整組人數上限（含發起人、監督者、還沒回覆的人；婉拒的不算）。 */
 export const LM_MAX_MEMBERS = 10;
@@ -926,7 +930,7 @@ async function lmMyChallenges(uid: string, db: any, statuses: string[], roles: s
   if (!ids.length) return [];
   const { data } = await db
     .from('lm_challenges')
-    .select('id,goal,category,metric_name,metric_unit,daily_target,direction,start_date,end_date,status,invite_expires_at,created_at,lm_rules,lm_mode,lm_round,lm_paused_on,group_id')
+    .select('id,goal,category,metric_name,metric_unit,daily_target,direction,start_date,end_date,status,invite_expires_at,created_at,lm_rules,lm_mode,lm_round,lm_paused_on,group_id,lm_ended_at')
     .in('id', ids)
     .in('status', statuses)
     .order('created_at', { ascending: false })
@@ -1003,8 +1007,10 @@ async function lmMine(uid: string, db: any, now: number): Promise<any[]> {
       if (typeof lmbView === 'string' && /^[0-9a-f]{48}$/.test(lmbView))
         lmbCharts.push({ goal: String(c.goal ?? ''), uri: `${LMB_PAGE}#lmb_v=${lmbView}` });
     }
-    const dayNo = Math.min(7, Math.max(0, lmDaysBetween(c.start_date, today) + 1));
-    const state =
+    // 提早結束的停在結束那天。
+    const ended = c.lm_ended_at ? lmTwDate(Date.parse(c.lm_ended_at)) : null;
+    const dayNo = Math.min(7, Math.max(0, lmDaysBetween(c.start_date, ended ?? today) + 1));
+    const state = ended && c.status === 'done' ? `發起人提早結束，做到第 ${dayNo}/7 天` :
       c.status === 'pending'
         ? c.lm_rules === 2 && !c.group_id ? `第 ${c.lm_round ?? 1} 輪，${lmShort(c.start_date)} 開始` : `等待朋友接受，${lmShort(c.start_date)} 開始`
         : c.status === 'active'
@@ -1341,6 +1347,8 @@ export async function lmGroupOA(event: any, uid: string, db: any, deps: LmGroupD
     if (!data.startsWith(LM_POSTBACK)) return null;
     const p = data.slice(LM_POSTBACK.length);
     if (p.startsWith('j:')) return (await lmGroupJoin(uid, p.slice(2), db, deps)) ?? [lmText('這個挑戰已經不能再 +1 了。')];
+    const end = p.match(/^(eg|ey|en):([0-9a-f-]{36})$/);
+    if (end) return lmGroupEnd(end[1], end[2], uid, db, deps);
     if (!LM_GROUP_KEYS.test(p)) return null;
     const d = await lmGetDraft(db, uid, deps.now);
     if (!d || d.data?.group !== deps.gid) return [LM_NOT_YOURS()];
@@ -1350,6 +1358,7 @@ export async function lmGroupOA(event: any, uid: string, db: any, deps: LmGroupD
   const text = String(event.message.text ?? '').trim().slice(0, 300);
   if (text === LM_START) return lmGroupStart(uid, db, deps);
   if (LM_PLUS1.test(text)) return lmGroupJoin(uid, null, db, deps);
+  if (text === LM_GROUP_END) return lmGroupEndAsk(uid, db, deps);
   const d = await lmGetDraft(db, uid, deps.now);
   if (!d || d.data?.group !== deps.gid) return null;
   if (text === LM_CANCEL) {
@@ -1514,4 +1523,73 @@ async function lmGroupJoin(uid: string, ch: string | null, db: any, deps: LmGrou
       `✅ ${who} 加入「${pick.goal}」（目前 ${Number(r.data.count) || 2}/${LM_MAX_MEMBERS} 人）。每天在私訊打「打卡 數字」，或在聊天裡說數字就好。${late}`,
     ),
   ];
+}
+
+// ---------- 群組「挑戰結束」 ----------
+const LM_END_ERR: Record<string, string> = {
+  not_owner: '只有發起人可以結束這個挑戰喔。',
+  already_closed: '這個挑戰已經結束了。',
+  not_found: '找不到這個群組的挑戰。',
+};
+const LM_END_BUSY = '暫時結束不了，請稍後再按一次。';
+
+/** 打「挑戰結束」：這個群組沒有挑戰就回 null（當成一般聊天）。 */
+async function lmGroupEndAsk(uid: string, db: any, deps: LmGroupDeps): Promise<any[] | null> {
+  const { data } = await db
+    .from('lm_challenges')
+    .select('id,goal,status,owner_id,group_id,created_at')
+    .eq('group_id', deps.gid)
+    .in('status', ['pending', 'active'])
+    .order('created_at', { ascending: false })
+    .limit(10);
+  const open = ((data ?? []) as any[]).filter((c) => c.group_id === deps.gid);
+  if (!open.length) return null;
+  const mine = open.filter((c) => c.owner_id === uid);
+  if (!mine.length) return [lmText(LM_END_ERR.not_owner)];
+  if (mine.length === 1) return lmGroupEnd('eg', mine[0].id, uid, db, deps);
+  return [lmText('要結束哪一個挑戰？', mine.map((c) => ({ label: String(c.goal).slice(0, 20), data: `eg:${c.id}` })))];
+}
+
+/** eg 確認卡、ey 結束、en 不結束。誰能結束由資料庫再查一次。 */
+async function lmGroupEnd(op: string, ch: string, uid: string, db: any, deps: LmGroupDeps): Promise<any[]> {
+  const { data: r, error } = await db.rpc('lm_ch_group_end', {
+    p_ch: ch, p_group: deps.gid, p_member: uid, p_dry: op !== 'ey', p_now: new Date(deps.now).toISOString(),
+  });
+  if (error || !r) return [lmText(LM_END_BUSY)];
+  if (r.error) return [lmText(LM_END_ERR[r.error] ?? LM_END_BUSY)];
+  if (op === 'en') return [lmText(`好，「${r.goal}」繼續進行。`)];
+  if (op === 'eg') {
+    const body = r.status === 'pending'
+      ? `「${r.goal}」還沒開始，現在結束就是取消，不會有分數。`
+      : [
+          `「${r.goal}」現在是第 ${r.day_no}/7 天。`,
+          '',
+          '結束後大家都不能再打卡，提醒也會停，不能恢復。做過的天數和分數會留著。',
+          ...(Number(r.rules) === 1 ? ['', '這個挑戰只算朋友確認過的打卡，還沒確認的不會算進分數。'] : []),
+        ].join('\n');
+    return [lmCard('🏁 要結束這個挑戰嗎？', body, [{ label: '不結束', data: `en:${ch}`, primary: true }, { label: '結束挑戰', data: `ey:${ch}` }])];
+  }
+  if (r.cancelled) return [lmText(`「${r.goal}」還沒開始，已經取消了。`)];
+  return [lmGroupScoreCard(r)];
+}
+
+function lmGroupScoreCard(r: any) {
+  const scores = (r.scores ?? []) as any[];
+  const rows = scores.map((x, i) => {
+    const win = x.success ? `，成功${Number(x.xp) > 0 ? ` +${x.xp} XP` : ''}` : '';
+    const wait = Number(x.wait) > 0 ? `\n　 另有 ${x.wait} 天沒確認，沒有算` : '';
+    return `${i + 1}. ${String(x.name).slice(0, 20)}　${lmNum(x.score)} 分（${x.days} 天${win}）${wait}`;
+  });
+  const uri = /^[0-9a-f]{48}$/.test(String(r.view ?? '')) ? { label: '📈 看分數', uri: `${LMB_PAGE}#lmb_v=${r.view}` } : undefined;
+  return lmCard(
+    '🏁 挑戰已結束',
+    [
+      `「${r.goal}」做到第 ${r.day_no}/7 天。`,
+      '',
+      ...rows,
+      '',
+      `一天最高 100 分${Number(r.rules) === 1 ? '，只算朋友確認過的打卡' : ''}。${uri && r.view_until ? `分數頁可以看到 ${lmShort(r.view_until)}。` : ''}`,
+    ].join('\n'),
+    [], undefined, uri,
+  );
 }
