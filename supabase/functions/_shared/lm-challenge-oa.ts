@@ -30,6 +30,8 @@ import {
   LM_BODY_GOAL, LM_BODY_METRIC, LM_HB, LM_HB_GOAL, LM_METRIC, LM_PURPOSES, LM_SAFE, LM_WEIGHT_AI, LM_WEIGHT_GOAL,
   lmBand, lmContactsDraft, lmContactsGoal, lmHeightWeight, lmNextMinutes, lmStartMinutes, lmStreak,
 } from './lm-habit-model.ts';
+import { lmVocabStart } from './lm-vocab.ts';
+import { LMV_MODE, LMV_START, lmvOwn } from './lm-vocab-model.ts';
 
 export const LM_POSTBACK = 'lm_ch=';
 const LM_START = '發起挑戰';
@@ -154,7 +156,7 @@ const lmNum = (n: unknown) => {
 };
 
 // ---------- 其他 Edge Function ----------
-async function lmCall(fn: string, body: unknown, f: typeof fetch, ms: number) {
+export async function lmCall(fn: string, body: unknown, f: typeof fetch, ms: number) {
   const url = Deno.env.get('SUPABASE_URL') ?? '';
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
   try {
@@ -433,6 +435,17 @@ async function lmSetupTap(p: string, uid: string, d: LmDraft, db: any, deps: LmD
   if (p === 'ok:doctor' && d.step === 'gate') return lmWeightReady(uid, d, db, deps);
   return null;
 }
+
+/** 自己學的英文（不能邀人，開始和停止只看英文的指令）。 */
+const lmOwnEnglish = (c: any) => lmvOwn({ mode: c.lm_mode, setup: c.lm_setup });
+/** 群組一起做英文：內容固定，不用 AI 寫。 */
+const LM_ENGLISH_GOAL = '每天五個職場英文';
+const LM_ENGLISH_AI = {
+  process: ['晚上看五張單字卡', '隔天早上錄音答五題', '五題都答完就自動打卡'], restrict_rules: ['不查答案', '不在群組貼答案'],
+  metric_name: '答完題數', metric_unit: '題', daily_target: 5, direction: 'up', reason: '',
+};
+const LM_ENGLISH_BTN: LmButton = { label: '職場英文單字', data: 'eng' };
+const LM_ENGLISH_NOTE = `每個人要自己在私訊跟皮可說「${LMV_START}」（試用中或會員）。答完早上的五題就自動打卡，群組只看得到完成了沒，看不到對錯和錄音。`;
 
 /** 群組草稿要帶著走的欄位（哪個群組、發起人在群組的名字）。 */
 const lmGroupKeep = (d: any): any => (d?.group ? { group: d.group, who: String(d.who ?? '').slice(0, 20) } : {});
@@ -715,7 +728,11 @@ async function lmPostback(p: string, uid: string, db: any, deps: LmDeps): Promis
       return [lmAskMode()];
     }
     await lmSaveDraft(db, uid, 'goal', { category: cat, mode: cat }, now);
-    return [lmText(`用一句話說這 7 天想做到什麼，例如「${LM_GOAL_EG[cat]}」。皮可會幫你寫成每天的做法和打卡數字。`)];
+    return [lmText(`用一句話說這 7 天想做到什麼，例如「${LM_GOAL_EG[cat]}」。皮可會幫你寫成每天的做法和打卡數字。${cat === 'skills' ? '\n想每天背單字的話，按「職場英文單字」。' : ''}`, cat === 'skills' ? [LM_ENGLISH_BTN, LM_CANCEL_BTN] : [])];
+  }
+  if (p === 'eng' && d.step === 'goal' && d.data.category === 'skills') {
+    await lmDropDraft(db, uid);
+    return lmVocabStart(uid, db, { now, memberUrl: deps.memberUrl });
   }
   const setup = await lmSetupTap(p, uid, d, db, deps);
   if (setup) return setup;
@@ -843,7 +860,7 @@ const lmAddUntil = (c: any) => {
 };
 
 async function lmAddStart(uid: string, db: any, now: number): Promise<any[]> {
-  const list = (await lmMyChallenges(uid, db, ['pending', 'active'], ['owner'], ['accepted'])).filter((c) => c.lm_mode !== 'weight' && lmAddOpen(c, now));
+  const list = (await lmMyChallenges(uid, db, ['pending', 'active'], ['owner'], ['accepted'])).filter((c) => c.lm_mode !== 'weight' && !lmOwnEnglish(c) && lmAddOpen(c, now));
   if (!list.length)
     return [lmText(`你沒有可以加人的挑戰。送出邀請後 ${LM_ADD_MS / 3600000} 小時內，發起人才能打「${LM_ADD}」邀請更多朋友；想開新的，打「發起挑戰」。`)];
   if (list.length === 1) return lmAddPick(uid, list[0].id, db, now);
@@ -930,7 +947,7 @@ async function lmMyChallenges(uid: string, db: any, statuses: string[], roles: s
   if (!ids.length) return [];
   const { data } = await db
     .from('lm_challenges')
-    .select('id,goal,category,metric_name,metric_unit,daily_target,direction,start_date,end_date,status,invite_expires_at,created_at,lm_rules,lm_mode,lm_round,lm_paused_on,group_id,lm_ended_at')
+    .select('id,goal,category,metric_name,metric_unit,daily_target,direction,start_date,end_date,status,invite_expires_at,created_at,lm_rules,lm_mode,lm_setup,lm_round,lm_paused_on,group_id,lm_ended_at')
     .in('id', ids)
     .in('status', statuses)
     .order('created_at', { ascending: false })
@@ -940,7 +957,10 @@ async function lmMyChallenges(uid: string, db: any, statuses: string[], roles: s
 
 async function lmCheckin(uid: string, value: number, ch: string | null, db: any, deps: LmDeps, brief = false): Promise<any[]> {
   if (!Number.isFinite(value) || value < 0) return [lmText(LM_CHECKIN_ERR.bad_value)];
-  const list = await lmMyChallenges(uid, db, ['active'], ['owner', 'partner'], ['accepted']);
+  // 英文答完五題會自動打卡，不收自己打的數字。
+  const all = await lmMyChallenges(uid, db, ['active'], ['owner', 'partner'], ['accepted']);
+  const list = all.filter((c) => c.lm_mode !== LMV_MODE);
+  if (!list.length && all.length) return [lmText(`英文答完早上的五題就會自動打卡，不用自己打。還沒答的話說「${LMV_START}」。`)];
   const pick = ch ? list.find((c) => c.id === ch) : list.length === 1 ? list[0] : null;
   if (!list.length) return [lmText('你現在沒有進行中的挑戰。打「發起挑戰」開始一個，或打「我的挑戰」看等待中的邀請。')];
   // 減重瘦身記的是「做到幾項」，打「打卡 30」多半是別的意思。
@@ -1020,7 +1040,7 @@ async function lmMine(uid: string, db: any, now: number): Promise<any[]> {
     const hb = habits.find((h) => h.id === c.id);
     if (hb) lines.push(`累積 ${hb.total}/${LM_HB_GOAL} 天，連續 ${lmStreak(hb)} 天`);
     const mineOwn = (v.members ?? []).some((m: any) => m.me && m.role === 'owner');
-    const canAdd = mineOwn && c.status !== 'done' && c.lm_mode !== 'weight' && lmAddOpen(c, now);
+    const canAdd = mineOwn && c.status !== 'done' && c.lm_mode !== 'weight' && !lmOwnEnglish(c) && lmAddOpen(c, now);
     if (canAdd) {
       lines.push(`${lmAddUntil(c)} 前可以邀更多朋友`);
       if (!quick.some((q) => q.label === '邀朋友')) quick.push({ label: '邀朋友', data: 'add' });
@@ -1112,7 +1132,7 @@ async function lmOpenToday(uid: string, db: any, now: number) {
   for (const c of list) {
     const day = lmDaysBetween(c.start_date, today) + 1;
     // 暫停中的不記；減重記的是做到幾項，聊天裡的數字對不上。
-    if (!(day >= 1 && day <= 7) || c.lm_paused_on || c.lm_mode === 'weight') continue;
+    if (!(day >= 1 && day <= 7) || c.lm_paused_on || c.lm_mode === 'weight' || c.lm_mode === LMV_MODE) continue;
     const { data: k } = await db
       .from('lm_challenge_checkins')
       .select('value,confirmed_by')
@@ -1336,7 +1356,7 @@ export async function lmAutoTap(p: string, presser: string, db: any, deps: LmDep
 export const LM_PLUS1 =
   /^(?:(?:算?我|我要)?\s*[+＋]\s*[1１](?:\s*[，,]?\s*(?:我?要)?(?:參加|加入)(?:這個)?(?:挑戰)?)?|(?:我?要)?(?:參加|加入)(?:(?:這個)?挑戰)?\s*[+＋]\s*[1１])[喔啊囉唷]?[\s!！~～。.\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]*$/u;
 export type LmGroupDeps = LmDeps & { gid: string; who: () => Promise<string> };
-const LM_GROUP_KEYS = /^(cat:|regen$|use$|d:|send$|cancel$)/;
+const LM_GROUP_KEYS = /^(cat:|eng$|regen$|use$|d:|send$|cancel$)/;
 const LM_NOT_YOURS = () => lmText('這個按鈕是發起人的，其他人按不了喔。');
 
 /** 群組裡的挑戰訊息和按鈕。回傳要回覆的訊息；不是挑戰相關就回 null。 */
@@ -1419,7 +1439,11 @@ async function lmGroupStep(p: string, uid: string, d: LmDraft, db: any, deps: Lm
     // 群組的健康只開一般習慣（減重瘦身只在私訊）。
     await lmSaveDraft(db, uid, 'goal', { ...lmGroupKeep(d.data), category: cat, mode: cat === 'health' ? 'habit' : cat }, now);
     const who = d.data.who ? `${d.data.who}，` : '';
-    return [lmText(`${who}直接在群組打一句這 7 天想做到什麼，例如「${LM_GOAL_EG[cat]}」。皮可會寫成每天的做法和打卡數字。`)];
+    return [lmText(`${who}直接在群組打一句這 7 天想做到什麼，例如「${LM_GOAL_EG[cat]}」。皮可會寫成每天的做法和打卡數字。${cat === 'skills' ? '\n想一起背單字的話，按「職場英文單字」。' : ''}`, cat === 'skills' ? [LM_ENGLISH_BTN, LM_CANCEL_BTN] : [])];
+  }
+  if (p === 'eng' && d.step === 'goal' && d.data.category === 'skills') {
+    await lmSaveDraft(db, uid, 'date', { ...lmGroupKeep(d.data), category: 'skills', mode: LMV_MODE, setup: {}, goal: LM_ENGLISH_GOAL, ai: LM_ENGLISH_AI }, now);
+    return [lmText(LM_ENGLISH_NOTE), lmDatePicker()];
   }
   if (p === 'regen' && d.step === 'draft') return lmMakeDraft(uid, d, {}, db, deps);
   if (p === 'use' && d.step === 'draft') {
@@ -1476,7 +1500,7 @@ async function lmGroupStep(p: string, uid: string, d: LmDraft, db: any, deps: Lm
           `期間：${lmDayLabel(x.start_date)} 到 ${lmDayLabel(end)}`,
           '',
           `要一起的回「+1」或按下面的按鈕（限 Aprico 付費會員，${until} 前，整組最多 ${LM_MAX_MEMBERS} 人）。`,
-          '加入的人彼此看得到名字和每天打卡的數字。',
+          x.mode === LMV_MODE ? LM_ENGLISH_NOTE : '加入的人彼此看得到名字和每天打卡的數字。',
         ].join('\n'),
         [{ label: '+1 參加', data: `j:${r.data.challenge_id}`, primary: true }],
       ),
@@ -1500,7 +1524,7 @@ async function lmGroupJoin(uid: string, ch: string | null, db: any, deps: LmGrou
   if (ch !== null && !/^[0-9a-f-]{36}$/.test(ch)) return null;
   const { data } = await db
     .from('lm_challenges')
-    .select('id,goal,status,created_at,group_id')
+    .select('id,goal,status,created_at,group_id,lm_mode')
     .eq('group_id', deps.gid)
     .in('status', ['pending', 'active'])
     .order('created_at', { ascending: false })
@@ -1520,7 +1544,7 @@ async function lmGroupJoin(uid: string, ch: string | null, db: any, deps: LmGrou
     r.data.status === 'active' && Number(r.data.day_no) > 1 ? `\n挑戰已經進行到第 ${r.data.day_no} 天，前面的天數不算。` : '';
   return [
     lmText(
-      `✅ ${who} 加入「${pick.goal}」（目前 ${Number(r.data.count) || 2}/${LM_MAX_MEMBERS} 人）。每天在私訊打「打卡 數字」，或在聊天裡說數字就好。${late}`,
+      `✅ ${who} 加入「${pick.goal}」（目前 ${Number(r.data.count) || 2}/${LM_MAX_MEMBERS} 人）。${pick.lm_mode === LMV_MODE ? `記得在私訊跟我說「${LMV_START}」，早上的五題答完就自動打卡。` : '每天在私訊打「打卡 數字」，或在聊天裡說數字就好。'}${late}`,
     ),
   ];
 }

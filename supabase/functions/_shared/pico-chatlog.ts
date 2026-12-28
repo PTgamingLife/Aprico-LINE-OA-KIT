@@ -24,7 +24,7 @@ const cut = (s: unknown) => String(s ?? '').replace(/\s+$/g, '').slice(0, PCL_TE
 /** 挑戰的健康數值和復盤答案：進來的整句不記。 */
 const PCL_PRIVATE = /^(?:體重|體脂|體脂肪|體脂率|內臟脂肪)\s*[:：]?\s*\d|^(?:身高)?\s*\d{2,3}(?:\.\d+)?\s*(?:公分|cm)?[\s,，、/]+(?:體重)?\s*\d{2,3}(?:\.\d+)?\s*(?:公斤|kg)?$|^(?:人脈復盤|各圈人數|能量|明天計畫|花得值得|可以不花|這週學會)\s*[:：+＋\-－−\d]|催吐|摳喉|暴食|天(?:都|完全)?(?:沒|不)(?:有)?吃|怕(?:變|會|吃|復)?胖/i;
 /** 出去的：身體數值的數字遮掉。 */
-const pclHide = (s: string) => s.replace(/((?:體重|體脂|內臟脂肪)[^\d\n。]{0,8}|上一輪(?:平均)?\s*)\d+(?:\.\d+)?/g, '$1＊').replace(/(這一輪平均\s*)\d+(?:\.\d+)?/g, '$1＊');
+const pclHide = (s: string) => s.replace(/(我聽到的是「)[^」]*」/g, '$1＊」').replace(/((?:體重|體脂|內臟脂肪)[^\d\n。]{0,8}|上一輪(?:平均)?\s*)\d+(?:\.\d+)?/g, '$1＊').replace(/(這一輪平均\s*)\d+(?:\.\d+)?/g, '$1＊');
 
 export function pclFlag(dir: PclRow['dir'], text: string, kind = ''): string | null {
   if (dir === 'event') return kind === 'unfollow' ? 'unfollow' : null;

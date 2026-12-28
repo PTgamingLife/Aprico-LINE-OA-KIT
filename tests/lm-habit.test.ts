@@ -128,8 +128,9 @@ test('晚上：人脈、健康每晚都給；資產、專長打過卡就不給�
   assert.equal(night(habit({ days: [] }))!.ask, true);
   assert.equal(night(habit({ days: [], asked: true })), null);
   assert.equal(night(habit({ rv: [rv(2, { plan: 'rest' })] })), null);
-  // 還沒登記的做法（之後的專長英文）先用同類別的預設。
-  assert.match(JSON.stringify(night(habit({ category: 'skills', mode: 'english' }))), /短版/);
+  // 還沒登記的做法先用同類別的預設；職場英文的晚上由 lm-vocab.ts 給單字卡，這裡不另外問。
+  assert.match(JSON.stringify(night(habit({ category: 'skills', mode: 'guitar' }))), /短版/);
+  assert.equal(night(habit({ category: 'skills', mode: 'english' })), null);
 });
 
 test('第 7 天：每一類都有總結和續輪；減重的體重只在卡片裡，通知那一行看不到', () => {
