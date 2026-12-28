@@ -122,6 +122,7 @@ test('發起挑戰 walks from category to the invites, and AI drafts count once 
   const w = world();
   assert.deepEqual(chips((await w.say('發起挑戰'))![0]).slice(0, 4), ['lm_ch=cat:contacts', 'lm_ch=cat:health', 'lm_ch=cat:assets', 'lm_ch=cat:skills']);
   await w.tap('cat:health');
+  await w.tap('mo:habit');
   const draft = (await w.say('每天走路'))![0];
   assert.match(draft.altText, /健康挑戰草稿/);
   await w.say('改成每天 20 分鐘');
@@ -130,15 +131,16 @@ test('發起挑戰 walks from category to the invites, and AI drafts count once 
   assert.deepEqual(w.calls[1][1].edits, ['改成每天 20 分鐘']);
   assert.equal(w.calls[1][1].prev.metric_name, '走路分鐘');
   assert.equal(await w.say('明天九點看牙醫'), null, 'other text in the draft step is not taken');
-  assert.deepEqual(chips((await w.tap('use'))![0]), ['lm_ch=f:0', 'lm_ch=f:1', 'lm_ch=cancel']);
+  assert.deepEqual(chips((await w.tap('use'))![0]), ['lm_ch=solo', 'lm_ch=f:0', 'lm_ch=f:1', 'lm_ch=cancel']);
   await w.tap('f:0');
   await w.tap('r:supervisor');
   await w.tap('f:1');
   assert.deepEqual(chips((await w.tap('r:partner'))![0]), ['lm_ch=d:0', 'lm_ch=d:1', 'lm_ch=d:2', 'lm_ch=cancel']);
   assert.match((await w.tap('d:1'))![0].altText, /12\/17（四） 到 12\/23（三）/);
-  assert.match((await w.tap('send'))![0].text, /邀請排好了，會在 小明、阿華 自己設定的早上或晚上時間送到/);
+  assert.match((await w.tap('send'))![0].text, /12\/17（四）開始第 1 輪。邀請會在 小明、阿華 自己設定的早上或晚上時間送到/);
   const create = w.calls.find((c) => c[1].action === 'create')[1].challenge;
   assert.equal(create.owner, ME);
+  assert.deepEqual([create.lm_rules, create.lm_mode, create.lm_setup], [2, 'habit', {}]);
   assert.equal(create.start_date, '2026-12-17');
   assert.deepEqual(create.invitees, [{ member_id: F1, role: 'supervisor' }, { member_id: F2, role: 'partner' }]);
   assert.equal(w.state.commits, 2);
@@ -162,12 +164,18 @@ test('no allowance: no AI call, the limit card, and the draft is dropped', async
   assert.equal(w.tables.lm_ch_drafts.length, 0);
 });
 
-test('no linked friends: points to 會員中心', async () => {
+test('沒有串接的朋友也能發起：自己做，直接選開始日', async () => {
   const w = world();
   w.tables.pico_links = [];
-  const out = (await w.say('發起挑戰'))![0];
-  assert.match(out.altText, /還沒有串接朋友/);
-  assert.equal(w.tables.lm_ch_drafts.length, 0);
+  await w.say('發起挑戰');
+  await w.tap('cat:assets');
+  await w.say('每天記帳');
+  assert.deepEqual(chips((await w.tap('use'))![0]), ['lm_ch=d:0', 'lm_ch=d:1', 'lm_ch=d:2', 'lm_ch=cancel']);
+  assert.match((await w.tap('d:0'))![0].altText, /一個人做，自己打卡就算數/);
+  const done = (await w.tap('send'))![0].text;
+  assert.match(done, /今天開始第 1 輪/);
+  assert.doesNotMatch(done, /邀請/);
+  assert.deepEqual(w.calls.find((c) => c[1].action === 'create')[1].challenge.invitees, []);
 });
 
 test('打卡 records today, asks which one when there are two, and 我的挑戰 shows no raw values', async () => {
@@ -406,6 +414,7 @@ async function atDraft() {
   const w = world();
   await w.say('發起挑戰');
   await w.tap('cat:health');
+  await w.tap('mo:habit');
   await w.say('每天走路');
   return {
     ...w,
@@ -438,7 +447,7 @@ test('口語修改：不用「改成」開頭；前幾次的修改和目前的�
   assert.equal(w.tables.pico_ai_usage.filter((u) => u.purpose === 'route' && u.line_user_id === ME).length, 2);
   assert.equal(w.state.commits, 5);
   // 「用這個」照舊
-  assert.deepEqual(chips((await w.tap('use'))![0]), ['lm_ch=f:0', 'lm_ch=f:1', 'lm_ch=cancel']);
+  assert.deepEqual(chips((await w.tap('use'))![0]), ['lm_ch=solo', 'lm_ch=f:0', 'lm_ch=f:1', 'lm_ch=cancel']);
   assert.equal(await w.say('太難了，簡單一點'), null, '按了用這個就不再當修改');
 });
 
@@ -504,7 +513,7 @@ test('沒額度時說修改：給額度用完的卡，原本的草稿還在，�
   w.state.quota = { allowed: false, kind: 'free' };
   assert.equal((await w.say('改成每天 20 分鐘'))![0].text, 'LIMIT free');
   assert.equal(w.drafts().length, 1);
-  assert.deepEqual(chips((await w.tap('use'))![0]), ['lm_ch=f:0', 'lm_ch=f:1', 'lm_ch=cancel']);
+  assert.deepEqual(chips((await w.tap('use'))![0]), ['lm_ch=solo', 'lm_ch=f:0', 'lm_ch=f:1', 'lm_ch=cancel']);
 });
 
 test('改版前還沒作廢的草稿（data.edit）也接得上', async () => {

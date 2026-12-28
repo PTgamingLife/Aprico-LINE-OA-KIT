@@ -56,6 +56,9 @@ export function lmbModel(lmbData) {
     days,
     dayNo,
     status: ch.status,
+    // 新規則：有做就算，不用等朋友確認。
+    solo: Number(ch.lm_rules) === 2,
+    round: Math.max(1, Number(ch.lm_round) || 1),
     rows,
     avg,
     me,

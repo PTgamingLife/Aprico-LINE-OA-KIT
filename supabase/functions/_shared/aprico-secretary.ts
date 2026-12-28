@@ -163,6 +163,7 @@ export function picoCard(operator: boolean) {
   const say = (label: string, text = label) => ({ type: 'action', action: { type: 'message', label, text } });
   const open = (label: string, query: string) => ({ type: 'action', action: { type: 'uri', label, uri: `${MEMBER_URL}?${query}` } });
   const lines = [
+    '・今天的挑戰：看今天要做什麼、打卡；打「發起挑戰」開始一個',
     '・行事曆：看接下來 7 天的行程',
     '・待辦：看還沒完成的待辦和備忘',
     '・整理：馬上整理你傳過的訊息',
@@ -177,12 +178,14 @@ export function picoCard(operator: boolean) {
     '・傳給朋友、聊天，或「幫我看行事曆」',
   ];
   const items = [
+    say('🏁 今天的挑戰', '今天的挑戰'),
     say('📅 行事曆', '行事曆'),
     say('🗂️ 整理', '整理'),
     say('❓ 這週有什麼事', '我這週有什麼事？'),
     say('✅ 待辦', '待辦'),
     { type: 'action', action: { type: 'uri', label: '📖 使用教學', uri: TG_GUIDE_URL } },
-    open('🧩 我的秘書', 'tab=member'),
+    // 管理者多四個按鈕，LINE 最多 13 個：這個和「會員中心」開同一頁，管理者的省下來。
+    ...(operator ? [] : [open('🧩 我的秘書', 'tab=member')]),
     open('👑 會員中心', 'tab=member'),
     open('🎁 推薦好友', 'tab=refer'),
     open('💬 問題回報', 'tab=report'),

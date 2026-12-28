@@ -3,6 +3,8 @@
 //   * 誰：進行中挑戰的發起人和一起挑戰的人（監督者不用打卡，不送）；要不要推播由 aprico-sec-tick.ts 決定
 //     （會員、試用中，而且開著早安）。
 //   * 依據：挑戰目標、每日目標、做法（每天輪一條）、類別、第幾天，和本人到昨天為止的打卡。
+//   * 新規則的挑戰（lm_rules = 2，2026-12-27 起新發起的）由 lm-habit.ts 依類別寫，這裡只寫改版前開始的。
+//   * 體重、體脂只說記好了，不說達標或「少一點就是進步」。
 //   * 全部用規則組句，不呼叫 AI：沒有費用、不扣額度，也不會寫出跟打卡紀錄不一樣的數字。
 const LM_CHEER_DAYS = 7;
 /** 一則早安最多寫幾個挑戰。 */
@@ -19,6 +21,8 @@ export type LmCheerChallenge = {
   daily_target: number | string;
   direction: string;
   start_date: string;
+  metric_name?: string | null;
+  lm_rules?: number;
 };
 export type LmCheerCheckin = { day_no: number; value: number | string };
 
@@ -64,6 +68,17 @@ export function lmCheerBlock(c: LmCheerChallenge, day: number, checkins: LmCheer
   const hits = [...byDay.keys()].filter((d) => d < day && hit(d)).length;
   const y = byDay.get(day - 1);
 
+  // 體重、體脂：中性，不評論變重或變輕。
+  if (/體重|體脂|內臟脂肪/.test(`${c.metric_name ?? ''}`)) {
+    const goal0 = String(c.goal ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    const step0 = lmCheerStep(c.process, day);
+    return [
+      `🏁 ${goal0}（第 ${day}/${LM_CHEER_DAYS} 天）`,
+      y === undefined && day > joinedDay ? '昨天沒記到也沒關係，今天方便再記就好。' : '一兩天的上下很正常，照自己的步調就好。',
+      ...(step0 ? [`👉 今天先從這一步開始：${step0}。`] : []),
+    ].join('\n');
+  }
+
   let line: string;
   if (day <= joinedDay) line = day === 1 ? '第一步最難，你已經踏出來了。' : '今天是你加入的第一天，從今天開始算就好。';
   else if (day === LM_CHEER_DAYS)
@@ -91,14 +106,14 @@ export async function lmCheers(db: any, who: string[], today: string): Promise<M
   if (!who.length) return out;
   const { data, error } = await db
     .from('lm_challenges')
-    .select('id,goal,category,process,metric_unit,daily_target,direction,start_date')
+    .select('id,goal,category,process,metric_name,metric_unit,daily_target,direction,start_date,lm_rules')
     .eq('status', 'active')
     .lte('start_date', today)
     .gte('end_date', today)
     .order('created_at', { ascending: true })
     .limit(1000);
   if (error) throw Error('lm_cheer_read_failed');
-  const list = (data ?? []) as LmCheerChallenge[];
+  const list = ((data ?? []) as LmCheerChallenge[]).filter((c) => c.lm_rules !== 2);
   const wanted = new Set(who);
   const mine = new Map<string, { c: LmCheerChallenge; day: number; joined: number; days: LmCheerCheckin[] }[]>();
   for (let i = 0; i < list.length; i += LM_CHEER_CHUNK) {

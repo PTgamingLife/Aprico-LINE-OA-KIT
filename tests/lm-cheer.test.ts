@@ -148,3 +148,34 @@ test('sec-tick: a failed challenge read leaves the 早安 as it was', async () =
   assert.deepEqual(p.map((x) => x[0]), [A]);
   assert.equal(p[0][1][0].text, '☀️ 早安，今天的安排：\n10:00 開會');
 });
+
+test('體重、體脂的舊挑戰：不說達標，也不說少一點就是進步；新規則的由 lm-habit 寫，不重複', async () => {
+  const body = { ...drinks, goal: '每天量體重', metric_name: '體重', metric_unit: 'kg', daily_target: 60 };
+  for (const v of [59, 63]) assert.doesNotMatch(lmCheerBlock(body as any, 3, [ck('c2', A, 2, v)]), /達標|進步|60|63|59/);
+  const tables = { lm_challenges: [{ ...friends, lm_rules: 2 }], lm_challenge_members: [mem('c1', A, 'owner')], lm_challenge_checkins: [] };
+  assert.equal((await lmCheers(fakeDb(tables), [A], '2026-12-24')).size, 0);
+});
+
+test('新規則的挑戰：早上併進早安，晚上明天沒行程也送復盤卡，都只有一次推播；沒有推播資格的人不送', async () => {
+  const habit = (member: string) => ({
+    id: '00000000-0000-4000-8000-000000000001', member, role: 'owner', goal: '每天聯絡 3 個人', category: 'contacts', mode: 'contacts', setup: { purpose: '找合作' }, process: null, metric: '聯絡人數', unit: '人',
+    base: 3, target: 3, direction: 'up', status: 'active', round: 1, start: '2026-12-23', end: '2026-12-29', day: 2, joined: 1, paused: false, muted: false, remind: 'both', asked: false, players: 1, total: 1,
+    rounds: [{ r: 1, s: '2026-12-23', e: '2026-12-29' }], days: [{ r: 1, d: 1, v: 3, ok: true }], rv: [],
+  });
+  const run = async (taipei: string) => {
+    const tables: any = { line_oa_kit_subscriptions: [{ line_subject: A, status: 'active', paid_until: '2027-12-31' }] };
+    const t = createHash('sha256').update('habit' + taipei).digest('hex');
+    tables.pico_ticks = [{ token_hash: createHash('sha256').update(t).digest('hex') }];
+    const pushed: [string, any[]][] = [];
+    const db: any = { ...fakeDb(tables), rpc: async (n: string, a: any) => ({ data: n === 'lm_habit_load' ? [habit(A), habit(F)].filter((h) => a.p_users.includes(h.member)) : null, error: null }) };
+    await secTick(new Request('https://x/sec-tick', { method: 'POST', headers: { 'x-sec-tick': t } }), db, 'k', async (to, m) => void pushed.push([to, m]), at(taipei) + 2000, (async () => { throw Error('no AI here'); }) as any);
+    return pushed;
+  };
+  const morning = await run('2026-12-24T07:00:00');
+  assert.deepEqual(morning.map((x) => x[0]), [A]);
+  assert.match(morning[0][1][0].text, /今天聯絡 3 人，目的是找合作/);
+  const night = await run('2026-12-24T21:00:00');
+  assert.deepEqual(night.map((x) => x[0]), [A]);
+  assert.match(night[0][1].at(-1).altText, /今天聯絡了幾人/);
+  assert.deepEqual(await run('2026-12-24T15:00:00'), []);
+});

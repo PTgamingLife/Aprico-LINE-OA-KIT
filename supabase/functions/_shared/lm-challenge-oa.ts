@@ -17,10 +17,17 @@
 // 群組挑戰（lmGroupOA）：發起人在群組說「發起挑戰」，草稿整個在群組做（只有發起人按得動），送出後貼招募卡；
 // Aprico 付費會員 24 小時內回「+1」（或按卡上的「+1 參加」）就以「一起挑戰」加入，整組最多 10 人，
 // 24 小時沒人 +1 自動取消。私訊的「加入挑戰」照舊只能邀串接的朋友。
+// 2026-12-27 改版（lm_rules = 2）：一輪 7 天可以續輪、一個人也能做、自己打卡就算數；人脈先問人數和目的（不用 AI）；
+// 健康先選減重瘦身（同意卡、安全題，只在私訊）或一般習慣。指令和復盤在 lm-habit.ts，內容規則在 lm-habit-model.ts。
 import { shareFriends } from './aprico-sec-share.ts';
 import { logUsage } from './pico-brain.ts';
 import { claudeText, FAST_MODEL } from './metered-text.ts';
 import { rm1Like } from './aprico-rm1-model.ts';
+import { LM_HB_ERR, lmAfterCheckin, lmBackfillTap, lmCheckedLine, lmEndAskById, lmEndPick, lmHabits, lmHabitSay, lmHabitTap, type LmHbDeps } from './lm-habit.ts';
+import {
+  LM_BODY_GOAL, LM_BODY_METRIC, LM_HB, LM_HB_GOAL, LM_METRIC, LM_PURPOSES, LM_SAFE, LM_WEIGHT_AI, LM_WEIGHT_GOAL,
+  lmBand, lmContactsDraft, lmContactsGoal, lmHeightWeight, lmNextMinutes, lmStartMinutes, lmStreak,
+} from './lm-habit-model.ts';
 
 export const LM_POSTBACK = 'lm_ch=';
 const LM_START = '發起挑戰';
@@ -67,7 +74,8 @@ export type LmDeps = {
 };
 
 type LmDraft = { step: string; data: any; rev: string };
-type LmButton = { label: string; data: string; primary?: boolean };
+/** fill：按了打開鍵盤，先填好這段字。 */
+type LmButton = { label: string; data: string; primary?: boolean; fill?: string };
 
 // ---------- 訊息 ----------
 const lmText = (text: string, quick?: LmButton[]) => ({ type: 'text', text, ...lmQuick(quick) });
@@ -78,7 +86,10 @@ function lmQuick(quick?: LmButton[]) {
     quickReply: {
       items: quick.slice(0, 13).map((q) => ({
         type: 'action',
-        action: { type: 'postback', label: q.label.slice(0, 20), data: LM_POSTBACK + q.data, displayText: q.label.slice(0, 300) },
+        action: {
+          type: 'postback', label: q.label.slice(0, 20), data: LM_POSTBACK + q.data,
+          ...(q.fill ? { inputOption: 'openKeyboard', fillInText: q.fill } : { displayText: q.label.slice(0, 300) }),
+        },
       })),
     },
   };
@@ -206,48 +217,224 @@ export async function lmChallengeOA(event: any, userId: string, db: any, deps: L
   if (text === LM_MINE) return lmMine(userId, db, deps.now);
   if (text === LM_ADD) return lmAddStart(userId, db, deps.now);
   if (text === LM_CANCEL) {
+    const had = await lmGetDraft(db, userId, deps.now);
     await lmDropDraft(db, userId);
-    return [lmText('好，這次的挑戰草稿取消了。')];
+    if (had) return [lmText('好，這次的挑戰草稿取消了。')];
+    // 沒有草稿：問要不要結束進行中的。
+    return lmEndPick(await lmMyChallenges(userId, db, ['pending', 'active'], ['owner', 'partner'], ['accepted']));
   }
   const ck = text.match(/^打卡\s*[:：]?\s*(\d+(?:\.\d+)?)\s*\S{0,10}$/);
   if (ck) return lmCheckin(userId, Number(ck[1]), null, db, deps);
   if (text === '打卡') return [lmText('打卡要加上今天的數字，例如「打卡 3」。')];
+  // 新規則的指令和「自己打」的復盤答案；讀不到資料就照平常處理。
+  const said = await lmHabitSay(text, userId, db, lmHbDeps(userId, db, deps), () => lmMyChallenges(userId, db, ['active'], ['owner', 'partner'], ['accepted'])).catch((e) => {
+    console.warn('lm_habit', String(e?.message ?? e).slice(0, 200));
+    return null;
+  });
+  if (said) return said;
   const d = await lmGetDraft(db, userId, deps.now);
   // 群組裡開始的草稿只在那個群組接著做。
   if (!d || d.data?.group) return null;
+  const setup = await lmSetupSay(userId, d, text, db, deps);
+  if (setup) return setup;
   if (d.step === 'goal') return lmMakeDraft(userId, d, { goal: text.slice(0, 200) }, db, deps);
   // 「皮可，時間短一點」：叫了名字也一樣算；不是在改草稿就照原本的「皮可 …」處理。
   if (d.step === 'draft') return lmDraftSay(userId, d, text.replace(/^皮可[\s,，:：、!！~～]*/, ''), event, db, deps);
   return null;
 }
 
+/** 新規則那一半需要的東西。 */
+const lmHbDeps = (uid: string, db: any, deps: LmDeps): LmHbDeps => ({
+  now: deps.now,
+  memberUrl: deps.memberUrl,
+  checkin: async (ch, who, value, day) => (await lmCall('lm-challenge', { action: 'checkin', challenge_id: ch, member_id: who, value, day_no: day }, deps.fetcher ?? fetch, 20000)).data,
+  regate: async (who, ch, how) => {
+    const { data: h } = await db.from('lm_health_profiles').select('lm_metric,lm_height_cm').eq('lm_user_id', who).maybeSingle();
+    if (!h) return [lmText('健康資料已經刪掉了，要再做的話打「發起挑戰」重新開始。')];
+    await lmSaveDraft(db, who, 'body', { category: 'health', mode: 'weight', metric: h.lm_metric, height: Number(h.lm_height_cm), renew: { ch, how }, consent_at: new Date(deps.now).toISOString() }, deps.now);
+    return [lmText('做了一個月，續輪前再確認一次。你現在的體重大約多少？打數字就好，例如「68」。只用來看適不適合繼續，不會公開。')];
+  },
+  mine: () => lmMine(uid, db, deps.now),
+});
+
 // ---------- 發起 ----------
 async function lmStart(uid: string, db: any, deps: LmDeps) {
   await db.rpc('pico_user', { p_user: uid });
-  const friends = await shareFriends(db, uid);
-  if (!friends.length)
-    return [
-      lmCard(
-        '🏁 發起 7 天挑戰',
-        '挑戰要有朋友一起做或幫你監督才能開始。你還沒有串接朋友，先到會員中心串接一位朋友，再打「發起挑戰」。',
-        [],
-        undefined,
-        { label: '打開會員中心', uri: deps.memberUrl },
-      ),
-    ];
   await lmSaveDraft(db, uid, 'cat', {}, deps.now);
   return [
     lmCard(
-      '🏁 發起 7 天挑戰',
-      '先選一個類別。\n挑戰固定 7 天，每天打卡一個數字，要有監督者或一起挑戰的朋友確認才算數。7 天都確認就成功，+50 XP。',
+      '🏁 發起挑戰',
+      `先選一個類別。\n一輪 7 天，每天有做就打卡，做到 5 天就算成功（+50 XP）。做完可以續下一輪，慢慢累積到 ${LM_HB_GOAL} 天。\n可以找朋友一起，也可以自己做。`,
       [],
       [...Object.entries(LM_CATS).map(([k, v]) => ({ label: v, data: `cat:${k}` })), { label: '取消', data: 'cancel' }],
     ),
   ];
 }
 
+// ---------- 發起：人脈的人數和目的、健康的做法和安全題 ----------
+const LM_CANCEL_BTN: LmButton = { label: '取消', data: 'cancel' };
+const LM_GOAL_EG: Record<string, string> = { contacts: '每天主動聯絡一位朋友', health: '每天走路 30 分鐘', assets: '每天記帳', skills: '每天練英文 20 分鐘' };
+const lmAskCount = () => lmText('每天想聯絡多少人？按一個，或直接打數字。', [...[1, 2, 3, 5].map((n) => ({ label: `${n} 人`, data: `cn:${n}` })), LM_CANCEL_BTN]);
+const lmAskPurpose = (n: number) =>
+  lmText(`每天 ${n} 人。這一輪的目的是什麼？`, [...LM_PURPOSES.map((x) => ({ label: x, data: `pu:${x}` })), { label: '自己說', data: 'pu:?', fill: '目的是' }, LM_CANCEL_BTN]);
+const lmAskMode = () =>
+  lmCard('🏁 健康想怎麼做？', '・減重瘦身：每天一個飲食、一個活動的小建議，只有你自己看得到\n・一般習慣：走路、早睡、喝水這類，可以找朋友一起', [
+    { label: '減重瘦身', data: 'mo:weight', primary: true },
+    { label: '一般習慣', data: 'mo:habit', primary: true },
+    { label: '取消', data: 'cancel' },
+  ]);
+/** 同意卡的版本；內容改了要加 1。 */
+const LM_CONSENT = 1;
+const lmConsentCard = () =>
+  lmCard(
+    '🔒 先看一下怎麼用你的資料',
+    [
+      '收什麼：身高、體重，還有你選的一項（體重、體脂或內臟脂肪），以及每晚復盤的答案。',
+      '做什麼：確認適不適合減重、排每天的小建議、給你看自己的平均。不做診斷。',
+      '誰看得到：只有你。朋友、群組、圖表頁、皮可大腦和連接的其他 AI 都看不到，也不會送給 AI 分析。',
+      '留多久：減重結束 30 天後自動刪除，也可以隨時打「刪除健康資料」。',
+      '不同意也沒關係，可以改做一般習慣。',
+    ].join('\n\n'),
+    [
+      { label: '同意，開始', data: 'ok:consent', primary: true },
+      { label: '改做一般習慣', data: 'mo:habit' },
+      { label: '取消', data: 'cancel' },
+    ],
+  );
+const lmAskMetric = () => lmText('想記哪一項？選一項就好，每週量三天。', [...Object.entries(LM_METRIC).map(([k, m]) => ({ label: m.name, data: `me:${k}` })), LM_CANCEL_BTN]);
+const lmAskBody = (metric: string) =>
+  lmText(`先告訴我身高和體重，例如「165 68」，只用來確認適不適合減重。${metric === 'weight' ? '' : `你選的是${LM_METRIC[metric].name}，這次的體重算完不會留著。`}`, [LM_CANCEL_BTN]);
+const lmAskSafe = () => lmText('有沒有下面的情況？有的話按那一個就好。', [...LM_SAFE.map(([k, label]) => ({ label, data: `sa:${k}` })), LM_CANCEL_BTN]);
+const lmNotNow = (why: string) =>
+  lmCard('先不做減重比較好', `${why}\n剛剛填的數字沒有留下來。想養成好習慣的話，可以改做早睡、走路這類的一般習慣。`, [
+    { label: '改做一般習慣', data: 'mo:habit', primary: true },
+    { label: '取消', data: 'cancel' },
+  ]);
+const lmHabitAsk = () => lmText(`用一句話說想養成什麼習慣，例如「${LM_GOAL_EG.health}」「晚上 12 點前睡覺」。皮可會幫你寫成每天的做法和打卡數字。`);
+const lmBodyRefuse = () =>
+  lmCard('一般習慣不記體重和熱量', '一般習慣記的是有沒有做，例如走路幾分鐘、幾點睡。想控制體重的話用「減重瘦身」，會先確認適不適合。', [
+    { label: '改用減重瘦身', data: 'mo:weight', primary: true },
+    { label: '重新說一個習慣', data: 'mo:habit' },
+    { label: '取消', data: 'cancel' },
+  ]);
+
+/** 人脈的草稿不用 AI：人數和目的照本人選的。 */
+async function lmContactsMake(uid: string, d: LmDraft, count: number, purpose: string, db: any, now: number) {
+  const next = { category: 'contacts', mode: 'contacts', setup: { count, purpose }, goal: lmContactsGoal(count), edits: [], ai: lmContactsDraft(count, purpose), ...lmGroupKeep(d.data) };
+  await lmSaveDraft(db, uid, 'draft', next, now);
+  return [lmDraftCard(next)];
+}
+
+/** 安全題都過了：存好健康資料，接著選開始日（續輪的直接續）。 */
+async function lmWeightReady(uid: string, d: LmDraft, db: any, deps: LmDeps): Promise<any[]> {
+  const x = d.data;
+  const band = lmBand(x.height, x.weight);
+  const { data: r, error } = await db.rpc('lm_health_open', {
+    p_user: uid,
+    p: { height: x.height, metric: x.metric, weight: x.weight, band, consent_ver: LM_CONSENT, consent_at: x.consent_at },
+    p_now: new Date(deps.now).toISOString(),
+  });
+  if (error || !r?.ok) return [lmText('暫時存不起來，請稍後再按一次。')];
+  const say =
+    band === 'keep' ? '你的 BMI 在健康範圍，所以這一輪只做維持和體能，不設減重目標。'
+    : band === 'lose27' ? '可以開始，步調慢慢來就好。也建議跟醫師或營養師聊聊，會更安心。'
+    : '可以開始，步調慢慢來就好。';
+  if (x.renew?.ch) {
+    await lmDropDraft(db, uid);
+    return [lmText(say), ...(await lmHabitTap(`${LM_HB}n:${x.renew.ch}:${x.renew.how === 'less' || x.renew.how === 'more' ? x.renew.how : 'same'}`, uid, db, lmHbDeps(uid, db, deps)))];
+  }
+  const next = { category: 'health', mode: 'weight', setup: { minutes: lmStartMinutes(band) }, goal: LM_WEIGHT_GOAL, ai: LM_WEIGHT_AI, invitees: [], metric: x.metric };
+  await lmSaveDraft(db, uid, 'date', next, deps.now);
+  return [lmText(`${say}每天一個飲食、一個活動的小建議，晚上按一下復盤卡就好。`), lmDatePicker()];
+}
+
+/** 發起到一半打字回答的那幾步。 */
+async function lmSetupSay(uid: string, d: LmDraft, text: string, db: any, deps: LmDeps): Promise<any[] | null> {
+  const now = deps.now;
+  if (d.step === 'count') {
+    const n = Number(/^(?:每天)?\s*(\d{1,3})\s*(?:個|位)?人?$/.exec(text)?.[1]);
+    if (!(n >= 1 && n <= 100)) return null;
+    await lmSaveDraft(db, uid, 'purpose', { ...d.data, count: n }, now);
+    return [lmAskPurpose(n)];
+  }
+  if (d.step === 'purpose') {
+    const said = /^目的(?:是)?\s*[:：]?\s*(.+)$/.exec(text)?.[1];
+    if (!said) return null;
+    return lmContactsMake(uid, d, Number(d.data.count) || 1, said.replace(/\s+/g, ' ').slice(0, 30), db, now);
+  }
+  if (d.step === 'body') {
+    const one = d.data.height && /^(\d{2,3}(?:\.\d+)?)\s*(?:公斤|kg)?$/i.exec(text);
+    const got = one ? lmHeightWeight(`${d.data.height} ${one[1]}`) : lmHeightWeight(text);
+    if (!got) return /\d/.test(text) ? [lmText(d.data.height ? '請打體重的數字，例如「68」。' : '看不太懂，請打身高和體重兩個數字，例如「165 68」。', [LM_CANCEL_BTN])] : null;
+    if (lmBand(got.height, got.weight) === 'under') {
+      await lmSaveDraft(db, uid, 'mode', { category: 'health' }, now);
+      return [lmNotNow('照這個身高體重算，已經低於健康範圍，再減對身體不好，建議先找醫師或營養師聊聊。')];
+    }
+    await lmSaveDraft(db, uid, 'safe', { ...d.data, ...got }, now);
+    return [lmAskSafe()];
+  }
+  return null;
+}
+
+/** 發起到一半的按鈕；不是這幾步就回 null。 */
+async function lmSetupTap(p: string, uid: string, d: LmDraft, db: any, deps: LmDeps): Promise<any[] | null> {
+  const now = deps.now;
+  if (p.startsWith('cn:') && d.step === 'count') {
+    const n = Number(p.slice(3));
+    if (!(Number.isInteger(n) && n >= 1 && n <= 100)) return [lmAskCount()];
+    await lmSaveDraft(db, uid, 'purpose', { ...d.data, count: n }, now);
+    return [lmAskPurpose(n)];
+  }
+  if (p === 'pu:?' && d.step === 'purpose') return [];
+  if (p.startsWith('pu:') && d.step === 'purpose') {
+    const x = p.slice(3);
+    return lmContactsMake(uid, d, Number(d.data.count) || 1, LM_PURPOSES.includes(x) ? x : LM_PURPOSES[0], db, now);
+  }
+  if (p === 'mo:habit' && ['mode', 'consent', 'goal', 'gate'].includes(d.step) && d.data.category === 'health') {
+    await lmSaveDraft(db, uid, 'goal', { ...lmGroupKeep(d.data), category: 'health', mode: 'habit' }, now);
+    return [lmHabitAsk()];
+  }
+  if (p === 'mo:weight' && ['mode', 'goal'].includes(d.step) && d.data.category === 'health' && !d.data.group) {
+    await lmSaveDraft(db, uid, 'consent', { category: 'health', mode: 'weight' }, now);
+    return [lmConsentCard()];
+  }
+  if (p === 'ok:consent' && d.step === 'consent') {
+    await lmSaveDraft(db, uid, 'metric', { category: 'health', mode: 'weight', consent_at: new Date(now).toISOString() }, now);
+    return [lmAskMetric()];
+  }
+  if (p.startsWith('me:') && d.step === 'metric') {
+    const metric = p.slice(3);
+    if (!LM_METRIC[metric]) return [lmAskMetric()];
+    await lmSaveDraft(db, uid, 'body', { ...d.data, metric }, now);
+    return [lmAskBody(metric)];
+  }
+  if (p.startsWith('sa:') && d.step === 'safe') {
+    const x = p.slice(3);
+    if (x === 'none') return lmWeightReady(uid, d, db, deps);
+    if (x === 'ill') {
+      await lmSaveDraft(db, uid, 'gate', d.data, now);
+      return [
+        lmCard('先問過醫師再開始', '有慢性病、正在服藥或剛動過手術時，飲食和活動要先問過你的醫師。', [
+          { label: '醫師說可以了', data: 'ok:doctor', primary: true },
+          { label: '改做一般習慣', data: 'mo:habit' },
+          { label: '取消', data: 'cancel' },
+        ]),
+      ];
+    }
+    if (!['minor', 'preg', 'ed'].includes(x)) return [lmAskSafe()];
+    // 不記是哪一種情況，填過的身高體重也一起丟掉。
+    await lmSaveDraft(db, uid, 'mode', { category: 'health' }, now);
+    return [lmNotNow('這種情況減重要有專業的人陪著比較安全，建議找醫師或營養師。')];
+  }
+  if (p === 'ok:doctor' && d.step === 'gate') return lmWeightReady(uid, d, db, deps);
+  return null;
+}
+
 /** 群組草稿要帶著走的欄位（哪個群組、發起人在群組的名字）。 */
-const lmGroupKeep = (d: any) => (d?.group ? { group: d.group, who: String(d.who ?? '').slice(0, 20) } : {});
+const lmGroupKeep = (d: any): any => (d?.group ? { group: d.group, who: String(d.who ?? '').slice(0, 20) } : {});
+
+/** 哪一種做法和它的設定（人脈的人數和目的）。 */
+const lmModeKeep = (d: any) => ({ mode: d?.mode ?? (d?.category === 'health' ? 'habit' : d?.category), ...(d?.setup ? { setup: d.setup } : {}) });
 
 /** 這份草稿說過的修改，由舊到新（edit 是改版前還沒作廢的草稿）。 */
 const lmEdits = (d: any): string[] => (Array.isArray(d?.edits) ? d.edits : d?.edit ? [d.edit] : []).map(String);
@@ -312,6 +499,8 @@ async function lmDraftSay(uid: string, d: LmDraft, text: string, event: any, db:
  * 先把目標或修改存好再問 AI：AI 想的時候又說一句，後面那句會把兩次都帶上，前面這份就不回了。
  */
 async function lmMakeDraft(uid: string, d0: LmDraft, ask: { goal?: string; edit?: string }, db: any, deps: LmDeps): Promise<any[]> {
+  // 一般習慣不收體重、熱量、斷食這類目標：私訊指到減重瘦身，群組請他換一個。先擋，不花 AI。
+  if (d0.data.category === 'health' && LM_BODY_GOAL.test(`${ask.goal ?? ''}${ask.edit ?? ''}`)) return [await lmRefuseBody(uid, d0, db, deps.now)];
   const peek = (await db.rpc('pico_take', { p_user: uid, p_commit: false })).data;
   if (!peek?.allowed) {
     // 已經有草稿的留著，還是可以按「用這個」。
@@ -328,6 +517,7 @@ async function lmMakeDraft(uid: string, d0: LmDraft, ask: { goal?: string; edit?
     if (!d || d.step !== from || (d.data.group ?? '') !== (d0.data.group ?? '')) return [];
     const next = {
       ...lmGroupKeep(d.data),
+      ...lmModeKeep(d.data),
       category: d.data.category,
       goal: String(ask.goal ?? d.data.goal ?? '').slice(0, 200),
       edits: ask.goal ? [] : [...lmEdits(d.data), ...(ask.edit ? [ask.edit] : [])].slice(-LM_EDITS_MAX),
@@ -359,6 +549,14 @@ async function lmMakeDraft(uid: string, d0: LmDraft, ask: { goal?: string; edit?
     await logUsage(db, uid, 'challenge', { model: String(r.data.model || LM_DRAFT_MODEL), usage: known ? u : LM_DRAFT_USAGE }).catch(() => {});
   }
   const next = ok ? { ...data, goal: String(r.data.goal || data.goal).slice(0, 200), ai: r.data.draft } : data;
+  // 人脈固定記「聯絡人數」，復盤和總結才對得上；人數照修改後的。
+  if (ok && data.category === 'contacts' && data.setup) {
+    const count = Math.max(1, Math.min(100, Math.round(Number(next.ai.daily_target)) || Number(data.setup.count) || 1));
+    next.ai = { ...next.ai, metric_name: '聯絡人數', metric_unit: '人', direction: 'up', daily_target: count };
+    next.setup = { ...data.setup, count };
+    next.goal = lmContactsGoal(count);
+  }
+  if (ok && data.category === 'health' && LM_BODY_METRIC.test(`${next.ai.metric_name}`)) return [await lmRefuseBody(uid, d0, db, now)];
   if (!(await lmSwapDraft(db, uid, mine, 'draft', next, now, now + 1))) {
     // 這段時間又說了一句（那句會回新的草稿）、取消了，或已經按「用這個」往下走。
     const cur = await lmGetDraft(db, uid, now);
@@ -376,6 +574,17 @@ async function lmMakeDraft(uid: string, d0: LmDraft, ask: { goal?: string; edit?
   return [lmDraftCard(next)];
 }
 
+const LM_GROUP_BODY = '群組的健康挑戰只做一般習慣，不記體重、體脂和熱量。換一個說說看，例如「每天走路 30 分鐘」。想控制體重可以私訊我「發起挑戰」。';
+async function lmRefuseBody(uid: string, d: LmDraft, db: any, now: number) {
+  if (d.data.group) {
+    // 留在原本那一步：可以直接再說一次。
+    await lmSaveDraft(db, uid, d.step, d.data, now);
+    return lmText(LM_GROUP_BODY);
+  }
+  await lmSaveDraft(db, uid, 'mode', { category: 'health' }, now);
+  return lmBodyRefuse();
+}
+
 const lmMetricLine = (ai: any) =>
   `${ai.metric_name}，每天${ai.direction === 'down' ? '最多' : '至少'} ${lmNum(ai.daily_target)} ${ai.metric_unit}`;
 
@@ -383,7 +592,7 @@ function lmDraftCard(d: any) {
   const ai = d.ai;
   const edits = lmEdits(d);
   const lines = [
-    `目標：${d.goal}`,
+    `目標：${d.goal}${d.setup?.purpose ? `（${d.setup.purpose}）` : ''}`,
     '',
     '每天要做：',
     ...(ai.process ?? []).map((p: string, i: number) => `${i + 1}. ${p}`),
@@ -394,11 +603,11 @@ function lmDraftCard(d: any) {
     `每日打卡：${lmMetricLine(ai)}`,
     ai.reason ? `\n💡 ${ai.reason}` : '',
     edits.length ? `\n✏️ 你說過的修改：${edits.join('／').slice(0, 150)}` : '',
-    `\n想改就用平常的話${d.group ? '在群組說（只聽發起人的）' : '跟我說'}，例如「每天 20 分鐘就好，不要跑步」。可以分好幾次說，前面改過的會留著。`,
+    `\n想改就用平常的話${d.group ? '在群組說（只聽發起人的）' : '跟我說'}，例如「${d.category === 'contacts' ? '每天 2 個人就好，不要打電話' : '每天 20 分鐘就好，不要跑步'}」。可以分好幾次說，前面改過的會留著。`,
   ];
   return lmCard(`📝 ${LM_CATS[d.category] ?? ''}挑戰草稿`, lines.join('\n'), [
     { label: '用這個', data: 'use', primary: true },
-    { label: '重新產生', data: 'regen' },
+    ...(d.setup?.count && !d.group ? [{ label: '改人數或目的', data: 'regen' }] : [{ label: '重新產生', data: 'regen' }]),
     { label: '取消', data: 'cancel' },
   ]);
 }
@@ -411,10 +620,11 @@ function lmFriendPicker(d: any) {
   const left = (d.friends ?? []).map((f: any, i: number) => ({ ...f, i })).filter((f: any) => !chosen.has(f.id));
   const quick: LmButton[] = left.slice(0, LM_MAX_FRIEND_CHIPS).map((f: any) => ({ label: f.name, data: `f:${f.i}` }));
   if (invited.length) quick.push({ label: '選好了', data: 'done' });
+  else if (!d.add) quick.unshift({ label: '自己做', data: 'solo' });
   quick.push({ label: '取消', data: 'cancel' });
   const now = invited.length ? `\n已選：${invited.map((x) => `${x.name}（${LM_ROLE[x.role]}）`).join('、')}` : '';
   const max = lmPickMax(d);
-  const ask = invited.length ? `還要邀請誰？選好了就按「選好了」。（還能再選 ${max - invited.length} 位）` : `要邀請誰？最多 ${max} 位。`;
+  const ask = invited.length ? `還要邀請誰？選好了就按「選好了」。（還能再選 ${max - invited.length} 位）` : d.add ? `要邀請誰？最多 ${max} 位。` : `要找朋友一起，還是自己做？找朋友最多 ${max} 位。`;
   return lmText(`${ask}${now}`, quick);
 }
 
@@ -428,30 +638,47 @@ function lmDatePicker() {
 }
 
 function lmConfirmCard(d: any, now: number) {
+  const solo = !(d.invitees ?? []).length;
   const end = lmTwDate(Date.parse(d.start_date + 'T00:00:00Z') - 8 * 3600 * 1000, 6);
   const body = [
     `目標：${d.goal}`,
-    `每日打卡：${lmMetricLine(d.ai)}`,
-    `期間：${lmDayLabel(d.start_date)} 到 ${lmDayLabel(end)}`,
-    `邀請：${(d.invitees ?? []).map((x: any) => `${x.name}（${LM_ROLE[x.role]}）`).join('、')}`,
-    '',
-    '送出後 48 小時內要有人接受，挑戰才會開始；沒人接受會自動取消。',
+    `每日打卡：${d.mode === 'weight' ? '飲食和活動，做到一項就算有做' : lmMetricLine(d.ai)}`,
+    `第 1 輪：${lmDayLabel(d.start_date)} 到 ${lmDayLabel(end)}`,
+    solo ? '一個人做，自己打卡就算數。' : `邀請：${(d.invitees ?? []).map((x: any) => `${x.name}（${LM_ROLE[x.role]}）`).join('、')}`,
+    ...(solo ? [] : ['', '自己打卡就算數，朋友按確認會再加分。朋友還沒接受也會照日期開始。']),
   ].join('\n');
   void now;
   return lmCard('🏁 確認挑戰內容', body, [
-    { label: '送出邀請', data: 'send', primary: true },
+    { label: solo ? '開始' : '送出邀請', data: 'send', primary: true },
     { label: '取消', data: 'cancel' },
   ]);
 }
+
+/** 新規則、做法和設定；群組的人脈沒有問人數，用草稿的目標。 */
+const lmNewRules = (x: any) => ({
+  lm_rules: 2,
+  lm_mode: lmModeKeep(x).mode,
+  lm_setup: x.setup ?? (x.category === 'contacts' ? { count: Number(x.ai?.daily_target) || 1 } : {}),
+});
 
 const LM_CREATE_ERR: Record<string, string> = {
   not_linked: '有朋友的串接已經解除了，請打「發起挑戰」重新選人。',
   bad_start_date: '開始日期要在今天到 7 天內，請打「發起挑戰」重新開始。',
   bad_metric: '每日指標有問題，請按「取消」後重新發起。',
   bad_target: '每日目標數字要大於 0，請打「發起挑戰」重新開始。',
+  need_gate: '健康資料已經刪掉了，請打「發起挑戰」重新開始。',
+  weight_solo: '減重瘦身只能自己做，請打「發起挑戰」重新開始。',
 };
 
 async function lmPostback(p: string, uid: string, db: any, deps: LmDeps): Promise<any[]> {
+  if (p.startsWith(LM_HB)) {
+    if (p.startsWith(LM_HB + 'ea:')) {
+      const c = (await lmMyChallenges(uid, db, ['pending', 'active'], ['owner', 'partner'], ['accepted'])).find((x) => x.id === p.slice(LM_HB.length + 3));
+      return c ? lmEndAskById(c) : [lmText('這個挑戰已經結束了。')];
+    }
+    const hb = lmHbDeps(uid, db, deps);
+    return (await lmBackfillTap(p, uid, hb)) ?? lmHabitTap(p, uid, db, hb).catch((e) => (console.warn('lm_habit', String(e?.message ?? e).slice(0, 200)), [lmText('暫時處理不了，請稍後再按一次。')]));
+  }
   if (p.startsWith('ck:')) {
     const [, ch, v] = p.split(':');
     return lmCheckin(uid, Number(v), ch, db, deps);
@@ -464,6 +691,10 @@ async function lmPostback(p: string, uid: string, db: any, deps: LmDeps): Promis
   if (p.startsWith('ak:') || p.startsWith('an:')) return lmAutoTap(p, uid, db, deps, false);
   // 「我的挑戰」按鈕常在草稿刪掉之後才按，不需要草稿。
   if (p === 'mine') return lmMine(uid, db, deps.now);
+  if (p === 'add') return lmAddStart(uid, db, deps.now);
+  const on = () => lmMyChallenges(uid, db, ['pending', 'active'], ['owner', 'partner'], ['accepted']);
+  if (p === 'stop') return lmEndPick(await on());
+  if (p === 'rv' || p === 'pause') return (await lmHabitSay(p === 'rv' ? '復盤' : '暫停挑戰', uid, db, lmHbDeps(uid, db, deps), on)) ?? lmMine(uid, db, deps.now);
   const d = await lmGetDraft(db, uid, deps.now);
   if (!d) return [LM_GONE()];
   const now = deps.now;
@@ -471,26 +702,39 @@ async function lmPostback(p: string, uid: string, db: any, deps: LmDeps): Promis
   if (p.startsWith('cat:') && d.step === 'cat') {
     const cat = p.slice(4);
     if (!LM_CATS[cat]) return [LM_GONE()];
-    await lmSaveDraft(db, uid, 'goal', { category: cat }, now);
-    const eg: Record<string, string> = {
-      contacts: '每天主動聯絡一位朋友',
-      health: '每天走路 30 分鐘',
-      assets: '每天記帳',
-      skills: '每天練英文 20 分鐘',
-    };
-    return [lmText(`用一句話說這 7 天想做到什麼，例如「${eg[cat]}」。皮可會幫你寫成每天的做法和打卡數字。`)];
+    if (cat === 'contacts') {
+      await lmSaveDraft(db, uid, 'count', { category: cat }, now);
+      return [lmAskCount()];
+    }
+    if (cat === 'health') {
+      await lmSaveDraft(db, uid, 'mode', { category: cat }, now);
+      return [lmAskMode()];
+    }
+    await lmSaveDraft(db, uid, 'goal', { category: cat, mode: cat }, now);
+    return [lmText(`用一句話說這 7 天想做到什麼，例如「${LM_GOAL_EG[cat]}」。皮可會幫你寫成每天的做法和打卡數字。`)];
+  }
+  const setup = await lmSetupTap(p, uid, d, db, deps);
+  if (setup) return setup;
+  if (p === 'regen' && d.step === 'draft' && d.data.setup?.count) {
+    await lmSaveDraft(db, uid, 'count', { category: 'contacts' }, now);
+    return [lmAskCount()];
   }
   if (p === 'regen' && d.step === 'draft') return lmMakeDraft(uid, d, {}, db, deps);
   if (p === 'use' && d.step === 'draft') {
     if (!d.data.ai) return [LM_GONE()];
     const friends = (await shareFriends(db, uid)).map((f: any) => ({ id: f.friend, name: String(f.name ?? '朋友').slice(0, 20) }));
+    // 沒有串接的朋友：自己做，直接選開始日。
     if (!friends.length) {
-      await lmDropDraft(db, uid);
-      return [lmText('你目前沒有串接的朋友，挑戰要有朋友一起做或監督。先到會員中心串接一位朋友，再打「發起挑戰」。')];
+      await lmSaveDraft(db, uid, 'date', { ...d.data, friends: [], invitees: [] }, now);
+      return [lmDatePicker()];
     }
     const next = { ...d.data, friends, invitees: [] };
     await lmSaveDraft(db, uid, 'friends', next, now);
     return [lmFriendPicker(next)];
+  }
+  if (p === 'solo' && d.step === 'friends' && !d.data.add) {
+    await lmSaveDraft(db, uid, 'date', { ...d.data, invitees: [] }, now);
+    return [lmDatePicker()];
   }
   if (p.startsWith('f:') && d.step === 'friends') {
     const i = Number(p.slice(2));
@@ -547,6 +791,7 @@ async function lmPostback(p: string, uid: string, db: any, deps: LmDeps): Promis
           ai_draft: x.ai,
           start_date: x.start_date,
           invitees: (x.invitees ?? []).map((i: any) => ({ member_id: i.member_id, role: i.role })),
+          ...lmNewRules(x),
         },
       },
       deps.fetcher ?? fetch,
@@ -558,12 +803,18 @@ async function lmPostback(p: string, uid: string, db: any, deps: LmDeps): Promis
       return [lmText(why)];
     }
     await lmDropDraft(db, uid);
+    const day1 = x.start_date <= lmTwDate(now) ? '今天' : lmDayLabel(x.start_date);
+    // 早晚提醒只推給會員和試用中的人。
+    const { data: pushed } = await db.rpc('lm_hb_member', { p_user: uid });
+    const night = ['contacts', 'health'].includes(x.category) ? '每天晚上我會傳一張復盤卡。' : '晚上還沒打卡時我會提醒你。';
+    const how = pushed === false ? '每天打「今天的挑戰」打卡，晚上打「復盤」花一分鐘看一下。' : `早上我會提醒今天做什麼，${night}`;
+    if (!(x.invitees ?? []).length) return [lmText(`✅ 好，${day1}開始第 1 輪。${how}`, [{ label: '今天的挑戰', data: `${LM_HB}today` }, { label: '我的挑戰', data: 'mine' }])];
     const names = (x.invitees ?? []).map((i: any) => i.name).join('、');
     const sent = Number(r.data.invites_sent ?? 0);
     const miss = sent < (x.invitees ?? []).length ? '\n有邀請沒排進通知，可以直接跟朋友說一聲。' : '';
     return [
       lmText(
-        `✅ 邀請排好了，會在 ${names} 自己設定的早上或晚上時間送到。\n48 小時內有人接受，挑戰就會在 ${lmDayLabel(x.start_date)} 開始；沒人接受會自動取消並通知你。${miss}\n開始後每天打「打卡 數字」就好。\n24 小時內想再邀人，打「${LM_ADD}」（整組最多 ${LM_MAX_MEMBERS} 人）。`,
+        `✅ 好，${day1}開始第 1 輪。邀請會在 ${names} 自己設定的早上或晚上時間送到，48 小時內按接受就一起做。${miss}\n${how}\n24 小時內想再邀人，打「${LM_ADD}」（整組最多 ${LM_MAX_MEMBERS} 人）。`,
         [{ label: '我的挑戰', data: 'mine' }],
       ),
     ];
@@ -579,6 +830,7 @@ const LM_ADD_ERR: Record<string, string> = {
   not_owner: '只有發起人可以邀請朋友加入挑戰。',
   not_linked: '有朋友的串接已經解除了，請再打「加入挑戰」重新選人。',
   already_in: '有朋友已經在這個挑戰裡了，請再打「加入挑戰」重新選人。',
+  weight_solo: '減重瘦身只能自己做，不能邀朋友。',
 };
 const lmAddOpen = (c: any, now: number) => Date.parse(c.created_at) + LM_ADD_MS > now;
 const lmAddUntil = (c: any) => {
@@ -587,7 +839,7 @@ const lmAddUntil = (c: any) => {
 };
 
 async function lmAddStart(uid: string, db: any, now: number): Promise<any[]> {
-  const list = (await lmMyChallenges(uid, db, ['pending', 'active'], ['owner'], ['accepted'])).filter((c) => lmAddOpen(c, now));
+  const list = (await lmMyChallenges(uid, db, ['pending', 'active'], ['owner'], ['accepted'])).filter((c) => c.lm_mode !== 'weight' && lmAddOpen(c, now));
   if (!list.length)
     return [lmText(`你沒有可以加人的挑戰。送出邀請後 ${LM_ADD_MS / 3600000} 小時內，發起人才能打「${LM_ADD}」邀請更多朋友；想開新的，打「發起挑戰」。`)];
   if (list.length === 1) return lmAddPick(uid, list[0].id, db, now);
@@ -645,7 +897,7 @@ async function lmAddSend(uid: string, x: any, db: any, deps: LmDeps): Promise<an
   const miss = sent < (x.invitees ?? []).length ? '\n有邀請沒排進通知，可以直接跟朋友說一聲。' : '';
   const late =
     r.data.status === 'active'
-      ? `\n挑戰已經開始（現在第 ${r.data.day_no} 天），晚加入的人前面的天數不算，7 天都確認才有 XP；邀請裡已經跟他們說了。`
+      ? `\n挑戰已經開始（現在第 ${r.data.day_no} 天），晚加入的人前面的天數不算；邀請裡已經跟他們說了。`
       : '';
   return [
     lmText(`✅ 已邀請 ${names} 加入「${x.goal}」，邀請會在他們自己設定的早上或晚上時間送到，按接受就算加入。${late}${miss}`, [{ label: '我的挑戰', data: 'mine' }]),
@@ -674,7 +926,7 @@ async function lmMyChallenges(uid: string, db: any, statuses: string[], roles: s
   if (!ids.length) return [];
   const { data } = await db
     .from('lm_challenges')
-    .select('id,goal,category,metric_name,metric_unit,daily_target,direction,start_date,end_date,status,invite_expires_at,created_at')
+    .select('id,goal,category,metric_name,metric_unit,daily_target,direction,start_date,end_date,status,invite_expires_at,created_at,lm_rules,lm_mode,lm_round,lm_paused_on,group_id')
     .in('id', ids)
     .in('status', statuses)
     .order('created_at', { ascending: false })
@@ -687,6 +939,8 @@ async function lmCheckin(uid: string, value: number, ch: string | null, db: any,
   const list = await lmMyChallenges(uid, db, ['active'], ['owner', 'partner'], ['accepted']);
   const pick = ch ? list.find((c) => c.id === ch) : list.length === 1 ? list[0] : null;
   if (!list.length) return [lmText('你現在沒有進行中的挑戰。打「發起挑戰」開始一個，或打「我的挑戰」看等待中的邀請。')];
+  // 減重瘦身記的是「做到幾項」，打「打卡 30」多半是別的意思。
+  if (pick?.lm_mode === 'weight' && value > 2) return [lmText('這個挑戰記的是做到幾項，打「打卡 1」或「打卡 2」就好。')];
   if (!pick) {
     if (ch) return [lmText('這個挑戰已經不在進行中了。')];
     return [
@@ -697,7 +951,13 @@ async function lmCheckin(uid: string, value: number, ch: string | null, db: any,
     ];
   }
   const r = await lmCall('lm-challenge', { action: 'checkin', challenge_id: pick.id, member_id: uid, value }, deps.fetcher ?? fetch, 20000);
-  if (!r.ok || r.data?.day_no == null) return [lmText(LM_CHECKIN_ERR[r.data?.error] ?? '打卡暫時記不起來，請稍後再試一次。')];
+  if (!r.ok || r.data?.day_no == null) return [lmText(LM_CHECKIN_ERR[r.data?.error] ?? LM_HB_ERR[r.data?.error] ?? '打卡暫時記不起來，請稍後再試一次。')];
+  // 新規則：有做就算，不用等確認。
+  if (r.data.rules === 2) {
+    const line = lmCheckedLine(r.data, r.data.day_no);
+    if (brief) return [lmText(line)];
+    return [lmText(line, [{ label: '今天的挑戰', data: `${LM_HB}today` }, { label: '我的挑戰', data: 'mine' }]), ...(await lmAfterCheckin(uid, pick.id, r.data.day_no, db, deps.now))];
+  }
   const sent = Number(r.data.confirmers_notified ?? 0);
   const tail = sent > 0 ? '確認通知會在確認的人早上或晚上的時間送到，36 小時內按確認才算數。' : '確認通知沒有送出去，可以直接請監督者或隊友確認。';
   // 群組裡不寫挑戰內容。
@@ -711,12 +971,12 @@ async function lmCheckin(uid: string, value: number, ch: string | null, db: any,
 }
 
 // ---------- 我的挑戰 ----------
-function lmDays(m: any, upto: number) {
+function lmDays(m: any, upto: number, rules = 1) {
   const byDay = new Map<number, any>((m.days ?? []).map((x: any) => [Number(x.day), x]));
   let s = '';
   for (let i = 1; i <= 7; i++) {
     const x = byDay.get(i);
-    s += x ? (x.confirmed ? '✅' : '⏳') : i <= upto ? '・' : '　';
+    s += x ? (x.confirmed ? '✅' : rules === 2 ? '▫️' : '⏳') : i <= upto ? '・' : '　';
   }
   return s;
 }
@@ -729,7 +989,10 @@ async function lmMine(uid: string, db: any, now: number): Promise<any[]> {
   if (!list.length)
     return [lmText('你目前沒有挑戰。打「發起挑戰」開始一個 7 天挑戰。')];
   const blocks: string[] = [];
+  const quick: LmButton[] = [];
   const lmbCharts: { goal: string; uri: string }[] = [];
+  // 累積天數和連續天數（新規則）；讀不到就不寫。
+  const habits = list.some((c) => c.lm_rules === 2) ? await lmHabits(db, [uid], now, true).catch(() => []) : [];
   for (const c of list) {
     const { data: v } = await db.rpc('lm_ch_view', { p_ch: c.id, p_viewer: uid });
     if (!v || v.error) continue;
@@ -743,13 +1006,19 @@ async function lmMine(uid: string, db: any, now: number): Promise<any[]> {
     const dayNo = Math.min(7, Math.max(0, lmDaysBetween(c.start_date, today) + 1));
     const state =
       c.status === 'pending'
-        ? `等待朋友接受，${lmShort(c.start_date)} 開始`
+        ? c.lm_rules === 2 && !c.group_id ? `第 ${c.lm_round ?? 1} 輪，${lmShort(c.start_date)} 開始` : `等待朋友接受，${lmShort(c.start_date)} 開始`
         : c.status === 'active'
-          ? `進行中，第 ${dayNo}/7 天（到 ${lmShort(c.end_date)}）`
-          : '已結束';
+          ? `${c.lm_rules === 2 ? `第 ${c.lm_round ?? 1} 輪` : '進行中，'}第 ${dayNo}/7 天${c.lm_paused_on ? '，暫停中' : `（到 ${lmShort(c.end_date)}）`}`
+          : c.lm_rules === 2 ? `第 ${c.lm_round ?? 1} 輪已結束` : '已結束';
     const lines = [`🏁 ${c.goal}（${LM_CATS[c.category] ?? ''}）`, state];
+    const hb = habits.find((h) => h.id === c.id);
+    if (hb) lines.push(`累積 ${hb.total}/${LM_HB_GOAL} 天，連續 ${lmStreak(hb)} 天`);
     const mineOwn = (v.members ?? []).some((m: any) => m.me && m.role === 'owner');
-    if (mineOwn && c.status !== 'done' && lmAddOpen(c, now)) lines.push(`${lmAddUntil(c)} 前可打「${LM_ADD}」邀更多人`);
+    const canAdd = mineOwn && c.status !== 'done' && c.lm_mode !== 'weight' && lmAddOpen(c, now);
+    if (canAdd) {
+      lines.push(`${lmAddUntil(c)} 前可以邀更多朋友`);
+      if (!quick.some((q) => q.label === '邀朋友')) quick.push({ label: '邀朋友', data: 'add' });
+    }
     for (const m of v.members ?? []) {
       const who = m.role === 'owner' && !m.me ? m.label : m.me ? '我' : m.label;
       if (m.status === 'invited') {
@@ -765,7 +1034,7 @@ async function lmMine(uid: string, db: any, now: number): Promise<any[]> {
           ? ` 成功 ${m.result.confirmed_days}/7，+${m.result.xp} XP`
           : ` ${m.result.confirmed_days}/7 未成功`
         : '';
-      lines.push(`${who}　${c.status === 'pending' ? '尚未開始' : lmDays(m, dayNo)}${res}`);
+      lines.push(`${who}　${c.status === 'pending' ? '尚未開始' : lmDays(m, dayNo, c.lm_rules)}${res}`);
     }
     blocks.push(lines.join('\n'));
   }
@@ -774,9 +1043,18 @@ async function lmMine(uid: string, db: any, now: number): Promise<any[]> {
     label: lmbCharts.length === 1 ? '📈 看圖表' : `📈 ${x.goal}`,
     uri: x.uri,
   }));
-  return [
-    lmCard('📊 我的挑戰', `${blocks.join('\n\n')}\n\n✅ 已確認　⏳ 等確認　・ 沒打卡\n每天打「打卡 數字」記錄。`, [], undefined, lmbButtons),
+  const legend = [
+    ...(list.some((c) => c.lm_rules === 2) ? ['✅ 有做　▫️ 沒做到　・ 沒打卡'] : []),
+    ...(list.some((c) => c.lm_rules !== 2) ? ['✅ 已確認　⏳ 等確認　・ 沒打卡'] : []),
+  ].join('\n');
+  const on = list.some((c) => c.status === 'active' && c.lm_rules === 2);
+  const more: LmButton[] = [
+    ...(on ? [{ label: '今天的挑戰', data: `${LM_HB}today` }, { label: '復盤', data: 'rv' }] : []),
+    ...quick,
+    ...(on ? [{ label: '暫停', data: 'pause' }] : []),
+    ...(list.some((c) => ['pending', 'active'].includes(c.status)) ? [{ label: '結束挑戰', data: 'stop' }] : []),
   ];
+  return [lmCard('📊 我的挑戰', `${blocks.join('\n\n')}\n\n${legend}\n每天打「打卡 數字」記錄。`, [], more, lmbButtons)];
 }
 
 // ---------- 聊天自動打卡 ----------
@@ -816,7 +1094,7 @@ export function lmHasNumber(text: string, units: string[] = []) {
 export type LmAutoOpts = { aiKey: string; now: number; fetcher?: typeof fetch; group?: boolean; who?: () => Promise<string> };
 
 /** 整句就是固定指令（或「打卡 3」）：由 lmChallengeOA 處理，不跳卡。「我的挑戰是…」這種句子不算指令。 */
-const LM_COMMAND = /^(?:(?:打卡|發起挑戰|加入挑戰|我的挑戰|取消挑戰)[\s!！~～。.]*$|打卡\s*[:：]?\s*[0-9０-９])/;
+const LM_COMMAND = /^(?:(?:打卡|補打卡|發起挑戰|加入挑戰|我的挑戰|取消挑戰|今天的挑戰|暫停挑戰|繼續挑戰|挑戰提醒|復盤)[\s!！~～。.]*$|補?打卡\s*[:：]?\s*[0-9０-９])/;
 /** 判斷最多等多久；太慢就當成沒有。 */
 const LM_JUDGE_MS = 8000;
 
@@ -827,7 +1105,8 @@ async function lmOpenToday(uid: string, db: any, now: number) {
   const open: any[] = [];
   for (const c of list) {
     const day = lmDaysBetween(c.start_date, today) + 1;
-    if (!(day >= 1 && day <= 7)) continue;
+    // 暫停中的不記；減重記的是做到幾項，聊天裡的數字對不上。
+    if (!(day >= 1 && day <= 7) || c.lm_paused_on || c.lm_mode === 'weight') continue;
     const { data: k } = await db
       .from('lm_challenge_checkins')
       .select('value,confirmed_by')
@@ -882,11 +1161,13 @@ async function lmJudge(db: any, uid: string, said: string, open: any[], o: LmAut
 
 const lmKeepLine = (c: any, val: number) =>
   c.had == null || Number(c.had) === val ? '' : `\n今天已經記了 ${lmNum(c.had)} ${c.metric_unit ?? ''}，按了會改成 ${lmNum(val)} ${c.metric_unit ?? ''}。`;
+/** 舊規則一定有人要確認；新規則可能是一個人做。 */
+const lmTell = (c: any) => (c.lm_rules === 2 ? '' : '，確認的人會收到通知');
 /** 私訊的確認卡：一個挑戰、一個數字。 */
 const lmRecordCard = (uid: string, c: any, val: number) =>
   lmCard(
     '📊 要記到挑戰嗎？',
-    `要把 ${lmNum(val)} ${c.metric_unit ?? ''} 記到「${c.goal}」第 ${c.day} 天嗎？${lmKeepLine(c, val)}\n按「記進去」就等於打卡，確認的人會收到通知。`,
+    `要把 ${lmNum(val)} ${c.metric_unit ?? ''} 記到「${c.goal}」第 ${c.day} 天嗎？${lmKeepLine(c, val)}\n按「記進去」就等於打卡${lmTell(c)}。`,
     [
       { label: '記進去', data: `ak:${c.id}:${val}:${uid}`, primary: true },
       { label: '不是', data: `an:${uid}` },
@@ -978,7 +1259,7 @@ function lmTargetCard(uid: string, open: any[]) {
     const c = can[0];
     return lmCard(
       '📊 要記到挑戰嗎？',
-      `要把 ${lmNum(val(c))} ${c.metric_unit ?? ''} 記到「${c.goal}」第 ${c.day} 天嗎？${lmKeepLine(c, val(c))}\n這是每日目標，我還不確定你今天的數字。${how}\n按「記進去」就等於打卡，確認的人會收到通知。`,
+      `要把 ${lmNum(val(c))} ${c.metric_unit ?? ''} 記到「${c.goal}」第 ${c.day} 天嗎？${lmKeepLine(c, val(c))}\n這是每日目標，我還不確定你今天的數字。${how}\n按「記進去」就等於打卡${lmTell(c)}。`,
       [
         { label: '記進去', data: `ak:${c.id}:${val(c)}:${uid}`, primary: true },
         { label: '不是', data: `an:${uid}` },
@@ -986,7 +1267,7 @@ function lmTargetCard(uid: string, open: any[]) {
     );
   }
   const lines = show.map((c, i) => `${i + 1}. ${String(c.goal).slice(0, 40)}（第 ${c.day} 天）${can.includes(c) ? `：${lmNum(val(c))} ${c.metric_unit ?? ''}${lmKeepLine(c, val(c))}` : ''}`);
-  return lmCard('📊 要記到哪個挑戰？', `${lines.join('\n')}\n\n數字是每日目標，我還不確定你今天的數字。${how}\n按了就等於打卡，確認的人會收到通知。`, [
+  return lmCard('📊 要記到哪個挑戰？', `${lines.join('\n')}\n\n數字是每日目標，我還不確定你今天的數字。${how}\n按了就等於打卡。`, [
     ...show.flatMap((c, i) => (can.includes(c) ? [{ label: `${i + 1}. 記 ${lmNum(val(c))} ${c.metric_unit ?? ''}`, data: `ak:${c.id}:${val(c)}:${uid}`, primary: true }] : [])),
     { label: '不是', data: `an:${uid}` },
   ]);
@@ -1126,15 +1407,10 @@ async function lmGroupStep(p: string, uid: string, d: LmDraft, db: any, deps: Lm
   if (p.startsWith('cat:') && d.step === 'cat') {
     const cat = p.slice(4);
     if (!LM_CATS[cat]) return [LM_GONE()];
-    await lmSaveDraft(db, uid, 'goal', { ...lmGroupKeep(d.data), category: cat }, now);
-    const eg: Record<string, string> = {
-      contacts: '每天主動聯絡一位朋友',
-      health: '每天走路 30 分鐘',
-      assets: '每天記帳',
-      skills: '每天練英文 20 分鐘',
-    };
+    // 群組的健康只開一般習慣（減重瘦身只在私訊）。
+    await lmSaveDraft(db, uid, 'goal', { ...lmGroupKeep(d.data), category: cat, mode: cat === 'health' ? 'habit' : cat }, now);
     const who = d.data.who ? `${d.data.who}，` : '';
-    return [lmText(`${who}直接在群組打一句這 7 天想做到什麼，例如「${eg[cat]}」。皮可會寫成每天的做法和打卡數字。`)];
+    return [lmText(`${who}直接在群組打一句這 7 天想做到什麼，例如「${LM_GOAL_EG[cat]}」。皮可會寫成每天的做法和打卡數字。`)];
   }
   if (p === 'regen' && d.step === 'draft') return lmMakeDraft(uid, d, {}, db, deps);
   if (p === 'use' && d.step === 'draft') {
@@ -1168,6 +1444,7 @@ async function lmGroupStep(p: string, uid: string, d: LmDraft, db: any, deps: Lm
           direction: x.ai.direction,
           ai_draft: x.ai,
           start_date: x.start_date,
+          ...lmNewRules(x),
         },
       },
       deps.fetcher ?? fetch,

@@ -4,6 +4,7 @@
 // - 後台（管理員發送中心）一個總開關，預設關；開著才記，關掉就停記，已記的照樣 3 天後自動刪。
 // - 只記 1 對 1 私訊（用戶 U 開頭）；群組、多人聊天不記（群組其他人沒同意過）。
 // - 存在 pico.pico_chat_log（系統表，用戶讀不到），3 天後由 pg_cron 刪除。
+// - 身體數值、復盤答案、飲食狀況的話不記內容，只記有這件事（本人同意卡寫明只有本人看得到）。
 // 這裡記下的文字只給每日檢查讀，不會再拿去當 AI 的指令。
 
 export const PCL_TEXT_MAX = 1000;
@@ -19,6 +20,11 @@ const PCL_COMPLAIN = /不對|錯了|搞錯|亂講|亂回|沒用|爛|怎麼又|�
 export type PclRow = { line_user_id: string; dir: 'in' | 'out' | 'event'; kind: string; text: string; flag: string | null };
 
 const cut = (s: unknown) => String(s ?? '').replace(/\s+$/g, '').slice(0, PCL_TEXT_MAX);
+
+/** 挑戰的健康數值和復盤答案：進來的整句不記。 */
+const PCL_PRIVATE = /^(?:體重|體脂|體脂肪|體脂率|內臟脂肪)\s*[:：]?\s*\d|^(?:身高)?\s*\d{2,3}(?:\.\d+)?\s*(?:公分|cm)?[\s,，、/]+(?:體重)?\s*\d{2,3}(?:\.\d+)?\s*(?:公斤|kg)?$|^(?:人脈復盤|各圈人數|能量|明天計畫|花得值得|可以不花|這週學會)\s*[:：+＋\-－−\d]|催吐|摳喉|暴食|天(?:都|完全)?(?:沒|不)(?:有)?吃|怕(?:變|會|吃|復)?胖/i;
+/** 出去的：身體數值的數字遮掉。 */
+const pclHide = (s: string) => s.replace(/((?:體重|體脂|內臟脂肪)[^\d\n。]{0,8}|上一輪(?:平均)?\s*)\d+(?:\.\d+)?/g, '$1＊').replace(/(這一輪平均\s*)\d+(?:\.\d+)?/g, '$1＊');
 
 export function pclFlag(dir: PclRow['dir'], text: string, kind = ''): string | null {
   if (dir === 'event') return kind === 'unfollow' ? 'unfollow' : null;
@@ -36,7 +42,7 @@ export function pclInbound(e: any): PclRow | null {
   else if (e.type === 'message') {
     const m = e.message ?? {};
     kind = String(m.type ?? 'message');
-    text = m.type === 'text' ? cut(m.text) : m.type === 'audio' ? `[語音 ${Math.round(Number(m.duration ?? 0) / 1000)} 秒]` : `[${kind}]`;
+    text = m.type === 'text' ? (PCL_PRIVATE.test(String(m.text ?? '').trim()) ? '[挑戰的個人紀錄]' : cut(m.text)) : m.type === 'audio' ? `[語音 ${Math.round(Number(m.duration ?? 0) / 1000)} 秒]` : `[${kind}]`;
   } else return null;
   return { line_user_id: id, dir, kind, text, flag: pclFlag(dir, text, kind) };
 }
@@ -52,7 +58,7 @@ export function pclMessageText(m: any): string {
 /** 皮可送出的一批訊息 → 一筆紀錄（多則合併，用空行分開）；不是私訊就回 null。 */
 export function pclOutbound(to: string, messages: any[]): PclRow | null {
   if (!USER.test(to ?? '') || !Array.isArray(messages) || !messages.length) return null;
-  const text = cut(messages.map(pclMessageText).filter(Boolean).join('\n\n'));
+  const text = cut(pclHide(messages.map(pclMessageText).filter(Boolean).join('\n\n')));
   const kind = messages.map((m) => String(m?.type ?? '')).join(',').slice(0, 40);
   return { line_user_id: to, dir: 'out', kind, text, flag: pclFlag('out', text) };
 }
@@ -60,7 +66,7 @@ export function pclOutbound(to: string, messages: any[]): PclRow | null {
 /** 語音聽寫出來的字（用戶說的話）。 */
 export function pclHeard(userId: string, text: string): PclRow | null {
   if (!USER.test(userId ?? '')) return null;
-  const t = cut(`🎙️ ${text}`);
+  const t = PCL_PRIVATE.test(text.trim()) ? '🎙️ [挑戰的個人紀錄]' : cut(`🎙️ ${text}`);
   return { line_user_id: userId, dir: 'in', kind: 'voice_text', text: t, flag: pclFlag('in', t) };
 }
 
