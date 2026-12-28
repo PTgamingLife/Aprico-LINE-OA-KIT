@@ -64,7 +64,7 @@ export function obPack(lead: string, rows: ObRow[]) {
     messages.push(
       part.length === 1
         ? { type: 'flex', altText: part[0].alt.slice(0, 400) || '皮可有一張卡片給你', contents: part[0].b }
-        : { type: 'flex', altText: `皮可有 ${part.length} 張卡片給你：${part.map((x) => x.alt).filter(Boolean).join('／')}`.slice(0, 400), contents: { type: 'carousel', contents: part.map((x) => x.b) } },
+        : { type: 'flex', altText: `皮可有 ${part.length} 張卡片給你：${[...new Set(part.map((x) => x.alt).filter(Boolean))].join('／')}`.slice(0, 400), contents: { type: 'carousel', contents: part.map((x) => x.b) } },
     );
   }
   messages.push(...others);

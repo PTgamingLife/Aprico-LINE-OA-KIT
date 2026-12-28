@@ -6,6 +6,8 @@
 //   * 挑戰鼓勵 (lm_): whoever is in a running 7 天挑戰 gets a short encouragement inside that 早安 (lm-cheer.ts, no AI);
 //     a day with no 行程 and no 待辦 still gets it. New-rule challenges (lm-habit.ts) have their own morning lines and an
 //     evening review card that rides with 明天行程 (sent even when tomorrow is empty). No AI.
+//   * 職場英文 (lm-vocab.ts): whoever said 「開始英文」 gets five word cards with the evening message and the quiz card with
+//     the morning one, even when 早安 or 明天行程 is empty. No AI.
 //   * 推播佇列 (ob_, everyone): what waits in ob_queue (外部 AI 提議、整理結果、挑戰通知、續費提醒) goes out with
 //     the morning or evening message, at each person's own two times: at most two pushes a day.
 // Once a member's own OA is connected, Aprico's reminders are off unless they turn them back on.
@@ -28,6 +30,7 @@ import { obCleanup, obFlush, obQueue, obWaiting } from './aprico-ob.ts';
 import { obDueAt, obSlots } from './aprico-ob-model.ts';
 import { lmCheers } from './lm-cheer.ts';
 import { lmHabitMornings, lmHabitNights } from './lm-habit.ts';
+import { lmVocabMornings, lmVocabNights, lmVocabSweep } from './lm-vocab.ts';
 import { rm1Tick } from './aprico-rm1.ts';
 import { RM1_DAY_KINDS } from './aprico-rm1-model.ts';
 import { tgLog, tgTick } from './aprico-tg.ts';
@@ -237,10 +240,22 @@ export async function secTick(req: Request, db: any, aiKey: string, push: Push, 
   const nightNow = [...pushTo].filter((id) => obSlots(settings.get(id) ?? secSettings(null)).ob_night === slot.time);
   const nights = await lmHabitNights(db, nightNow, now).catch((e) => (console.warn('lm_habit_night', String(e?.message ?? e).slice(0, 200)), new Map<string, any[]>()));
 
+  // 職場英文：晚上五張單字卡、早上的作答卡，跟著早晚那一則一起送。
+  const slotOf = (id: string) => obSlots(settings.get(id) ?? secSettings(null));
+  const vocabWarn = (e: any) => (console.warn('lm_vocab', String(e?.message ?? e).slice(0, 200)), new Map<string, any>());
+  for (const [id, cards] of await lmVocabMornings(db, [...pushTo].filter((x) => slotOf(x).ob_morning === slot.time), now).catch(vocabWarn)) nights.set(id, [...(nights.get(id) ?? []), ...cards]);
+  for (const [id, v] of await lmVocabNights(db, nightNow, now).catch(vocabWarn)) {
+    addLead(id, v.text);
+    nights.set(id, [...(nights.get(id) ?? []), ...v.cards]);
+  }
+
   // 早上／晚上這一則：lead ＋ 佇列（排隊的人只在自己的早上或晚上時間送），每人一次推播。
   const dueQueue = [...new Set(queued)].filter((id) => obDueAt(settings.get(id) ?? secSettings(null), slot.time));
   for (const id of new Set([...lead.keys(), ...nights.keys(), ...dueQueue]))
     pushed += await obFlush(db, push, id, (lead.get(id) ?? []).join('\n\n'), now, nights.get(id) ?? []).catch(() => 0);
-  if (slot.time === '04:00') await obCleanup(db, now).catch(() => {});
+  if (slot.time === '04:00') {
+    await obCleanup(db, now).catch(() => {});
+    await lmVocabSweep(db, now).catch(() => 0);
+  }
   return Response.json({ slot: slot.time, organised, pushed });
 }

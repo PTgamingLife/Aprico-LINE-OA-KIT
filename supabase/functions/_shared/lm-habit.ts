@@ -12,6 +12,7 @@ import {
   lmNightDone, lmResting, lmScale, lmStreak, lmToday, lmTooLittle, lmTotalLine, lmWeekCard,
   type LmBody, type LmHabit, type LmOpt,
 } from './lm-habit-model.ts';
+import { LMV_MODE, lmvOwn } from './lm-vocab-model.ts';
 
 export type LmHbDeps = {
   now: number;
@@ -45,6 +46,10 @@ export const lmSay = (text: string, quick: LmOpt[] = []) => ({
     : {}),
 });
 const lmWord = (label: string, say = label): LmOpt => ({ label, say });
+
+// ---------- 職場英文（lm-vocab.ts）：答完自動打卡，開始和停止只看它自己的指令 ----------
+const LM_ENGLISH = () => lmSay('英文每天早上五題都答完，就會自動打卡。想停就說「停止英文」，想繼續就說「開始英文」。', [lmWord('開始英文')]);
+const lmNotOwn = (h: { mode?: string | null; setup?: any }) => !lmvOwn(h);
 
 // ---------- 讀資料 ----------
 export async function lmHabits(db: any, who: string[], now: number, ended = false): Promise<LmHabit[]> {
@@ -321,6 +326,7 @@ export async function lmHabitTap(p: string, uid: string, db: any, d: LmHbDeps): 
   if (!h) return [lmSay('這個挑戰已經結束或續到下一輪了，打「我的挑戰」看進度。')];
   const day = Number(rest[0]);
   const okDay = Number.isInteger(day) && day >= 1 && day <= LM_HB_DAYS;
+  if (h.mode === LMV_MODE && (lmvOwn(h) || ['v', 'n', 'm', 'q', 'ask'].includes(op))) return [LM_ENGLISH()];
   if (op === 'v') {
     const v = Number(rest[1]);
     return okDay && Number.isFinite(v) ? lmDoCheckin(h, day, v, db, d) : lmOk;
@@ -419,6 +425,7 @@ const lmEndAsk = (h: { id: string; goal: string; total?: number }) => [
 const LM_NONE = () => lmSay('你現在沒有進行中的挑戰。打「發起挑戰」開始一個，一個人也可以做。', [lmWord('發起挑戰')]);
 const lmEndedCard = (hs: LmHabit[]) => {
   const h = hs.at(-1)!;
+  if (h.mode === LMV_MODE) return LM_ENGLISH();
   return lmSay(`你有做過「${lmGoal(h)}」，累積 ${h.total} 天。要接著做第 ${h.round + 1} 輪嗎？`, [{ label: '續下一輪', data: `${LM_HB}n:${h.id}:same` }, lmWord('發起挑戰')]);
 };
 
@@ -431,6 +438,7 @@ async function lmTodayCards(uid: string, db: any, d: LmHbDeps): Promise<any[]> {
     const pick = (blocks: any[]) => lmDraw({ title: '🏁 今天的挑戰', alt: '今天的挑戰', blocks });
     if (h.paused) return pick([{ text: `「${lmGoal(h)}」暫停中，累積 ${h.total} 天。` }, { opts: [{ label: '繼續挑戰', data: `${LM_HB}g:${h.id}`, main: true }] }]);
     if (h.day > LM_HB_DAYS) return lmDraw(lmWeekCard(h, body));
+    if (h.mode === LMV_MODE) return pick([{ text: `${lmGoal(h)}\n第 ${h.day}/7 天，${lmTotalLine(h)}。${lmToday(h)?.ok ? '\n今天的五題答完了，已經打卡。' : '\n今天的五題都答完就自動打卡，說「開始英文」可以接著答。'}` }]);
     const t = lmToday(h);
     const text = lmMorningText({ ...h, muted: false, remind: 'both' }, body);
     const done = t ? `${text}\n\n今天記了 ${lmN(t.v)}${h.unit ? ` ${h.unit}` : ''}，連續 ${lmStreak(h)} 天。` : text;
@@ -450,7 +458,7 @@ async function lmReviewCards(uid: string, db: any, d: LmHbDeps): Promise<any[]> 
   const use = (hs.length ? hs : all.slice(-1)).slice(0, LM_HB_MAX);
   const body = await lmBodyOf(db, use, d.now);
   const cards = use.map((h) => {
-    if (h.status !== 'active' || h.paused || h.day > LM_HB_DAYS || lmResting(h)) return lmDraw(lmWeekCard(h, body));
+    if (h.mode === LMV_MODE || h.status !== 'active' || h.paused || h.day > LM_HB_DAYS || lmResting(h)) return lmDraw(lmWeekCard(h, body));
     const k = lmKind(h);
     const a = lmAns(h, h.day);
     if (h.day === LM_HB_DAYS) return lmDraw(k.week(h, body) ?? lmWeekCard(h, body));
@@ -464,7 +472,7 @@ async function lmReviewCards(uid: string, db: any, d: LmHbDeps): Promise<any[]> 
 async function lmBackfill(uid: string, value: number, active: any[], db: any, d: LmHbDeps): Promise<any[]> {
   if (lmHour(d.now) >= 12) return [lmSay(LM_HB_ERR.day_closed)];
   const y = lmTw(d.now, -1);
-  const open = active.map((c) => ({ ...c, day: Math.round((Date.parse(y) - Date.parse(c.start_date)) / 86400000) + 1 })).filter((c) => c.day >= 1 && c.day <= LM_HB_DAYS && !c.lm_paused_on);
+  const open = active.filter((c) => c.lm_mode !== LMV_MODE).map((c) => ({ ...c, day: Math.round((Date.parse(y) - Date.parse(c.start_date)) / 86400000) + 1 })).filter((c) => c.day >= 1 && c.day <= LM_HB_DAYS && !c.lm_paused_on);
   if (!open.length) return [lmSay('昨天沒有進行中的挑戰可以補。')];
   if (open.length > 1)
     return [lmSay(`${lmN(value)} 要補在哪一個挑戰的昨天？`, open.slice(0, 12).map((c) => ({ label: String(c.goal).slice(0, 20), data: `${LM_HB}b:${c.id}:${c.day}:${value}` })))];
@@ -535,8 +543,9 @@ export async function lmHabitSay(text: string, uid: string, db: any, d: LmHbDeps
   if (back) return lmBackfill(uid, Number(back[1]), await active(), db, d);
   if (text === '補打卡') return [lmSay('補打卡要加上昨天的數字，例如「補打卡 3」，今天中午 12 點前都可以補。')];
   if (text === '挑戰提醒') {
-    const hs = (await lmHabits(db, [uid], d.now)).slice(0, LM_HB_MAX);
-    if (!hs.length) return [LM_NONE()];
+    const all = await lmHabits(db, [uid], d.now);
+    const hs = all.filter(lmNotOwn).slice(0, LM_HB_MAX);
+    if (!hs.length) return [all.length ? LM_ENGLISH() : LM_NONE()];
     return lmDrawAll(hs.map((h) => lmDraw({
       title: '🔔 挑戰提醒', alt: '挑戰提醒', blocks: [
         { text: `「${lmGoal(h)}」什麼時候提醒？\n時間照你在會員中心設定的早上和晚上。` },
@@ -546,7 +555,9 @@ export async function lmHabitSay(text: string, uid: string, db: any, d: LmHbDeps
   }
   if (text === '暫停挑戰' || text === '繼續挑戰') {
     const on = text === '暫停挑戰';
-    const all = await lmHabits(db, [uid], d.now, true);
+    const every = await lmHabits(db, [uid], d.now, true);
+    const all = every.filter((h) => (h.status === 'done' ? h.mode !== LMV_MODE : lmNotOwn(h)));
+    if (!all.length && every.length) return [LM_ENGLISH()];
     const hs = all.filter((h) => h.status === 'active' && (on ? !h.paused && !h.muted : h.paused || h.muted));
     const ended = on ? [] : all.filter((h) => h.status === 'done');
     const pick = [...hs, ...ended];
@@ -560,7 +571,9 @@ export async function lmHabitSay(text: string, uid: string, db: any, d: LmHbDeps
 }
 
 /** 沒有草稿時的「取消挑戰」：問要不要結束進行中的（新舊規則都可以）。 */
-export function lmEndPick(active: any[]): any[] {
+export function lmEndPick(list: any[]): any[] {
+  const active = list.filter((c) => lmNotOwn({ mode: c.lm_mode, setup: c.lm_setup }));
+  if (!active.length && list.length) return [LM_ENGLISH()];
   if (!active.length) return [lmSay('沒有正在發起或進行中的挑戰。')];
   if (active.length === 1) return lmEndAsk({ id: active[0].id, goal: active[0].goal });
   return [lmSay('要結束哪一個？', active.slice(0, 12).map((c) => ({ label: String(c.goal).slice(0, 20), data: `${LM_HB}ea:${c.id}` })))];

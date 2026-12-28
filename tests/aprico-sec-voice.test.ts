@@ -102,7 +102,7 @@ test('the organising AI fails: the words stay for 整理時間, nothing is count
   await secretaryGateway(voice(10000), f.deps({ text: '下週一交企劃', duration: 10 }, true, null));
   assert.deepEqual(f.rows.pico_messages, [{ line_user_id: U, text: '下週一交企劃' }]);
   assert.equal(f.rows.pico_events, undefined);
-  assert.deepEqual(f.calls, ['pico_take:false']);
+  assert.deepEqual(f.calls, ['lm_vocab_claim:undefined', 'pico_take:false']);
   assert.match(JSON.stringify(f.sent), /不會扣次數/);
 });
 
@@ -119,7 +119,7 @@ test('Whisper fails: nothing is kept or counted, the friend is told to send it a
   await secretaryGateway(voice(20000), f.deps(null, false));
   assert.equal(f.rows.pico_messages, undefined);
   assert.equal(f.rows.pico_ai_usage, undefined);
-  assert.deepEqual(f.calls, ['pico_take:false']);
+  assert.deepEqual(f.calls, ['lm_vocab_claim:undefined', 'pico_take:false']);
   assert.match(JSON.stringify(f.sent), /不會扣次數/);
 });
 

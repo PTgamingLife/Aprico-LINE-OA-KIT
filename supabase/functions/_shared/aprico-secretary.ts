@@ -31,7 +31,8 @@ import { isShortVoice, transcribe, voiceToRecords, voiceUsd } from './aprico-sec
 import { applyStash, STASH_PREFIX, stashCard, stashCardOf, stashKinds, stashRows } from './aprico-sec-stash.ts';
 import { lastPick, pickAsk, pickIds, savePick } from './aprico-sec-pick.ts';
 import { applyNoteEdit, NOTE_EDIT_PREFIX, noteEditAsk, noteEditCard } from './aprico-sec-note-edit.ts';
-import { lmAutoCard, lmChallengeOA, lmSaidCard } from './lm-challenge-oa.ts';
+import { lmAutoCard, lmCall, lmChallengeOA, lmSaidCard } from './lm-challenge-oa.ts';
+import { lmVocabOA } from './lm-vocab.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 import { rm1Apply, type Rm1Set, rm1Set } from './aprico-rm1.ts';
 import { RM1_DAY_KINDS, RM1_PREFIX, rm1Like } from './aprico-rm1-model.ts';
@@ -316,6 +317,15 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   // 「卜卦」 (only by typing it) and its 搖一爻 button: 付費會員, one hexagram a day, not counted, no AI.
   const iching = await secIching(event, userId, deps.db, deps.now?.() ?? Date.now(), (t, b) => card(t, b, { button: { label: '打開會員中心', uri: MEMBER_URL } }));
   if (iching) return (await reply(iching), true);
+  // 職場英文（lm-vocab.ts）：「開始英文」「停止英文」「英文難度」、lm_vq= 按鈕，和正在答題時的錄音（要在語音整理之前收走）。
+  const vocab = await lmVocabOA(event, userId, deps.db, {
+    now: deps.now?.() ?? Date.now(), memberUrl: MEMBER_URL, key: deps.whisperKey, audio: deps.audio, fetcher: deps.fetcher,
+    checkin: async (ch, uid, value) => (await lmCall('lm-challenge', { action: 'checkin', challenge_id: ch, member_id: uid, value }, deps.fetcher ?? fetch, 20000)).data,
+  });
+  if (vocab) {
+    if (vocab.length) await reply(vocab);
+    return true;
+  }
   // 7 天挑戰（日常管理 lm_）: 「發起挑戰」「打卡 3」「我的挑戰」and lm_ch= buttons (lm-challenge-oa.ts).
   const lm = await lmChallengeOA(event, userId, deps.db, { now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher, aiKey: deps.aiKey, limit: limitCard, memberUrl: MEMBER_URL });
   if (lm) {

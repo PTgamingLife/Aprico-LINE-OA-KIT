@@ -2,9 +2,11 @@
 // 一輪 7 天、可以續輪、累積「有做的天數」到 66 天；每一類有自己的早上提醒、晚上復盤和第 7 天總結。
 // 資料來自 public.lm_habit_load（只有 lm_rules = 2 的新規則挑戰）；流程和按鈕在 lm-habit.ts。
 //
-// 要加新的做法（例如專長的英文單字）：在 LM_KINDS 加一個名字，寫好 morning、night、week 三個函式，
+// 職場英文（lm_mode = english）的卡片和題目在 lm-vocab.ts，這裡只在群組一起做時早上提一句。
+// 要加新的做法：在 LM_KINDS 加一個名字，寫好 morning、night、week 三個函式，
 // 發起時把 lm_challenges.lm_mode 設成那個名字就會接上；沒登記的 lm_mode 會用同類別的預設做法。
 import { lmCheerStep } from './lm-cheer.ts';
+import { LMV_MODE, lmvOwn } from './lm-vocab-model.ts';
 
 export const LM_HB_DAYS = 7;
 export const LM_HB_GOAL = 66;
@@ -400,7 +402,7 @@ const lmWeekBlocks = (h: LmHabit, body: LmBody): LmBlock[] => [{ text: lmWeekLin
 
 /** 這一輪的數字＋續輪按鈕。next：第 7 天或已經結束才問下一輪。 */
 export function lmWeekCard(h: LmHabit, body: LmBody = null): LmCardSpec {
-  const next = h.day >= LM_HB_DAYS || h.status === 'done';
+  const next = h.mode !== LMV_MODE && (h.day >= LM_HB_DAYS || h.status === 'done');
   return {
     title: `📋 第 ${h.round} 輪${next ? '復盤' : '到目前為止'}`, alt: lmAlt(h, `第 ${h.round} 輪復盤`),
     blocks: [{ text: `${lmGoalText(h)}\n${lmTotalLine(h)}` }, ...lmWeekBlocks(h, body), ...(next ? [{ ask: lmNextAsk(h), opts: lmNextOpts(h), per: 2 } as LmBlock] : [])],
@@ -509,7 +511,9 @@ export const lmKind = (h: Pick<LmHabit, 'mode' | 'category'>): LmKind => LM_KIND
 const lmLive = (h: LmHabit) => h.status === 'active' && !h.paused && h.day >= 1 && h.day <= LM_HB_DAYS;
 /** 早安裡的一段；不用提醒就回空字串。 */
 export function lmMorningText(h: LmHabit, body: LmBody = null) {
-  if (!lmLive(h) || h.muted || !['both', 'morning'].includes(h.remind)) return '';
+  // 自己的英文挑戰：早上有作答卡，不用再寫一段。
+  if (lmvOwn(h) || !lmLive(h) || h.muted || !['both', 'morning'].includes(h.remind)) return '';
+  if (h.mode === LMV_MODE) return [lmHead(h), '👉 早上的五題英文都答完，就自動幫你打卡。還沒開始的話，跟我說「開始英文」。'].join('\n');
   if (lmResting(h)) return [lmHead(h), LM_REST_TEXT].join('\n');
   const plan = lmPlanLine(h);
   return [lmHead(h), ...(plan ? [plan] : []), ...lmKind(h).morning(h, body)].filter(Boolean).join('\n');
@@ -525,7 +529,7 @@ export const lmMissCard = (h: LmHabit): LmCardSpec => ({
 });
 /** 今晚要給的卡；ask 是問要不要繼續的那張（要記下來，不重複問）。 */
 export function lmNightCard(h: LmHabit, body: LmBody = null): { card: LmCardSpec; ask: boolean } | null {
-  if (!lmLive(h) || h.muted || !['both', 'night'].includes(h.remind)) return null;
+  if (h.mode === LMV_MODE || !lmLive(h) || h.muted || !['both', 'night'].includes(h.remind)) return null;
   const k = lmKind(h);
   if (h.day === LM_HB_DAYS) {
     const card = k.week(h, body);

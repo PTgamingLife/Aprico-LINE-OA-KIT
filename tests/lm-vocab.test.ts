@@ -1,0 +1,367 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+(globalThis as any).Deno ??= { env: { get: () => undefined } };
+const { LMV_WORDS } = await import('../supabase/functions/_shared/lm-vocab-words.ts');
+const M = await import('../supabase/functions/_shared/lm-vocab-model.ts');
+const { lmVocabMornings, lmVocabNights, lmVocabOA } = await import('../supabase/functions/_shared/lm-vocab.ts');
+const { lmChallengeOA, lmGroupOA } = await import('../supabase/functions/_shared/lm-challenge-oa.ts');
+const { lmHabitMornings, lmHabitNights, lmHabitSay, lmHabitTap, lmEndPick } = await import('../supabase/functions/_shared/lm-habit.ts');
+const { obPack } = await import('../supabase/functions/_shared/aprico-ob-model.ts');
+const { pclOutbound } = await import('../supabase/functions/_shared/pico-chatlog.ts');
+const { secretaryGateway } = await import('../supabase/functions/_shared/aprico-secretary.ts');
+const { PICO_GUIDE } = await import('../supabase/functions/_shared/pico-guide.ts');
+
+const ME = 'U' + 'a'.repeat(32);
+const NOW = Date.parse('2027-01-05T07:30:00+08:00');
+const w = (x: string) => LMV_WORDS.find((y) => y.w === x)!;
+const all = (x: any) => JSON.stringify(x);
+const datas = (x: any): string[] => [...all(x).matchAll(/"data":"([^"]+)"/g)].map((m) => m[1]);
+
+test('字庫：50 個不重複，例句剛好出現一次，每晚五個字', () => {
+  assert.equal(LMV_WORDS.length, 50);
+  assert.equal(new Set(LMV_WORDS.map((x) => x.w)).size, 50);
+  for (const x of LMV_WORDS) {
+    assert.equal(x.en.match(new RegExp(`\\b${x.w}\\b`, 'gi'))?.length, 1, x.w);
+    assert.ok(x.ms[0] > 300 && x.ms[1] > 1000, x.w);
+    assert.doesNotMatch(all(x), /多益|TOEIC/i);
+  }
+});
+
+test('挖空：低少一兩個、中少一半、高只留第一個；頭尾留著，字數不變', () => {
+  assert.equal(M.lmvMask('suitcase', 'low'), 'su_tc_se');
+  assert.equal(M.lmvMask('invoice', 'mid'), 'i__o__e');
+  assert.equal(M.lmvMask('banquet', 'high'), 'b______');
+  for (const x of LMV_WORDS)
+    for (const l of M.LMV_LEVELS) {
+      const m = M.lmvMask(x.w, l);
+      const gone = [...m].filter((c) => c === '_').length;
+      assert.equal(m.length, x.w.length);
+      assert.equal(m[0], x.w[0]);
+      if (l === 'low') assert.ok(gone >= 1 && gone <= 2, m);
+      if (l === 'mid') assert.ok(gone >= 2 && m.at(-1) === x.w.at(-1), m);
+      // 題目裡不能露出答案。
+      assert.ok(!M.lmvCloze(x, l).toLowerCase().includes(x.w), x.w);
+    }
+});
+
+test('比對單字：念對、同音、拆成兩個字都算對；念成別的字算錯；沒聲音、雜音、中文不算用掉', () => {
+  const j = (t: string, x: string, l: any = 'low') => M.lmvJudge(t, w(x), l).result;
+  for (const [t, x] of [['Suitcase.', 'suitcase'], ['Suit case', 'suitcase'], ['a photo copy', 'photocopy'], ['Sine.', 'sign'], ['AIRPORT', 'airport'], ['Umm, umbrella!', 'umbrella']]) assert.equal(j(t, x), 'right', t);
+  for (const [t, x] of [['sweet case', 'suitcase'], ['design', 'sign'], ['assign', 'sign'], ['conductor', 'contract']]) assert.equal(j(t, x), 'wrong', t);
+  for (const t of ['', '  ', '...', '行李箱', 'Thank you.', 'Thanks for watching!', 'Um', 'you', 'Bye bye.']) assert.equal(j(t, 'suitcase'), 'unclear', t);
+});
+
+test('比對整句：單字要對，其他字聽到七成；數字寫成阿拉伯數字也算', () => {
+  const j = (t: string, x: string) => M.lmvJudge(t, w(x), 'mid');
+  for (const x of LMV_WORDS) assert.equal(M.lmvJudge(x.en, x, 'high').result, 'right', x.w);
+  assert.equal(j('The supplier sent us an invoice for 50 office chairs.', 'invoice').result, 'right');
+  assert.equal(j('Take the elevator to the 10th floor', 'elevator').result, 'right');
+  assert.equal(j('300 guests enjoyed a 10-course banquet at the hotel', 'banquet').result, 'right');
+  assert.deepEqual([j('invoice', 'invoice').result, j('invoice', 'invoice').why], ['wrong', 'sentence']);
+  assert.deepEqual([j('The supplier sent us an envoy for fifty office chairs.', 'invoice').result, j('The supplier sent us an envoy for fifty office chairs.', 'invoice').why], ['wrong', 'word']);
+  assert.deepEqual(M.lmvTokens('21st, 300 and 45; I’ll'), ['twenty', 'first', 'three', 'hundred', 'and', 'forty', 'five', 'ill']);
+});
+
+test('選字：照順序五個；有要複習的放最後一格；學完 50 個從頭；複習的字剛好是新字就不重複', () => {
+  const names = LMV_WORDS.map((x) => x.w);
+  assert.deepEqual(M.lmvPick({ pos: 0, due: [] }), { words: names.slice(0, 5), review: null, used: 5 });
+  assert.deepEqual(M.lmvPick({ pos: 10, due: ['suitcase', 'airport'] }), { words: [...names.slice(10, 14), 'suitcase'], review: 'suitcase', used: 4 });
+  assert.deepEqual(M.lmvPick({ pos: 50, due: [] }).words, names.slice(0, 5));
+  const p = M.lmvPick({ pos: 50, due: [names[1]] });
+  assert.equal(new Set(p.words).size, 5);
+  assert.equal(p.used, 5, '跳過的那個字也算走過');
+  assert.deepEqual(M.lmvPick({ pos: 0, due: ['notaword'] }).review, null);
+  assert.equal(M.lmvNextNo(35), 36);
+  assert.equal(M.lmvNextNo(50), 1);
+});
+
+const state = (o: any = {}): any => ({
+  user: ME, member: true, on: true, level: 'low', consent: true, pos: 5, today: '2027-01-05', due: [], recent: [],
+  set: { id: 7, words: ['airport', 'passport', 'luggage', 'suitcase', 'umbrella'], review: null, quiz: true, given: '2027-01-04', done: false, answered: 0 },
+  ch: { id: 'c1', status: 'active', start: '2027-01-05', end: '2027-01-11', round: 1, total: 0 }, ...o,
+});
+test('難度建議：連兩天全對調高、連兩天最多兩題調低，已經到頂就不問', () => {
+  const r = (a: number, b: number, n = 5) => [{ right: a, n }, { right: b, n }];
+  assert.equal(M.lmvSuggest({ recent: r(5, 5), level: 'low' }), 'up');
+  assert.equal(M.lmvSuggest({ recent: r(5, 5), level: 'high' }), null);
+  assert.equal(M.lmvSuggest({ recent: r(5, 4), level: 'low' }), null);
+  assert.equal(M.lmvSuggest({ recent: r(2, 0), level: 'mid' }), 'down');
+  assert.equal(M.lmvSuggest({ recent: r(2, 0), level: 'low' }), null);
+  assert.equal(M.lmvSuggest({ recent: r(5, 5).slice(0, 1), level: 'low' }), null);
+});
+
+test('晚上送不送：停了、今天給過都不送；沒答完再給同一組；答完或只看卡片就給新的', () => {
+  assert.equal(M.lmvTonight(state()), 'again');
+  assert.equal(M.lmvTonight(state({ on: false })), 'no');
+  assert.equal(M.lmvTonight(state({ member: false })), 'no');
+  assert.equal(M.lmvTonight(state({ today: '2027-01-04' })), 'no');
+  assert.equal(M.lmvTonight(state({ set: { ...state().set, done: true } })), 'new');
+  assert.equal(M.lmvTonight(state({ set: { ...state().set, quiz: false } })), 'new');
+  assert.equal(M.lmvTonight(state({ set: null })), 'new');
+});
+
+test('單字卡：LINE 的限制內、單字上色、兩個發音按鈕；沒有圖也能送', () => {
+  const words = ['banquet', 'withdrawal', 'congestion', 'diagnose', 'questionnaire'];
+  const c = M.lmvCards(words, 'banquet', Object.fromEntries(words.map((x) => [x, 'https://x.supabase.co/' + 'a'.repeat(400)])));
+  assert.equal(c.contents.contents.length, 5);
+  assert.ok(Buffer.byteLength(all(c.contents)) < 30000);
+  assert.ok(c.altText.length <= 400);
+  assert.match(all(c.contents.contents[0]), /複習/);
+  assert.deepEqual(datas(c.contents.contents[1]), ['lm_vq=say:withdrawal:w', 'lm_vq=say:withdrawal:s']);
+  assert.ok(!('hero' in (M.lmvBubble(w('sign'), 1, 5, '') as any)));
+  for (const x of LMV_WORDS) assert.ok(all(M.lmvBubble(x, 1, 5, '')).includes(`"text":"${x.w}","weight":"bold"`), x.w);
+  // 併進晚上那一則：五張卡只算一則，通知文字不重複五次。
+  const { messages } = obPack('📘 今晚的五個字', [{ id: -1, messages: [c] }]);
+  assert.equal(messages.length, 2);
+  assert.equal(messages[1].altText.match(/banquet/g).length, 1);
+});
+
+/** 假資料庫：照順序回 rpc 的答案，記下叫過什麼。 */
+function world(rpc: Record<string, any>, settings: any = {}) {
+  const calls: [string, any][] = [];
+  const db: any = {
+    rpc: async (n: string, a: any) => {
+      calls.push([n, a]);
+      const r = rpc[n];
+      const v = typeof r === 'function' ? r(a) : Array.isArray(r) && r[0]?.seq ? r.shift().seq : r;
+      return v instanceof Error ? { data: null, error: v } : { data: v ?? null, error: null };
+    },
+    from: (t: string) => {
+      const q: any = {
+        select: () => q, eq: () => q, in: () => q, limit: () => q, order: () => q, is: () => q, gte: () => q,
+        maybeSingle: async () => ({ data: t === 'pico_users' ? { settings } : null }),
+        insert: async (r: any) => (calls.push(['insert ' + t, r]), { error: null }),
+        upsert: async (r: any) => (calls.push(['upsert ' + t, r]), { error: null }),
+        update: (r: any) => (calls.push(['update ' + t, r]), q),
+        delete: () => (calls.push(['delete ' + t, null]), q),
+        then: (ok: any) => ok({ data: [], error: null }),
+      };
+      return q;
+    },
+    storage: { from: (b: string) => ({ createSignedUrl: async (p: string) => ({ data: { signedUrl: `https://s/${b}/${p}?t` } }) }) },
+  };
+  return { db, calls, names: () => calls.map((c) => c[0]) };
+}
+const deps = (o: any = {}): any => ({ now: NOW, memberUrl: 'https://m', key: 'k', audio: async () => ({ bytes: new Uint8Array([1]), type: 'audio/m4a' }), ...o });
+const heard = (text: string | null, seen: any = {}) => async (_u: any, init: any) => {
+  seen.model = init.body.get('model');
+  seen.languages = init.body.getAll('languages[]');
+  seen.keys = [...init.body.keys()];
+  return text === null ? new Response('no', { status: 500 }) : Response.json({ text });
+};
+const say = (text: string) => ({ type: 'message', message: { type: 'text', text } });
+const tap = (data: string) => ({ type: 'postback', postback: { data: 'lm_vq=' + data } });
+const voice = (ms = 2000) => ({ type: 'message', message: { type: 'audio', id: '9', duration: ms } });
+
+test('開始：先選難度，再看錄音說明，同意才接挑戰；馬上給五張卡', async () => {
+  const fresh = state({ on: false, consent: false, pos: 0, set: null, ch: null });
+  const a = world({ lm_vocab_state: [fresh] });
+  assert.deepEqual(datas(await lmVocabOA(say('開始英文'), ME, a.db, deps())), ['lm_vq=s:low', 'lm_vq=s:mid', 'lm_vq=s:high']);
+  const b = await lmVocabOA(tap('s:mid'), ME, a.db, deps());
+  assert.match(all(b), /OpenAI/);
+  assert.match(all(b), /刪除英文紀錄/);
+  assert.deepEqual(datas(b), ['lm_vq=c:y:mid', 'lm_vq=c:n:mid']);
+  assert.ok(!a.names().includes('lm_vocab_open'), '沒同意以前什麼都不開');
+
+  const give = (x: any) => ({ ok: true, again: false, id: 1, words: x.p_words, review: x.p_review });
+  const c = world({ lm_vocab_state: [fresh], lm_vocab_open: { ok: true, consent: true }, lm_vocab_give: give, lm_vocab_round: { ok: true } });
+  const out: any = await lmVocabOA(tap('c:y:mid'), ME, c.db, deps());
+  assert.equal(c.calls.find((x) => x[0] === 'lm_vocab_open')![1].p_consent, M.LMV_CONSENT);
+  assert.ok(c.names().includes('lm_vocab_round'));
+  assert.match(out[0].text, /今晚的五個字，明天早上考你。想停就說「停止英文」/);
+  assert.match(out[0].text, /CC BY-SA 4\.0/);
+  assert.match(out[0].text, /AI 合成/);
+  assert.equal(out[1].contents.contents.length, 5);
+  assert.doesNotMatch(all(out), /多益|TOEIC/i);
+
+  const d = world({ lm_vocab_state: [fresh], lm_vocab_open: { ok: true, consent: false }, lm_vocab_give: give }, { remind: false });
+  const no: any = await lmVocabOA(tap('c:n:low'), ME, d.db, deps());
+  assert.equal(d.calls.find((x) => x[0] === 'lm_vocab_open')![1].p_consent, null);
+  assert.ok(!d.names().includes('lm_vocab_round'), '不錄音就不接挑戰');
+  assert.match(no[0].text, /早上不考/);
+  assert.match(no[0].text, /提醒現在是關的/);
+  // 不是會員也不在試用。
+  assert.match(all(await lmVocabOA(say('開始英文'), ME, world({ lm_vocab_state: [state({ member: false, on: false })] }).db, deps())), /會員方案/);
+});
+
+test('其他話、其他按鈕都不攔；沒在答題的錄音和太長的錄音照平常處理', async () => {
+  const a = world({ lm_vocab_claim: null });
+  for (const e of [say('明天九點看牙醫'), say('我想開始英文課'), { type: 'postback', postback: { data: 'lm_ch=mine' } }, voice()]) assert.equal(await lmVocabOA(e, ME, a.db, deps()), null);
+  const b = world({ lm_vocab_claim: { word: 'airport' } });
+  assert.equal(await lmVocabOA(voice(45000), ME, b.db, deps()), null);
+  assert.deepEqual(b.calls, []);
+  // 資料表還沒建好（先部署程式）時，語音照舊。
+  assert.equal(await lmVocabOA(voice(), ME, world({ lm_vocab_claim: Error('missing') }).db, deps()), null);
+});
+
+const q = { set: 7, slot: 4, n: 5, word: 'suitcase', level: 'low', tries: 0 };
+test('答對接下一題；不告訴聽寫模型答案；費用記成 vocab，錄音不存', async () => {
+  const a = world({ lm_vocab_claim: q, lm_vocab_answer: { ok: true, result: 'right', left: 1, right: 4, n: 4 }, lm_vocab_ask: { ok: true, set: 7, slot: 5, n: 5, word: 'umbrella', level: 'low' } });
+  const seen: any = {};
+  const out: any = await lmVocabOA(voice(), ME, a.db, deps({ fetcher: heard('Suitcase.', seen) }));
+  assert.equal(out.length, 1);
+  assert.match(out[0].text, /答對了，suitcase。\n\n第 5 題（共 5 題）\n雨傘/);
+  assert.doesNotMatch(out[0].text, /umbrella/);
+  assert.equal(out[0].quickReply.items[0].action.inputOption, 'openVoice');
+  assert.deepEqual([seen.model, seen.languages], ['gpt-transcribe', ['en']]);
+  assert.deepEqual(seen.keys, ['file', 'model', 'languages[]']);
+  const use = a.calls.find((x) => x[0] === 'insert pico_ai_usage')![1][0];
+  assert.equal(use.purpose, 'vocab');
+  assert.equal(a.calls.find((x) => x[0] === 'lm_vocab_answer')![1].p_heard, 'Suitcase.');
+});
+
+test('答錯：說聽到什麼、給答案和發音，可以按「我念對了」；對話紀錄不留聽到的字', async () => {
+  const a = world({ lm_vocab_claim: q, lm_vocab_answer: { ok: true, result: 'wrong', left: 1, right: 3, n: 4 }, lm_vocab_void: { ok: true, word: 'suitcase', left: 1 }, lm_vocab_ask: { ok: true, set: 7, slot: 5, n: 5, word: 'umbrella', level: 'low' } });
+  const out: any = await lmVocabOA(voice(), ME, a.db, deps({ fetcher: heard('sweet case') }));
+  assert.match(out[0].text, /我聽到的是「sweet case」，答案是 suitcase。三天後再考你一次/);
+  assert.doesNotMatch(all(out), /不標準/);
+  assert.equal(out[1].type, 'audio');
+  assert.match(out[1].originalContentUrl, /line-oa-kit-sv\/lm-vocab-50-audio\/suitcase-word\.mp3/);
+  assert.deepEqual(datas(out[1]), ['lm_vq=go:7', 'lm_vq=v:7:4']);
+  assert.doesNotMatch(pclOutbound(ME, out)!.text, /sweet/);
+  const v: any = await lmVocabOA(tap('v:7:4'), ME, a.db, deps());
+  assert.match(v[0].text, /不計分，三天後再複習一次。\n\n第 5 題/);
+});
+
+test('聽不清楚、系統出錯都不算用掉；兩段一起傳只收第一段', async () => {
+  const a = world({ lm_vocab_claim: q, lm_vocab_answer: { ok: true, result: 'unclear', more: 2 } });
+  assert.match(all(await lmVocabOA(voice(), ME, a.db, deps({ fetcher: heard('Thank you.') }))), /不算用掉機會/);
+  assert.equal(a.calls.find((x) => x[0] === 'lm_vocab_answer')![1].p_result, 'unclear');
+  for (const o of [{ fetcher: heard(null) }, { audio: async () => null }]) {
+    const b = world({ lm_vocab_claim: q, lm_vocab_answer: { ok: true, result: 'error' } });
+    assert.match(all(await lmVocabOA(voice(), ME, b.db, deps(o))), /不算用掉機會/);
+    assert.equal(b.calls.find((x) => x[0] === 'lm_vocab_answer')![1].p_result, 'error');
+    assert.ok(!b.names().includes('insert pico_ai_usage'), '沒聽寫成就不記費用');
+  }
+  assert.match(all(await lmVocabOA(voice(), ME, world({ lm_vocab_claim: { busy: true } }).db, deps())), /還在聽/);
+});
+
+test('整條接起來：答題中的錄音不會變成待辦，也不扣語音整理的次數', async () => {
+  const a = world({ lm_vocab_claim: q, lm_vocab_answer: { ok: true, result: 'right', left: 1, right: 4, n: 4 }, lm_vocab_ask: { ok: true, set: 7, slot: 5, n: 5, word: 'umbrella', level: 'low' } });
+  const sent: any[] = [];
+  const e = { ...voice(), replyToken: 'r', source: { type: 'user', userId: ME } };
+  const ok = await secretaryGateway(e, { authenticated: true, db: a.db, aiKey: 'k', whisperKey: 'w', audio: deps().audio, fetcher: heard('suitcase') as any, now: () => NOW, reply: async (_t, m) => void sent.push(...m) });
+  assert.equal(ok, true);
+  assert.match(sent[0].text, /答對了，suitcase/);
+  assert.ok(!a.names().includes('pico_take'), '不扣次數');
+  assert.ok(!a.names().some((n) => /pico_messages|pico_events/.test(n)), '不記事');
+});
+
+test('五題答完自動打卡：自己的直接記，群組的走 lm-challenge；連兩天全對問要不要調高', async () => {
+  const habits = [
+    { id: 'own', mode: 'english', setup: { lm_vocab: true }, day: 2, paused: false },
+    { id: 'grp', mode: 'english', setup: {}, day: 3, paused: false },
+    { id: 'walk', mode: 'habit', setup: {}, day: 3, paused: false },
+  ];
+  const a = world({
+    lm_vocab_claim: { ...q, slot: 5, word: 'umbrella' }, lm_vocab_answer: { ok: true, result: 'right', left: 0, right: 5, n: 5 }, lm_habit_load: habits, lm_ch_checkin: { ok: true, total: 9 },
+    lm_vocab_state: [state({ recent: [{ right: 5, n: 5 }, { right: 5, n: 5 }] })],
+  });
+  const sent: any[] = [];
+  const out: any = await lmVocabOA(voice(), ME, a.db, deps({ fetcher: heard('umbrella'), checkin: async (...x: any[]) => (sent.push(x), { ok: true }) }));
+  assert.match(out.at(-1).text, /五題都答完了，對 5 題，今天已打卡。累積 9／66 天。/);
+  assert.equal(a.calls.find((x) => x[0] === 'lm_ch_checkin')![1].p_ch, 'own');
+  assert.deepEqual(sent, [['grp', ME, 5]], '群組只看得到五題都答完');
+  assert.deepEqual(datas(out[0]), ['lm_vq=lv:mid', 'lm_vq=keep']);
+  assert.ok(out.length <= 5);
+  assert.equal(a.calls.at(-1)![0], 'lm_vocab_level', '問過就記下來，不會每天問');
+  assert.equal(a.calls.at(-1)![1].p_level, null);
+  // 最後一題答錯也算有做，最多五則。
+  const b = world({ lm_vocab_claim: { ...q, slot: 5, word: 'umbrella', level: 'mid' }, lm_vocab_answer: { ok: true, result: 'wrong', left: 0, right: 1, n: 5 }, lm_habit_load: Error('x'), lm_vocab_state: [state({ level: 'mid', recent: [{ right: 1, n: 5 }, { right: 2, n: 5 }] })] });
+  const bad: any = await lmVocabOA(voice(), ME, b.db, deps({ fetcher: heard('umbrella') }));
+  assert.match(bad[0].text, /umbrella 對了，但句子只聽到一部分/);
+  assert.match(bad.at(-1).text, /五題都答完了，對 1 題。$/, '打卡沒記到就不說已打卡');
+  assert.ok(bad.length <= 5 && datas(bad.at(-1)).includes('lm_vq=v:7:5'));
+});
+
+test('停止、難度、刪除：只看指令；刪除要再確認', async () => {
+  const a = world({ lm_vocab_stop: { ok: true, pos: 35 }, lm_vocab_level: { ok: true, level: 'mid' }, lm_vocab_wipe: { ok: true, answers: 3 }, lm_vocab_state: [state()] });
+  assert.match(all(await lmVocabOA(say('停止英文'), ME, a.db, deps())), /今晚起不再送英文.*第 36 個字接下去/);
+  assert.match(all(await lmVocabOA(say('停止英文'), ME, world({ lm_vocab_stop: { ok: true, pos: 35, open: true } }).db, deps())), /從還沒答完的那五個字接下去/);
+  assert.match(all(await lmVocabOA(say('英文難度 中'), ME, a.db, deps())), /難度改成「中」/);
+  assert.equal(datas(await lmVocabOA(say('英文難度'), ME, a.db, deps())).length, 3);
+  const n = a.calls.length;
+  assert.deepEqual(datas(await lmVocabOA(say('刪除英文紀錄'), ME, a.db, deps())), ['lm_vq=del', 'lm_vq=nodel']);
+  assert.equal(a.calls.length, n, '還沒確認不刪');
+  await lmVocabOA(tap('del'), ME, a.db, deps());
+  assert.equal(a.calls.at(-1)![0], 'lm_vocab_wipe');
+  assert.match(all(await lmVocabOA(say('停止英文'), ME, world({ lm_vocab_stop: { error: 'off' } }).db, deps())), /還沒開始/);
+  assert.match(all(await lmVocabOA(say('停止英文'), ME, world({ lm_vocab_stop: Error('down') }).db, deps())), /稍後再試/);
+  for (const x of ['say:hack:w', 'go:abc', 's:max', 'zzz', 'v:1']) assert.match(all(await lmVocabOA(tap(x), ME, a.db, deps())), /過期/, x);
+});
+
+test('早上只給還沒答完的人作答卡；晚上給五張卡，最後一天多一張復盤並接下一輪', async () => {
+  const other = 'U' + 'b'.repeat(32);
+  const a = world({ lm_vocab_state: [state(), state({ user: other, set: { ...state().set, done: true } })] });
+  const m = await lmVocabMornings(a.db, [ME, other], NOW);
+  assert.deepEqual([...m.keys()], [ME]);
+  assert.match(all(m.get(ME)), /每題只有一次機會/);
+  assert.deepEqual(datas(m.get(ME)), ['lm_vq=go:7']);
+
+  const last = state({ today: '2027-01-11', set: { ...state().set, given: '2027-01-10', done: true, answered: 5 } });
+  const b = world({
+    lm_vocab_state: [last, state({ user: other, on: false })], lm_vocab_stats: { n: 35, right: 27, missed: [{ w: 'suitcase', c: 3 }] },
+    lm_vocab_give: (x: any) => ({ ok: true, words: x.p_words, review: null }), lm_vocab_round: { ok: true },
+  });
+  const n = await lmVocabNights(b.db, [ME, other], NOW);
+  assert.deepEqual([...n.keys()], [ME]);
+  assert.match(all(n.get(ME)!.cards[0]), /這 7 天答了 35 題，對 27 題。最常錯的是 suitcase。/);
+  assert.deepEqual(datas(n.get(ME)!.cards[0]), ['lm_vq=keep', 'lm_vq=lv:mid']);
+  assert.equal(n.get(ME)!.cards[1].contents.contents.length, 5);
+  assert.deepEqual(b.names().slice(-3), ['lm_vocab_stats', 'lm_vocab_give', 'lm_vocab_round']);
+  // 一個人出錯，其他人照送。
+  const c = world({ lm_vocab_state: [state(), state({ user: other })], lm_vocab_give: (x: any) => (x.p_user === ME ? { error: 'boom' } : { ok: true, words: x.p_words, review: null, again: true }), lm_vocab_round: { ok: true } });
+  const k = await lmVocabNights(c.db, [ME, other], NOW);
+  assert.deepEqual([...k.keys()], [other]);
+  assert.match(k.get(other)!.text, /還沒答完，今晚再看一次就好/);
+});
+
+const own = (o: any = {}): any => ({
+  id: '00000000-0000-4000-8000-000000000001', member: ME, role: 'owner', goal: '每天五個職場英文', category: 'skills', mode: 'english', setup: { lm_vocab: true }, process: '', metric: '答完題數', unit: '題',
+  base: 5, target: 5, direction: 'up', status: 'active', round: 1, start: '2027-01-05', end: '2027-01-11', day: 3, joined: 1, paused: false, muted: false, remind: 'both', asked: false,
+  players: 1, total: 2, rounds: [], days: [], rv: [], ...o,
+});
+test('挑戰指令：英文不能用打卡、暫停、結束，都指到自己的指令；群組一起做早上只提一句', async () => {
+  const hb: any = { now: NOW, memberUrl: '', checkin: async () => assert.fail('不該打卡'), regate: async () => [], mine: async () => [] };
+  const a = world({ lm_habit_load: [own()] });
+  for (const t of ['暫停挑戰', '挑戰提醒', '繼續挑戰']) assert.match(all(await lmHabitSay(t, ME, a.db, hb, async () => [])), /停止英文/, t);
+  for (const op of ['v', 'n', 'p', 'm']) assert.match(all(await lmHabitTap(`hb:${op}:${own().id}:3:5`, ME, a.db, hb)), /停止英文/, op);
+  assert.match(all(await lmHabitSay('今天的挑戰', ME, a.db, hb, async () => [])), /五題都答完就自動打卡/);
+  assert.doesNotMatch(all(await lmHabitSay('復盤', ME, world({ lm_habit_load: [own({ day: 7 })] }).db, hb, async () => [])), /續下一輪|續輪/);
+  const row = { id: own().id, goal: 'x', lm_mode: 'english', lm_setup: { lm_vocab: true } };
+  assert.match(all(lmEndPick([row])), /停止英文/);
+  assert.match(all(lmEndPick([row, { id: 'b', goal: '走路', lm_mode: 'habit', lm_setup: {} }])), /走路/);
+  assert.equal((await lmHabitMornings(a.db, [ME], NOW)).size, 0, '自己的早上有作答卡');
+  const g = world({ lm_habit_load: [own({ setup: {} })] });
+  assert.match((await lmHabitMornings(g.db, [ME], NOW)).get(ME)!, /說「開始英文」/);
+  assert.equal((await lmHabitNights(g.db, [ME], NOW)).size, 0);
+});
+
+test('發起挑戰選專長：私訊按「職場英文單字」就是開始英文；群組直接選日期，不用 AI', async () => {
+  const draft = (data: any) => ({ step: 'goal', data, expires_at: '2099-01-01T00:00:00Z', updated_at: 'r' });
+  const withDraft = (d: any, rpc: any = {}) => {
+    const x = world(rpc);
+    const from = x.db.from;
+    x.db.from = (t: string) => Object.assign(from(t), t === 'lm_ch_drafts' ? { maybeSingle: async () => ({ data: d }) } : {});
+    return x;
+  };
+  const cat = withDraft({ ...draft({}), step: 'cat' });
+  const o: any = { now: NOW, limit: () => null, memberUrl: 'https://m' };
+  assert.ok(datas(await lmChallengeOA({ type: 'postback', postback: { data: 'lm_ch=cat:skills' } }, ME, cat.db, o)).includes('lm_ch=eng'));
+  assert.ok(!datas(await lmChallengeOA({ type: 'postback', postback: { data: 'lm_ch=cat:assets' } }, ME, cat.db, o)).includes('lm_ch=eng'));
+  const p = withDraft(draft({ category: 'skills', mode: 'skills' }), { lm_vocab_state: [state({ on: false, set: null, pos: 0, consent: false })] });
+  assert.ok(datas(await lmChallengeOA({ type: 'postback', postback: { data: 'lm_ch=eng' } }, ME, p.db, o)).includes('lm_vq=s:low'));
+  const gid = 'C' + '1'.repeat(32);
+  const g = withDraft(draft({ category: 'skills', mode: 'skills', group: gid, who: '小明' }));
+  const out = await lmGroupOA({ type: 'postback', postback: { data: 'lm_ch=eng' }, source: { type: 'group', groupId: gid } }, ME, g.db, { ...o, gid, who: async () => '小明' });
+  assert.match(all(out), /每個人要自己在私訊跟皮可說「開始英文」/);
+  const saved = g.calls.find((x) => x[0] === 'upsert lm_ch_drafts')![1];
+  assert.deepEqual([saved.step, saved.data.mode, saved.data.ai.daily_target], ['date', 'english', 5]);
+  assert.ok(!saved.data.setup.lm_vocab, '群組的不是自己的那一條');
+});
+
+test('使用說明有寫英文的指令', () => {
+  for (const x of ['開始英文', '停止英文', '英文難度', '刪除英文紀錄']) assert.ok(PICO_GUIDE.includes(x), x);
+  assert.doesNotMatch(PICO_GUIDE, /多益/);
+});
