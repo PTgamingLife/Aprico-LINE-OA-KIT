@@ -31,11 +31,14 @@ export function lmbModel(lmbData) {
           value,
           confirmed: Boolean(d?.confirmed),
           achieve: value == null ? 0 : lmbAchieve(value, target, direction),
-          state: value != null ? (d.confirmed ? 'confirmed' : 'pending') : i < dayNo ? 'missed' : i === dayNo ? 'today' : 'future',
+          state: value != null ? (d.confirmed ? 'confirmed' : 'pending') : i < dayNo || (i === dayNo && ch.lm_ended) ? 'missed' : i === dayNo ? 'today' : 'future',
         });
       }
       const confirmedDays = m.result?.confirmed_days ?? cells.filter((c) => c.confirmed).length;
-      return { label: String(m.label ?? '朋友'), role: m.role, me: Boolean(m.me), cells, confirmedDays, result: m.result ?? null };
+      const score = Number(m.result?.total_score) || 0;
+      // 舊規則：打了卡但朋友沒確認，不算分。
+      const waitDays = cells.filter((c) => c.state === 'pending').length;
+      return { label: String(m.label ?? '朋友'), role: m.role, me: Boolean(m.me), cells, confirmedDays, score, waitDays, result: m.result ?? null };
     });
   const avg = [];
   for (let i = 0; i < days; i++) {
@@ -47,6 +50,9 @@ export function lmbModel(lmbData) {
   const allVals = rows.flatMap((r) => r.cells.map((c) => c.value)).filter((v) => v != null);
   const yMax = lmbNiceMax(Math.max(target * 1.25, ...allVals, 1));
   const ranking = [...rows].sort((a, b) => b.confirmedDays - a.confirmedDays || (b.me ? 1 : 0) - (a.me ? 1 : 0));
+  // 發起人在群組打「挑戰結束」提早停的（自然滿 7 天的不算）。
+  const ended = Boolean(ch.lm_ended) && ch.status === 'done';
+  const scores = ended ? [...rows].sort((a, b) => b.score - a.score || b.confirmedDays - a.confirmedDays || (b.me ? 1 : 0) - (a.me ? 1 : 0)) : [];
   return {
     goal: String(ch.goal ?? ''),
     metric: String(ch.metric_name ?? ''),
@@ -65,6 +71,8 @@ export function lmbModel(lmbData) {
     viewerRole: viewer?.role ?? null,
     yMax,
     ranking,
+    ended,
+    scores,
   };
 }
 

@@ -74,6 +74,12 @@ p { margin: 0; }
 .lmb-bar i { display: block; height: 100%; border-radius: 999px; background: var(--lmb-blue); transition: width 0.8s ease; }
 .lmb-rank-n { text-align: right; font-weight: 800; }
 
+/* 提早結束的目前分數 */
+.lmb-score-row { display: grid; grid-template-columns: 1.4em 4.6em 1fr auto; gap: 2px 8px; align-items: center; font-size: 13px; }
+.lmb-score-row.is-me .lmb-name { color: var(--lmb-blue); }
+.lmb-score-n { text-align: right; font-weight: 800; font-size: 15px; }
+.lmb-score-sub { grid-column: 2 / -1; font-size: 12px; color: var(--lmb-ink-soft); }
+
 /* 有變動的格子閃一下 */
 .lmb-pop { animation: lmb-pop 1.2s ease; }
 @keyframes lmb-pop {
