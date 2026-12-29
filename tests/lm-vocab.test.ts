@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 (globalThis as any).Deno ??= { env: { get: () => undefined } };
 const { LMV_WORDS } = await import('../supabase/functions/_shared/lm-vocab-words.ts');
 const M = await import('../supabase/functions/_shared/lm-vocab-model.ts');
-const { lmVocabMornings, lmVocabNights, lmVocabOA } = await import('../supabase/functions/_shared/lm-vocab.ts');
+const { lmVocabMornings, lmVocabNights, lmVocabOA, lmVocabTopic } = await import('../supabase/functions/_shared/lm-vocab.ts');
 const { lmChallengeOA, lmGroupOA } = await import('../supabase/functions/_shared/lm-challenge-oa.ts');
 const { lmHabitMornings, lmHabitNights, lmHabitSay, lmHabitTap, lmEndPick } = await import('../supabase/functions/_shared/lm-habit.ts');
 const { obPack } = await import('../supabase/functions/_shared/aprico-ob-model.ts');
@@ -224,6 +224,87 @@ test('自然的說法也能開始和停止；記事、行程、提問和聊天�
   assert.equal(await lmVocabOA(say('取消英文練習'), ME, idle.db, deps()), null);
   assert.ok(!idle.names().includes('lm_vocab_stop'));
   assert.match(all(await lmVocabOA(say('停止英文'), ME, idle.db, deps())), /英文還沒開始/);
+});
+
+// 直接打開：只說名稱。
+const NAMES = ['英文練習', '英文單字', '學英文', '練英文', '英文', '英語', '英文練習！', '英文 練習', '背英文單字', '複習英文', '念英文', '練習英文', '職場英文', '職場英文單字', '今晚的英文單字', '看英文單字', '來英文練習', '打開英文練習', '皮可，英文練習', '請幫我打開英文單字', '英文學習', '練一下英文'];
+// 先問：字都跟練英文有關，但可能是在聊或要記事。
+const ASKS = ['我想練英文', '我要學英文', '我想開始學英文', '我要開始練英文', '開始英文練習了', '今天背英文單字', '每天英文練習', '晚上練英文', '今天的英文', '英文題目', '單字網頁英文', 'English', '英文發音練習', '繼續看英文單字吧'];
+const HALTS = ['不想練英文了', '英文練習結束', '結束英文練習了', '不要停止英文', '今天不練英文'];
+const WEAKS = ['單字練習', '今晚的單字', '背單字', '多益單字', '練多益'];
+// 照舊：行程、記事、提問、別人的事。
+const OTHERS = ['英文課改到三點', '明天英文考試', '買英文單字書', '英文課', '英文補習', '英文老師', '英文作業', '英文會議', '明天開始英文練習', '下午三點英文練習', '1/5 英文練習', '英文練習 30 分鐘', '週五英文練習', '小孩練英文', '接小孩學英文', '提醒我練英文', '跟同事練英文', '英文練習和運動', '英文練習嗎', '怎麼練英文？', '英文履歷', '英文信', '看英文電影', '練日文', '日文練習', '練習', '學習', '挑戰', '結束', '今天', '練吉他', '背單字書', '英文練習繳費', ''];
+test('沒說「開始」的短句：名稱直接打開，不確定的先問，行程、記事和提問照舊', () => {
+  for (const t of NAMES) assert.deepEqual([M.lmvSay(t), M.lmvTopic(t)?.act], [null, 'name'], t);
+  for (const t of ASKS) assert.deepEqual(M.lmvTopic(t), { act: 'ask', halt: false, weak: false }, t);
+  for (const t of HALTS) assert.deepEqual(M.lmvTopic(t), { act: 'ask', halt: true, weak: false }, t);
+  for (const t of WEAKS) assert.deepEqual(M.lmvTopic(t), { act: 'ask', halt: false, weak: true }, t);
+  for (const t of OTHERS) assert.deepEqual([M.lmvSay(t), M.lmvTopic(t)], [null, null], t);
+  // 很長的重複字也不會卡住。
+  const at = performance.now();
+  for (const t of ['不要'.repeat(8), '想要'.repeat(200) + '課', '練習'.repeat(7) + '課']) M.lmvTopic(t);
+  assert.ok(performance.now() - at < 100);
+});
+
+test('短句：在學的人拿到今晚的卡，還沒開始的先選難度，不是會員看方案；都留「幫我記下來」', async () => {
+  const off = state({ on: false, consent: false, pos: 0, set: null, ch: null });
+  const go = async (t: string, s: any, chatting = false) => lmVocabTopic(t, ME, world({ lm_vocab_state: s instanceof Error ? s : [s] }).db, deps(), chatting);
+  const night = state({ set: { ...state().set, given: '2027-01-05' } });
+  const on: any = await go('英文練習', night);
+  assert.match(all(on.at(-1).contents), /開始學.*vocab\.html\?set=7"/);
+  assert.deepEqual(on.at(-1).quickReply.items.map((x: any) => [x.action.label, x.action.data]), [['幫我記下來', 'lm_vq=note:英文練習']]);
+  assert.match(all(await go('英文單字', state())), /開始作答/, '早上還沒答的，給作答卡');
+  assert.deepEqual(datas(await go('學英文', off)), ['lm_vq=s:low', 'lm_vq=s:mid', 'lm_vq=s:high', 'lm_vq=note:學英文']);
+  assert.match(all(await go('英文練習', state({ member: false, on: false }))), /會員方案/);
+  // 不確定的：一張卡，兩個選擇；正在學又說到停的，多一個停止。
+  assert.deepEqual(datas(await go('我想練英文', off)), ['lm_vq=open', 'lm_vq=note:我想練英文']);
+  assert.deepEqual(datas(await go('不想練英文了', state())), ['lm_vq=open', 'lm_vq=stop', 'lm_vq=note:不想練英文了']);
+  assert.deepEqual(datas(await go('多益單字', state())), ['lm_vq=open', 'lm_vq=note:多益單字']);
+  // 沒在學：說停、只說單字或多益都照平常處理；聊天模式裡不確定的也交給皮可聊；資料讀不到就照平常處理。
+  for (const [t, s, c] of [['不想練英文了', off], ['背單字', off], ['多益單字', off], ['我想練英文', state({ member: false, on: false })], ['我想練英文', state(), true], ['英文練習', Error('x')], ['我想練英文', Error('x')], ['英文課改到三點', state()]] as any) assert.equal(await go(t, s, c), null, t);
+  // 按鈕：打開、停止。
+  assert.match(all(await lmVocabOA(tap('open'), ME, world({ lm_vocab_state: [night] }).db, deps())), /開始學/);
+  assert.match(all(await lmVocabOA(tap('stop'), ME, world({ lm_vocab_state: [state()], lm_vocab_stop: { ok: true, pos: 5, open: false } }).db, deps())), /今晚起不再送英文/);
+});
+
+test('整條接起來：「英文練習」打開英文、不存成記事也不用 AI；按「幫我記下來」才照原句存', async () => {
+  const run = async (e: any, tables: any = {}, answers: any = {}) => {
+    const kept: string[] = [], took: boolean[] = [], sent: any[] = [];
+    let ai = 0;
+    const base = world({ lm_vocab_state: [state({ set: { ...state().set, given: '2027-01-05' } })], ...answers }).db;
+    const from = (t: string) => {
+      if (!['pico_users', 'pico_messages', 'lm_ch_drafts', 'pico_draw_drafts'].includes(t)) return base.from(t);
+      const q: any = {};
+      for (const k of ['select', 'eq', 'in', 'is', 'gte', 'order', 'limit', 'update', 'upsert', 'delete', 'neq']) q[k] = () => q;
+      q.maybeSingle = q.single = async () => ({ data: tables[t] ?? null });
+      q.insert = async (r: any[]) => (kept.push(...r.map((x) => x.text)), { error: null });
+      q.then = (ok: any) => ok({ data: tables[t] ? [tables[t]] : [], error: null });
+      return q;
+    };
+    const rpc = async (n: string, a: any) => (n === 'pico_take' ? (took.push(a.p_commit), { data: { allowed: true, kind: 'member', left: 9 } }) : base.rpc(n, a));
+    await secretaryGateway({ ...e, replyToken: 'r', source: { type: 'user', userId: ME } }, { authenticated: true, db: { ...base, from, rpc }, aiKey: 'k', now: () => NOW, reply: async (_t: any, m: any) => void sent.push(...m), fetcher: async () => (ai++, new Response('no', { status: 500 })) } as any);
+    return { kept, took, sent, ai };
+  };
+  const a = await run(say('英文練習'));
+  assert.match(all(a.sent), /開始學/);
+  assert.deepEqual([a.kept, a.took, a.ai], [[], [], 0]);
+  const b = await run(say('我想練英文'));
+  assert.match(all(b.sent), /要打開英文練習嗎/);
+  assert.deepEqual([b.kept, b.took, b.ai], [[], [], 0]);
+  const c = await run(tap('note:我想練英文'));
+  assert.match(all(c.sent), /我記下了/);
+  assert.deepEqual([c.kept, c.took, c.ai], [['我想練英文'], [false, true], 0]);
+  // 皮可剛反問「要改哪些行程」，「英文練習」是在回答，不打開英文。
+  const d = await run(say('英文練習'), { pico_users: { pico_ask: '改行程', pico_ask_until: new Date(NOW + 60000).toISOString() } });
+  assert.doesNotMatch(all(d.sent), /開始學|要打開英文練習嗎/);
+  // 正在發起挑戰（說目標）、正在畫圖（說要畫什麼）：也是在回答。
+  const later = new Date(NOW + 60000).toISOString();
+  const g = await run(say('學英文'), { lm_ch_drafts: { step: 'goal', data: { category: 'skills' }, expires_at: later, updated_at: later } });
+  assert.doesNotMatch(all(g.sent), /開始學|要打開英文練習嗎/);
+  const h = await run(say('英文單字'), { pico_draw_drafts: { draw_step: 'wish', draw_expires_at: later } });
+  assert.doesNotMatch(all(h.sent), /開始學|要打開英文練習嗎/);
+  const f = await run(say('英文課改到三點'));
+  assert.doesNotMatch(all(f.sent), /開始學|要打開英文練習嗎/);
 });
 
 test('以前的卡片按發音：給網頁的入口，不再傳語音', async () => {

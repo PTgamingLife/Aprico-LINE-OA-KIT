@@ -41,6 +41,39 @@ export function lmvSay(text: string): { act: 'start' | 'stop'; exact: boolean } 
   if (LMV_SAY_START.some((r) => r.test(t))) return { act: 'start', exact: false };
   return LMV_SAY_STOP.some((r) => r.test(t)) ? { act: 'stop', exact: false } : null;
 }
+// ---------- 沒說「開始」「停止」的短句 ----------
+// 不列一句一句的說法，改看整句是不是只由「練英文」會用到的詞組成：剩下別的字（課、考試、書、三點、明天、小孩、提醒…）就不是，
+// 照平常的行程和記事處理；字都對、只是意思不確定的，先給確認卡問，不默默存成記事。
+/** 直接說名稱：「英文練習」「學英文」。 */
+const LMV_NAME = [
+  new RegExp(`^${LMV_WHO}(?:今晚的?)?(?:職場)?(?:常用)?英[文語](?:的)?(?:單字練習|練習|單字卡?|學習)?吧?$`),
+  new RegExp(`^${LMV_WHO}(?:打開|看|來|做)(?:今晚的?)?(?:職場)?(?:常用)?英[文語](?:的)?(?:單字練習|練習|單字卡?|學習)吧?$`),
+  new RegExp(`^${LMV_WHO}(?:練習?|學習?|背|念|唸|複習)(?:一下)?(?:職場)?(?:常用)?英[文語](?:單字)?吧?$`),
+];
+const LMV_BAG = new RegExp(
+  '^(?:' + [
+    '英[文語]', 'english', '多益', 'toeic', '單字卡?', '字卡', '卡片', '練習?', '學習?', '挑戰', '小考', '測驗', '題目', '發音', '例句', '網頁', '職場', '常用',
+    '皮可', '我們?', '請', '麻煩', '幫', '給', '想要?', '要', '來', '去', '重新', '開始', '繼續', '恢復', '啟動', '開啟', '打開', '進入', '進行', '看', '做', '背', '念', '唸', '讀', '聽', '複習',
+    '停止', '停掉', '暫停', '停', '關閉', '關掉', '結束', '取消', '不', '別', '送', '傳', '推播', '每天', '每日', '每晚', '今天', '今晚', '晚上', '現在', '馬上', '再', '先', '一下', '的', '了', '吧', '啦', '喔', '囉', '[,，、:：]',
+  ].join('|') + ')+$', 'i');
+const LMV_HALT = /停|關閉|關掉|結束|取消|不|別/;
+export type LmvTopic = { act: 'name' | 'ask'; /** 有停止或否定的字：只問正在學的人，卡片多一個停止。 */ halt: boolean; /** 沒說「英文」，只說單字、多益：只問正在學的人。 */ weak: boolean };
+/** 整句都在講練英文的短句；lmvSay 認得的不會走到這裡。 */
+export function lmvTopic(text: string): LmvTopic | null {
+  const t = text.replace(/\s+/g, '').replace(/[。.!！~～]+$/, '');
+  if (!t || t.length > 16) return null;
+  if (LMV_NAME.some((r) => r.test(t))) return { act: 'name', halt: false, weak: false };
+  if (!LMV_BAG.test(t)) return null;
+  const weak = !/英[文語]|english/i.test(t);
+  return weak && !/多益|toeic|單字/i.test(t) ? null : { act: 'ask', halt: LMV_HALT.test(t), weak };
+}
+/** 「幫我記下來」：把原句帶在按鈕裡，按了照原句存成記事。 */
+export const LMV_NOTE = 'note:';
+export const lmvNoteBtn = (text: string): LmvBtn => ({ label: '幫我記下來', data: LMV_NOTE + text.trim().slice(0, 40) });
+export const lmvAskCard = (text: string, halt: boolean) =>
+  lmvCard('📘 要打開英文練習嗎？', '你是要打開每晚五個字的英文練習，還是要我把這句話記下來？', [
+    { label: '打開英文練習', data: 'open', main: true }, ...(halt ? [{ label: '停止英文', data: 'stop' }] : []), lmvNoteBtn(text),
+  ]);
 /** 同意卡的版本；內容改了要加 1。 */
 export const LMV_CONSENT = 1;
 export type LmvLevel = 'low' | 'mid' | 'high';
