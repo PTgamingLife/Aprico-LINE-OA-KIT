@@ -32,7 +32,8 @@ import { applyStash, STASH_PREFIX, stashCard, stashCardOf, stashKinds, stashRows
 import { lastPick, pickAsk, pickIds, savePick } from './aprico-sec-pick.ts';
 import { applyNoteEdit, NOTE_EDIT_PREFIX, noteEditAsk, noteEditCard } from './aprico-sec-note-edit.ts';
 import { lmAutoCard, lmCall, lmChallengeOA, lmSaidCard } from './lm-challenge-oa.ts';
-import { lmVocabOA } from './lm-vocab.ts';
+import { lmvNoteOf, lmVocabOA, lmVocabTopic } from './lm-vocab.ts';
+import { lmvTopic } from './lm-vocab-model.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 import { rm1Apply, type Rm1Set, rm1Set } from './aprico-rm1.ts';
 import { RM1_DAY_KINDS, RM1_PREFIX, rm1Like } from './aprico-rm1-model.ts';
@@ -256,6 +257,17 @@ async function rm1Card(db: any, userId: string, text: string, set: Rm1Set, said 
   return c;
 }
 
+/** 「幫我記下來」：照原句存著等整理時間，不經過任何判斷，也不用 AI。和平常的記事一樣算一則。 */
+async function keepOnly(deps: Deps, userId: string, text: string) {
+  const peek = (await deps.db.rpc('pico_take', { p_user: userId, p_commit: false })).data;
+  if (!peek?.allowed) return limitCard(peek ?? { kind: 'busy' });
+  const { data: me } = await deps.db.from('pico_users').select('settings').eq('line_user_id', userId).limit(1).maybeSingle();
+  const { error } = await deps.db.from('pico_messages').insert([{ line_user_id: userId, text }]);
+  if (error) return card('秘書暫時沒聽清楚', '請再按一次。這一則不會扣次數。');
+  const kept = (await deps.db.rpc('pico_take', { p_user: userId, p_commit: true })).data;
+  return card('📝 收到', keptText(secSettings(me?.settings), kept ?? {}), { chips: ['行事曆'] });
+}
+
 export async function secretaryGateway(event: any, deps: Deps): Promise<boolean> {
   if (!deps.authenticated || !deps.db || event?.source?.type !== 'user') return false;
   const userId: string = event.source.userId ?? '';
@@ -318,10 +330,13 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   const iching = await secIching(event, userId, deps.db, deps.now?.() ?? Date.now(), (t, b) => card(t, b, { button: { label: '打開會員中心', uri: MEMBER_URL } }));
   if (iching) return (await reply(iching), true);
   // 職場英文（lm-vocab.ts）：「開始英文」「停止英文」「英文難度」、lm_vq= 按鈕，和正在答題時的錄音（要在語音整理之前收走）。
-  const vocab = await lmVocabOA(event, userId, deps.db, {
+  const noted = lmvNoteOf(event);
+  if (noted) return (await reply(await keepOnly(deps, userId, noted)), true);
+  const vocabDeps = {
     now: deps.now?.() ?? Date.now(), memberUrl: MEMBER_URL, key: deps.whisperKey, audio: deps.audio, fetcher: deps.fetcher,
-    checkin: async (ch, uid, value) => (await lmCall('lm-challenge', { action: 'checkin', challenge_id: ch, member_id: uid, value }, deps.fetcher ?? fetch, 20000)).data,
-  });
+    checkin: async (ch: string, uid: string, value: number) => (await lmCall('lm-challenge', { action: 'checkin', challenge_id: ch, member_id: uid, value }, deps.fetcher ?? fetch, 20000)).data,
+  };
+  const vocab = await lmVocabOA(event, userId, deps.db, vocabDeps);
   if (vocab) {
     if (vocab.length) await reply(vocab);
     return true;
@@ -332,6 +347,16 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     // 空的：後面又說了一句修改，由那一句回新的草稿。
     if (lm.length) await reply(lm);
     return true;
+  }
+  // 「英文練習」「我想練英文」：整句都在講練英文就打開或先問，不默默存成記事（不用 AI）。皮可剛反問、或在畫圖對話裡時不攔。
+  const topic = event.type === 'message' && event.message?.type === 'text' ? String(event.message.text ?? '') : '';
+  if (lmvTopic(topic)) {
+    const at = vocabDeps.now;
+    const { data: me } = await deps.db.from('pico_users').select('pico_until,pico_ask,pico_ask_until').eq('line_user_id', userId).limit(1).maybeSingle();
+    const live = (t: any) => Date.parse(t ?? '') > at;
+    const busy = (!!me?.pico_ask && live(me.pico_ask_until)) || !!(await draftOf(deps.db, userId, at).catch(() => null));
+    const open = busy ? null : await lmVocabTopic(topic, userId, deps.db, vocabDeps, live(me?.pico_until));
+    if (open) return (await reply(open), true);
   }
   // 「幫我記到挑戰裡」「這張能放到挑戰嗎」：直接給確認卡，不走聊天、提問或整理（不算則數）。
   let said: any = null;

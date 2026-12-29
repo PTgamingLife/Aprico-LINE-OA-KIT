@@ -7,7 +7,7 @@
 //   * 五題都答完就自動打卡：自己的那一條，加上一起做英文的群組挑戰（群組只看得到完成，看不到對錯）。
 import {
   LMV_AGAIN, LMV_CONSENT, LMV_CREDIT, LMV_LEVEL_NAME, LMV_MODE, LMV_POST, LMV_TONIGHT, LMV_TONIGHT_READ, LMV_WIPE,
-  lmvCard, lmvCards, lmvConsentCard, lmvDoneText, lmvJudge, lmvLevelCard, lmvMoved, lmvNextNo, lmvOwn, lmvPage, lmvPick, lmvQuestion, lmvQuick, lmvQuizCard, lmvQuizOpen, lmvRetry, lmvSay, lmvSuggest,
+  LMV_NOTE, lmvAskCard, lmvNoteBtn, lmvTopic, lmvCard, lmvCards, lmvConsentCard, lmvDoneText, lmvJudge, lmvLevelCard, lmvMoved, lmvNextNo, lmvOwn, lmvPage, lmvPick, lmvQuestion, lmvQuick, lmvQuizCard, lmvQuizOpen, lmvRetry, lmvSay, lmvSuggest,
   lmvSuggestCard, lmvText, lmvTonight, lmvWeekCard, lmvWord, type LmvAsk, type LmvBtn, type LmvLevel, type LmvState,
 } from './lm-vocab-model.ts';
 import { LMV_IMAGES, lmvImagePath } from './lm-vocab-page.ts';
@@ -205,6 +205,22 @@ export async function lmVocabOA(event: any, uid: string, db: any, d: LmvDeps): P
   if (lv) return (lv[1] ? lmvLevel(uid, (Object.keys(LMV_LEVEL_NAME) as LmvLevel[]).find((k) => LMV_LEVEL_NAME[k] === lv[1])!, db, d) : lmvLevelAsk(uid, db, d)).catch(lmvBusy);
   return null;
 }
+/** 沒說「開始」「停止」、整句都在講練英文的短句（「英文練習」「我想練英文」）：名稱直接打開，不確定的先問；不是就回 null。
+ * 挑戰、畫圖等正在一問一答的對話先收，剩下的才會走到這裡（aprico-secretary.ts）。讀不到資料就照平常處理。 */
+export async function lmVocabTopic(text: string, uid: string, db: any, d: LmvDeps, chatting = false): Promise<any[] | null> {
+  const topic = lmvTopic(text);
+  if (!topic || (chatting && topic.act === 'ask')) return null;
+  const s = await lmvStateOf(db, uid, d.now).catch(() => null);
+  if (topic.act === 'ask') return s?.member && (s.on || (!topic.halt && !topic.weak)) ? [lmvAskCard(text, topic.halt)] : null;
+  const out = s ? await lmVocabStart(uid, db, d).catch(() => null) : null;
+  // 也可能只是想記一筆，留一個按鈕。
+  return out && [...out.slice(0, -1), { ...out.at(-1), ...lmvQuick([lmvNoteBtn(text)]) }];
+}
+/** 「幫我記下來」按鈕帶的原句；不是這個按鈕就回空的。 */
+export const lmvNoteOf = (event: any): string => {
+  const p = event?.type === 'postback' ? String(event.postback?.data ?? '') : '';
+  return p.startsWith(LMV_POST + LMV_NOTE) ? p.slice((LMV_POST + LMV_NOTE).length).trim() : '';
+};
 const lmvBusy = (e: any) => (console.warn('lm_vocab', String(e?.message ?? e).slice(0, 200)), [lmvText('英文暫時處理不了，請稍後再試一次。')]);
 const lmvOff = () => [lmvText('英文還沒開始，說「開始英文」就會開始。')];
 
@@ -226,6 +242,8 @@ async function lmvTap(p: string, uid: string, db: any, d: LmvDeps): Promise<any[
   const [op, a, b] = p.split(':');
   const isLevel = (x: string): x is LmvLevel => x in LMV_LEVEL_NAME;
   if (op === 'mic') return [];
+  if (op === 'open') return lmVocabStart(uid, db, d);
+  if (op === 'stop') return lmvStop(uid, db, d);
   // 改成網頁以前送出去的卡片還留在聊天室裡。
   if (op === 'say' && lmvWord(a)) return [lmvMoved(a)];
   if (op === 's' && isLevel(a)) return lmvOpen(uid, a, null, db, d);
