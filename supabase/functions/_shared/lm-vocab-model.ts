@@ -12,6 +12,29 @@ export const LMV_PER = 5;
 export const LMV_START = '開始英文';
 export const LMV_STOP = '停止英文';
 export const LMV_WIPE = '刪除英文紀錄';
+/** 開始、停止的自然說法：整句就是這個意思才算；多了日期、時間、「課」「嗎」或別的事，都照平常的訊息處理。 */
+const LMV_WHO = '(?:皮可[,，、:：]?)?(?:請|麻煩)?(?:幫我)?';
+const LMV_ENG = '(?:我的|每天的?|每日)?(?:職場)?(?:常用)?英[文語]';
+const LMV_NOUN = '(?:的)?(?:單字練習|練習|單字|學習|挑戰)?';
+const LMV_SAY_START = [
+  new RegExp(`^${LMV_WHO}(?:我(?:想要|想|要))?(?:重新開始|開始|繼續|恢復|啟動|開啟)${LMV_ENG}${LMV_NOUN}吧?$`),
+  // 「我想開始學英文」多半是在聊目標，所以有「我」的不算。
+  new RegExp(`^${LMV_WHO}(?:重新開始|開始|繼續)(?:練習?|學習?|背)${LMV_ENG}(?:單字)?吧?$`),
+  /^英[文語](?:單字)?(?:練習)?開始吧?$/,
+];
+const LMV_SAY_STOP = [
+  new RegExp(`^${LMV_WHO}(?:我(?:想要|想|要))?(?:先)?(?:停止|暫停|停掉|關閉|關掉|結束|取消)${LMV_ENG}${LMV_NOUN}吧?$`),
+  new RegExp(`^${LMV_WHO}(?:先)?(?:停止|暫停)(?:練習?|學習?|背|送|傳)${LMV_ENG}(?:單字)?吧?$`),
+  new RegExp(`^${LMV_WHO}(?:不要|別)再?(?:送|傳|推播?)${LMV_ENG}(?:單字)?了?$`),
+  /^英[文語](?:單字)?(?:練習)?(?:先)?(?:停止|暫停)吧?$/,
+];
+/** 這句話是不是要開始或停止英文；exact 是照著指令打的。 */
+export function lmvSay(text: string): { act: 'start' | 'stop'; exact: boolean } | null {
+  const t = text.replace(/\s+/g, '').replace(/[。.!！~～]+$/, '');
+  if (t === LMV_START || t === LMV_STOP) return { act: t === LMV_START ? 'start' : 'stop', exact: true };
+  if (LMV_SAY_START.some((r) => r.test(t))) return { act: 'start', exact: false };
+  return LMV_SAY_STOP.some((r) => r.test(t)) ? { act: 'stop', exact: false } : null;
+}
 /** 同意卡的版本；內容改了要加 1。 */
 export const LMV_CONSENT = 1;
 export type LmvLevel = 'low' | 'mid' | 'high';

@@ -1,12 +1,12 @@
 // 皮可職場英文（程式代號 lm_vocab_）的指令、按鈕、錄音作答和早晚排程；內容規則在 lm-vocab-model.ts，單字在 lm-vocab-words.ts。
-//   * 指令（只在私訊）：開始英文、停止英文、英文難度 低／中／高、刪除英文紀錄。只有這些指令會開始或停止。
+//   * 指令（只在私訊）：開始英文、停止英文、英文難度 低／中／高、刪除英文紀錄。「開始英文練習」這類整句就是這個意思的說法也算（lmvSay）。
 //   * 按鈕：lm_vq=…。「開始作答」「錄音」會直接打開手機版 LINE 的語音輸入。
 //   * 作答的錄音在這裡就先收走，不會變成待辦，也不算語音整理的次數；錄音不存檔，判完就丟。
 //   * 晚上五張卡、早上的作答卡都跟著早晚那一則一起送，不另外推播。出題、比對、復盤都用規則，只有聽寫要付費。
 //   * 五題都答完就自動打卡：自己的那一條，加上一起做英文的群組挑戰（群組只看得到完成，看不到對錯）。
 import {
-  LMV_AGAIN, LMV_CONSENT, LMV_CREDIT, LMV_LEVEL_NAME, LMV_MODE, LMV_POST, LMV_START, LMV_STOP, LMV_TONIGHT, LMV_TONIGHT_READ, LMV_WIPE,
-  lmvCard, lmvCards, lmvConsentCard, lmvDoneText, lmvJudge, lmvLevelCard, lmvNextNo, lmvOwn, lmvPick, lmvQuestion, lmvQuizCard, lmvQuizOpen, lmvRetry, lmvSuggest,
+  LMV_AGAIN, LMV_CONSENT, LMV_CREDIT, LMV_LEVEL_NAME, LMV_MODE, LMV_POST, LMV_TONIGHT, LMV_TONIGHT_READ, LMV_WIPE,
+  lmvCard, lmvCards, lmvConsentCard, lmvDoneText, lmvJudge, lmvLevelCard, lmvNextNo, lmvOwn, lmvPick, lmvQuestion, lmvQuizCard, lmvQuizOpen, lmvRetry, lmvSay, lmvSuggest,
   lmvSuggestCard, lmvText, lmvTonight, lmvWeekCard, lmvWord, type LmvAsk, type LmvBtn, type LmvLevel, type LmvState,
 } from './lm-vocab-model.ts';
 
@@ -194,8 +194,13 @@ export async function lmVocabOA(event: any, uid: string, db: any, d: LmvDeps): P
   if (event.message?.type === 'audio') return lmvVoice(event, uid, db, d);
   if (event.message?.type !== 'text') return null;
   const text = String(event.message.text ?? '').trim().replace(/[。.!！~～]+$/, '');
-  if (text === LMV_START) return lmVocabStart(uid, db, d).catch(lmvBusy);
-  if (text === LMV_STOP) return lmvStop(uid, db, d).catch(lmvBusy);
+  const said = lmvSay(text);
+  if (said?.act === 'start') return lmVocabStart(uid, db, d).catch(lmvBusy);
+  if (said) {
+    // 沒在學的人說「取消英文練習」，可能是要改行程：照平常處理。
+    if (!said.exact && !(await lmvStateOf(db, uid, d.now).catch(() => null))?.on) return null;
+    return lmvStop(uid, db, d).catch(lmvBusy);
+  }
   if (text === LMV_WIPE)
     return [lmvCard('刪除英文紀錄？', '會刪掉每一題的聽寫文字和對錯、學到第幾個字、難度和錄音同意，英文也會一起停掉。挑戰已經打過的卡還在，但下次會從第 1 個字、第 1 天重新開始。刪了就救不回來。', [{ label: '確定刪除', data: 'del' }, { label: '不要刪', data: 'nodel', main: true }])];
   const lv = /^英文難度\s*[:：]?\s*(低|中|高)?$/.exec(text);
