@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanItems, MEMORY_CATEGORIES as WRITE_CATS, scrub, writeUntil } from '../supabase/functions/_shared/pico-mcp-write-model.ts';
+import { cleanItems, describe, MEMORY_CATEGORIES as WRITE_CATS, scrub, writeUntil } from '../supabase/functions/_shared/pico-mcp-write-model.ts';
 import { MEMORY_CATEGORIES } from '../supabase/functions/_shared/aprico-sec-pico.ts';
-import { propose, write, writeTick } from '../supabase/functions/_shared/pico-mcp-write.ts';
+import { applyItems, propose, undoWindow, write, writeTick } from '../supabase/functions/_shared/pico-mcp-write.ts';
 import { picoAppGateway } from '../supabase/functions/_shared/pico-mcp-line.ts';
 
 const U = 'U' + 'a'.repeat(32);
@@ -134,4 +134,86 @@ test('限時寫入：沒開放不能寫；開放中直接寫並記錄；到期�
   await tap(U);
   assert.deepEqual(tables.pico_events.map((e) => [e.id, e.time]), [[1, '09:00']]);
   assert.match(replies.at(-1).contents.body.contents[0].text, /撤銷了 2 筆/);
+});
+
+// 每日報告的重點只留最新一天（主題「自媒體表現」）。
+const T = '自媒體表現';
+const MUSE = { id: 43, app_name: 'Muse' };
+const daily = (day: string, highlights: string[], topic = T) => (cleanItems([{ op: 'create', kind: 'report', day, title: `自媒體每日表現 ${day}`, body: `全文 ${day}`, topic, highlights }], ['memory']) as any).items;
+const rep = (id: number, day: string, o: any = {}) => ({ id, line_user_id: U, day, title: 'x', body: 'x', topic: T, app_name: 'Muse', connection_id: 43, created_at: `${day}T13:00:00+00:00`, ...o });
+const mem = (id: number, fact: string, report_id: number | null, o: any = {}) => ({ id, line_user_id: U, category: '工作', topic: T, fact, layer: 'L1', weight: 1, source: 'app', connection_id: 43, report_id, ...o });
+const facts = (t: any) => t.pico_memories.map((m: any) => m.fact);
+
+test('自媒體重點：新的存好才拿掉舊的；本人說的、別人的、別的 app、別的主題、本人又提過的都不動；報告全留', async () => {
+  const tables: Record<string, any[]> = {
+    pico_reports: [rep(1, '2026-12-12'), rep(2, '2026-12-13'), rep(3, '2026-12-13', { app_name: 'Claude', connection_id: 15 }), rep(4, '2026-12-13', { line_user_id: B }), rep(5, '2026-12-13', { topic: '' }), rep(6, '2026-12-13', { topic: 'IG' })],
+    pico_memories: [
+      mem(11, '舊一', 1), mem(12, '舊二', 2, { connection_id: 9 }), // Muse 重新連接過：連線編號不同，還是同一個 app
+      mem(13, '本人說的', null, { source: 'self', connection_id: null }), mem(14, 'app 直接存的', null),
+      mem(15, '別的 app', 3), mem(16, '別人的', 4, { line_user_id: B }), mem(17, '晨間研究', 5, { topic: '2026-12-13 三' }), mem(18, 'IG 重點', 6, { topic: 'IG' }),
+      mem(19, '本人又提過', 2, { weight: 2 }),
+    ],
+    pico_relations: [{ id: 1, line_user_id: U, dst_kind: 'memory', dst_id: 11 }, { id: 2, line_user_id: U, dst_kind: 'event', dst_id: 11 }, { id: 3, line_user_id: U, dst_kind: 'memory', dst_id: 13 }],
+  };
+  const db = fakeDb(tables);
+  const items = daily('2026-12-14', ['新一', '新二']);
+  assert.match(describe(items), /＋2 個重點，只留最新一天/);
+  const res = await applyItems(db, U, MUSE, items, false, NOW);
+  assert.match(res[0], /^✓/);
+  assert.deepEqual(facts(tables), ['本人說的', 'app 直接存的', '別的 app', '別人的', '晨間研究', 'IG 重點', '本人又提過', '新一', '新二']);
+  assert.equal(tables.pico_reports.length, 7, '報告一份都不少');
+  assert.equal(tables.pico_memories.at(-1).report_id, tables.pico_reports.at(-1).id);
+  assert.deepEqual(tables.pico_relations.map((r) => r.id), [2, 3], '只清掉被拿掉那筆記憶的連結');
+  assert.equal(tables.pico_write_log, undefined, '提議不記復原紀錄');
+
+  // 同一天重送：換成後送的。沒有重點的報告：不動現有重點。
+  await applyItems(db, U, MUSE, daily('2026-12-14', ['更正']), false, NOW);
+  await applyItems(db, U, MUSE, daily('2026-12-15', []), false, NOW);
+  assert.deepEqual(facts(tables).slice(-2), ['本人又提過', '更正']);
+  assert.equal(tables.pico_reports.length, 9);
+});
+
+test('自媒體重點：較舊的報告晚到只存全文；日期寫成未來的不會一直擋住後面的', async () => {
+  const tables: Record<string, any[]> = { pico_reports: [rep(1, '2026-12-14')], pico_memories: [mem(11, '較新', 1)] };
+  const db = fakeDb(tables);
+  const res = await applyItems(db, U, MUSE, daily('2026-12-13', ['較舊']), false, NOW);
+  assert.match(res[0], /^✓.*只存全文/);
+  assert.deepEqual(facts(tables), ['較新']);
+  assert.equal(tables.pico_reports.length, 2);
+
+  tables.pico_reports[0] = rep(1, '2027-12-14', { created_at: '2026-12-14T00:10:00+00:00' });
+  await applyItems(db, U, MUSE, daily('2026-12-14', ['正確日期']), false, NOW);
+  assert.deepEqual(facts(tables), ['正確日期']);
+});
+
+test('自媒體重點：新的沒存成功，舊的全部還在；記憶滿 300 筆時仍可換新', async () => {
+  const seed = () => ({ pico_reports: [rep(1, '2026-12-13')], pico_memories: [mem(11, '舊一', 1), mem(12, '舊二', 1)] }) as Record<string, any[]>;
+  const tables = seed();
+  const db = fakeDb(tables);
+  let left = 1; // 第二句重點寫入失敗
+  const flaky = { from: (t: string) => { const q = db.from(t); if (t !== 'pico_memories') return q; const insert = q.insert; q.insert = (v: any[]) => (left-- > 0 ? insert(v) : { select: async () => ({ data: null, error: { message: 'x' } }) }); return q; } };
+  const res = await applyItems(flaky, U, MUSE, daily('2026-12-14', ['新一', '新二']), false, NOW);
+  assert.match(res[0], /^✗/);
+  assert.deepEqual(facts(tables), ['舊一', '舊二', '新一']);
+
+  const full = seed();
+  for (let i = 0; i < 298; i++) full.pico_memories.push(mem(1000 + i, `其他 ${i}`, null, { source: 'self', topic: '其他' }));
+  assert.match((await applyItems(fakeDb(full), U, MUSE, daily('2026-12-14', ['新一', '新二']), false, NOW))[0], /^✓/);
+  assert.equal(full.pico_memories.length, 300);
+  assert.match((await applyItems(fakeDb(full), U, MUSE, daily('2026-12-14', ['多的'], 'IG'), false, NOW))[0], /記憶已滿/);
+});
+
+test('自媒體重點：限時寫入換掉的舊重點，「全部復原」會放回來', async () => {
+  const tables: Record<string, any[]> = { pico_reports: [rep(1, '2026-12-13')], pico_memories: [mem(11, '舊一', 1), mem(12, '舊二', 1)], pico_write_log: [] };
+  const db = fakeDb(tables);
+  await applyItems(db, U, MUSE, daily('2026-12-14', ['新一']), true, NOW);
+  assert.deepEqual(facts(tables), ['新一']);
+  assert.deepEqual(tables.pico_write_log.map((l) => l.op), ['insert', 'insert', 'delete', 'delete']);
+  const pushed: any[] = [];
+  tables.pico_connections = [{ id: 43, line_user_id: U, app_name: 'Muse', scopes: ['memory'], write_until: new Date(NOW).toISOString(), write_started_at: new Date(NOW - 60000).toISOString(), write_summary_sent_at: null }];
+  await writeTick(db, async (_to: string, m: any[]) => void pushed.push(m[0]), NOW + 60000);
+  assert.match(pushed[0].contents.body.contents[0].text, /新增 2 筆、修改 0 筆、換掉舊重點 2 筆/);
+  await undoWindow(db, U, 43, NOW - 60000, NOW + 60000);
+  assert.deepEqual(tables.pico_memories.map((m) => [m.id, m.fact, m.report_id]), [[11, '舊一', 1], [12, '舊二', 1]]);
+  assert.equal(tables.pico_reports.length, 1);
 });
