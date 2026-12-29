@@ -59,7 +59,7 @@ function render({ set, credit }) {
   if (!set)
     return note('還沒有單字', '回聊天室跟皮可說「開始英文」，選好難度就會收到今晚的五個字。', btn('回聊天室', leave, 'main'), h('a', { class: 'lmv-link', href: `${MEMBER}?tab=member` }, '試用中和會員都能用，看方案'));
   const n = set.words.length;
-  let at = 0;
+  let at = 0, aim = 0, rest = 0; // aim：正要滑過去的那一張，連按兩下「下一個」才會真的走兩張
   const [, month, day] = set.day.split('-').map(Number);
 
   // ---------- 發音 ----------
@@ -113,8 +113,8 @@ function render({ set, credit }) {
   const track = h('div', { class: 'lmv-track', tabindex: '-1' }, cards);
   const count = h('span', { class: 'lmv-count', role: 'status' });
   const dots = cards.map(() => h('i'));
-  const prev = btn('上一個', () => go(at - 1), 'nav');
-  const next = btn('下一個', () => go(at + 1), 'nav');
+  const prev = btn('上一個', () => go(aim - 1), 'nav');
+  const next = btn('下一個', () => go(aim + 1), 'nav');
   const paint = () => {
     count.textContent = at < n ? `${at + 1}／${n}` : '看完了';
     dots.forEach((d, i) => d.classList.toggle('on', i === at));
@@ -123,8 +123,13 @@ function render({ set, credit }) {
     next.disabled = at === n;
   };
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const go = (i, smooth = !calm) => track.scrollTo({ left: Math.max(0, Math.min(n, i)) * track.clientWidth, behavior: smooth ? 'smooth' : 'instant' });
+  const go = (i, smooth = !calm) => {
+    aim = Math.max(0, Math.min(n, i));
+    track.scrollTo({ left: aim * track.clientWidth, behavior: smooth ? 'smooth' : 'instant' });
+  };
   track.addEventListener('scroll', () => {
+    clearTimeout(rest);
+    rest = setTimeout(() => (aim = at), 150);
     const i = Math.max(0, Math.min(n, Math.round(track.scrollLeft / track.clientWidth)));
     if (i === at) return;
     at = i;
