@@ -3,9 +3,15 @@
 //   * 每晚五個字，最多一個是三天前答錯的；50 個字學完就從頭複習。
 //   * 難度只改題目：低＝中文＋少一兩個字母的單字，念單字；中＝例句裡的單字少一半字母，念整句；高＝只留第一個字母，念整句。
 //   * 判讀只看聽寫出來的字：單字要對；念整句還要聽到七成的其他字。不替發音打分數，也不說發音不標準。
+import { CENTER_LIFF } from '../../../src/center-menu.ts';
 import { LMV_WORDS, type LmvWord } from './lm-vocab-words.ts';
 
 export const LMV_POST = 'lm_vq=';
+/** 單字網頁（vocab.html）：給哪一組、從哪個字開始看；都沒給就是最新的那一組。 */
+export const lmvPage = (set?: number | null, word?: string) => {
+  const q = [set ? `set=${set}` : '', word ? `w=${encodeURIComponent(word)}` : ''].filter(Boolean).join('&');
+  return `${CENTER_LIFF}/vocab.html${q ? '?' + q : ''}`;
+};
 /** 挑戰的做法名稱（lm_challenges.lm_mode）；自己學的那一條另外有 lm_setup.lm_vocab。 */
 export const LMV_MODE = 'english';
 export const LMV_PER = 5;
@@ -35,6 +41,39 @@ export function lmvSay(text: string): { act: 'start' | 'stop'; exact: boolean } 
   if (LMV_SAY_START.some((r) => r.test(t))) return { act: 'start', exact: false };
   return LMV_SAY_STOP.some((r) => r.test(t)) ? { act: 'stop', exact: false } : null;
 }
+// ---------- 沒說「開始」「停止」的短句 ----------
+// 不列一句一句的說法，改看整句是不是只由「練英文」會用到的詞組成：剩下別的字（課、考試、書、三點、明天、小孩、提醒…）就不是，
+// 照平常的行程和記事處理；字都對、只是意思不確定的，先給確認卡問，不默默存成記事。
+/** 直接說名稱：「英文練習」「學英文」。 */
+const LMV_NAME = [
+  new RegExp(`^${LMV_WHO}(?:今晚的?)?(?:職場)?(?:常用)?英[文語](?:的)?(?:單字練習|練習|單字卡?|學習)?吧?$`),
+  new RegExp(`^${LMV_WHO}(?:打開|看|來|做)(?:今晚的?)?(?:職場)?(?:常用)?英[文語](?:的)?(?:單字練習|練習|單字卡?|學習)吧?$`),
+  new RegExp(`^${LMV_WHO}(?:練習?|學習?|背|念|唸|複習)(?:一下)?(?:職場)?(?:常用)?英[文語](?:單字)?吧?$`),
+];
+const LMV_BAG = new RegExp(
+  '^(?:' + [
+    '英[文語]', 'english', '多益', 'toeic', '單字卡?', '字卡', '卡片', '練習?', '學習?', '挑戰', '小考', '測驗', '題目', '發音', '例句', '網頁', '職場', '常用',
+    '皮可', '我們?', '請', '麻煩', '幫', '給', '想要?', '要', '來', '去', '重新', '開始', '繼續', '恢復', '啟動', '開啟', '打開', '進入', '進行', '看', '做', '背', '念', '唸', '讀', '聽', '複習',
+    '停止', '停掉', '暫停', '停', '關閉', '關掉', '結束', '取消', '不', '別', '送', '傳', '推播', '每天', '每日', '每晚', '今天', '今晚', '晚上', '現在', '馬上', '再', '先', '一下', '的', '了', '吧', '啦', '喔', '囉', '[,，、:：]',
+  ].join('|') + ')+$', 'i');
+const LMV_HALT = /停|關閉|關掉|結束|取消|不|別/;
+export type LmvTopic = { act: 'name' | 'ask'; /** 有停止或否定的字：只問正在學的人，卡片多一個停止。 */ halt: boolean; /** 沒說「英文」，只說單字、多益：只問正在學的人。 */ weak: boolean };
+/** 整句都在講練英文的短句；lmvSay 認得的不會走到這裡。 */
+export function lmvTopic(text: string): LmvTopic | null {
+  const t = text.replace(/\s+/g, '').replace(/[。.!！~～]+$/, '');
+  if (!t || t.length > 16) return null;
+  if (LMV_NAME.some((r) => r.test(t))) return { act: 'name', halt: false, weak: false };
+  if (!LMV_BAG.test(t)) return null;
+  const weak = !/英[文語]|english/i.test(t);
+  return weak && !/多益|toeic|單字/i.test(t) ? null : { act: 'ask', halt: LMV_HALT.test(t), weak };
+}
+/** 「幫我記下來」：把原句帶在按鈕裡，按了照原句存成記事。 */
+export const LMV_NOTE = 'note:';
+export const lmvNoteBtn = (text: string): LmvBtn => ({ label: '幫我記下來', data: LMV_NOTE + text.trim().slice(0, 40) });
+export const lmvAskCard = (text: string, halt: boolean) =>
+  lmvCard('📘 要打開英文練習嗎？', '你是要打開每晚五個字的英文練習，還是要我把這句話記下來？', [
+    { label: '打開英文練習', data: 'open', main: true }, ...(halt ? [{ label: '停止英文', data: 'stop' }] : []), lmvNoteBtn(text),
+  ]);
 /** 同意卡的版本；內容改了要加 1。 */
 export const LMV_CONSENT = 1;
 export type LmvLevel = 'low' | 'mid' | 'high';
@@ -168,13 +207,13 @@ export function lmvSuggest(s: Pick<LmvState, 'recent' | 'level'>): 'up' | 'down'
 export const lmvStep = (level: LmvLevel, by: 1 | -1): LmvLevel => LMV_LEVELS[Math.max(0, Math.min(2, LMV_LEVELS.indexOf(level) + by))];
 
 // ---------- LINE ----------
-export type LmvBtn = { label: string; data: string; say?: string; voice?: boolean; quiet?: boolean };
+export type LmvBtn = { label: string; data: string; say?: string; voice?: boolean };
 const lmvAction = (b: LmvBtn) => ({
   type: 'postback', label: b.label.slice(0, 20), data: LMV_POST + b.data,
   // openVoice：手機版 LINE 12.6.0 以上會直接打開語音輸入，舊版和電腦版就只是送出按鈕。
-  ...(b.voice ? { inputOption: 'openVoice' } : b.quiet ? {} : { displayText: (b.say ?? b.label).slice(0, 300) }),
+  ...(b.voice ? { inputOption: 'openVoice' } : { displayText: (b.say ?? b.label).slice(0, 300) }),
 });
-const lmvQuick = (btns: LmvBtn[]) => (btns.length ? { quickReply: { items: btns.map((b) => ({ type: 'action', action: lmvAction(b) })) } } : {});
+export const lmvQuick = (btns: LmvBtn[]) => (btns.length ? { quickReply: { items: btns.map((b) => ({ type: 'action', action: lmvAction(b) })) } } : {});
 export const lmvText = (text: string, btns: LmvBtn[] = []) => ({ type: 'text', text, ...lmvQuick(btns) });
 export function lmvCard(title: string, body: string, btns: (LmvBtn & { main?: boolean })[] = [], uri?: { label: string; uri: string }) {
   const footer: any[] = btns.map((b) => ({ type: 'button', style: b.main ? 'primary' : 'secondary', ...(b.main ? { color: BLUE } : {}), height: 'sm', action: lmvAction(b) }));
@@ -190,41 +229,38 @@ export function lmvCard(title: string, body: string, btns: (LmvBtn & { main?: bo
   };
 }
 
-/** 一張單字卡：圖、第幾張、單字、詞性和中文、例句（單字上色）、例句中文、兩個發音按鈕。字都是 LINE 的文字，不畫在圖裡。 */
-export function lmvBubble(w: LmvWord, i: number, n: number, image: string, review = false) {
+/** 例句切成三段，中間那段是要上色的單字。 */
+export function lmvSplit(w: LmvWord): [string, string, string] {
   const m = lmvFind(w.w).exec(w.en)!;
-  const say = (label: string, kind: 'w' | 's', main: boolean) => ({
-    type: 'box', layout: 'vertical', flex: 1, cornerRadius: '10px', paddingAll: '10px', backgroundColor: main ? DEEP : SKY, action: lmvAction({ label, data: `say:${w.w}:${kind}`, quiet: true }),
-    contents: [{ type: 'text', text: `🔊 ${label}`, size: 'sm', weight: 'bold', align: 'center', color: main ? '#FFFFFF' : DEEP }],
-  });
-  return {
-    type: 'bubble', size: 'kilo',
-    ...(image ? { hero: { type: 'image', url: image, size: 'full', aspectRatio: '5:4', aspectMode: 'fit', backgroundColor: ART } } : {}),
-    body: {
-      type: 'box', layout: 'vertical', spacing: 'sm', backgroundColor: PAPER,
-      contents: [
-        { type: 'text', text: `${i}／${n}${review ? '　複習' : ''}`, size: 'xs', color: SOFT },
-        { type: 'text', text: w.w, size: 'xxl', weight: 'bold', color: INK, adjustMode: 'shrink-to-fit' },
-        { type: 'text', size: 'md', wrap: true, contents: [{ type: 'span', text: `${w.pos}  `, color: SOFT }, { type: 'span', text: w.zh, weight: 'bold', color: DEEP }] },
-        {
-          type: 'text', size: 'md', wrap: true, margin: 'md',
-          contents: [
-            { type: 'span', text: w.en.slice(0, m.index), color: INK }, { type: 'span', text: m[0], weight: 'bold', color: DEEP }, { type: 'span', text: w.en.slice(m.index + m[0].length), color: INK },
-          ].filter((x) => x.text),
-        },
-        { type: 'text', text: w.tr, size: 'sm', wrap: true, color: SOFT },
-      ],
-    },
-    footer: { type: 'box', layout: 'horizontal', spacing: 'sm', contents: [say('單字', 'w', true), say('例句', 's', false)] },
-  };
+  return [w.en.slice(0, m.index), m[0], w.en.slice(m.index + m[0].length)];
 }
-export function lmvCards(words: string[], review: string | null, images: Record<string, string>) {
+/** 今晚的一張卡：第一個字的圖、五個字和中文、「開始學」打開單字網頁。發音都在網頁播，聊天室不再傳語音。 */
+export function lmvCards(words: string[], review: string | null, image: string, set?: number | null) {
   const list = words.map(lmvWord).filter((x): x is LmvWord => !!x);
   return {
     type: 'flex', altText: `今晚的英文單字：${list.map((x) => x.w).join('、')}`.slice(0, 400),
-    contents: { type: 'carousel', contents: list.map((w, i) => lmvBubble(w, i + 1, list.length, images[w.w] ?? '', w.w === review)) },
+    contents: {
+      type: 'bubble', size: 'kilo',
+      ...(image ? { hero: { type: 'image', url: image, size: 'full', aspectRatio: '5:4', aspectMode: 'fit', backgroundColor: ART } } : {}),
+      body: {
+        type: 'box', layout: 'vertical', spacing: 'sm', backgroundColor: PAPER,
+        contents: [
+          { type: 'text', text: '今晚的五個字', size: 'lg', weight: 'bold', color: INK },
+          ...list.map((w) => ({
+            type: 'box', layout: 'baseline', spacing: 'md',
+            contents: [
+              { type: 'text', text: w.w, size: 'md', weight: 'bold', color: DEEP, flex: 5, adjustMode: 'shrink-to-fit' },
+              { type: 'text', text: `${w.zh}${w.w === review ? '（複習）' : ''}`, size: 'sm', color: SOFT, flex: 5, wrap: true },
+            ],
+          })),
+        ],
+      },
+      footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', style: 'primary', color: DEEP, height: 'sm', action: { type: 'uri', label: '開始學', uri: lmvPage(set) } }] },
+    },
   };
 }
+/** 以前的卡片按「單字」「例句」：給網頁的入口，不再傳語音。 */
+export const lmvMoved = (word: string) => lmvCard('🔊 發音搬到網頁了', `打開就能聽 ${word}，聊天室不會再跳出語音。`, [], { label: '打開單字網頁', uri: lmvPage(null, word) });
 
 /** 早安底下的作答卡。 */
 export const lmvQuizCard = (s: LmvState) => {
@@ -274,7 +310,7 @@ export function lmvWeekCard(stats: { n: number; right: number; missed: { w: stri
     : []);
 }
 export const LMV_TONIGHT = '📘 今晚的五個字在下面，明天早上考你。想停就說「停止英文」。';
-export const LMV_TONIGHT_READ = '📘 今晚的五個字在下面，可以按按鈕聽發音。想停就說「停止英文」。';
+export const LMV_TONIGHT_READ = '📘 今晚的五個字在下面，按「開始學」看圖、聽發音。想停就說「停止英文」。';
 export const LMV_AGAIN = '📘 昨天的字還沒答完，今晚再看一次就好，明天早上再接著答。';
 /** 第一次開始時的小字：字表出處（授權要標示）和 AI 聲音。 */
 export const LMV_CREDIT = '單字選自 TSL 1.2、NGSL 1.2（Browne、Culligan、Phillips，CC BY-SA 4.0，有挑選）。發音是 AI 合成的聲音。';

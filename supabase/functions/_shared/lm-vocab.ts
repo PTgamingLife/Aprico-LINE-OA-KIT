@@ -2,13 +2,15 @@
 //   * 指令（只在私訊）：開始英文、停止英文、英文難度 低／中／高、刪除英文紀錄。「開始英文練習」這類整句就是這個意思的說法也算（lmvSay）。
 //   * 按鈕：lm_vq=…。「開始作答」「錄音」會直接打開手機版 LINE 的語音輸入。
 //   * 作答的錄音在這裡就先收走，不會變成待辦，也不算語音整理的次數；錄音不存檔，判完就丟。
-//   * 晚上五張卡、早上的作答卡都跟著早晚那一則一起送，不另外推播。出題、比對、復盤都用規則，只有聽寫要付費。
+//   * 單字卡和發音在單字網頁（vocab.html，lm-vocab-page.ts），聊天室只給一張入口卡，不傳語音。
+//   * 晚上的卡、早上的作答卡都跟著早晚那一則一起送，不另外推播。出題、比對、復盤都用規則，只有聽寫要付費。
 //   * 五題都答完就自動打卡：自己的那一條，加上一起做英文的群組挑戰（群組只看得到完成，看不到對錯）。
 import {
   LMV_AGAIN, LMV_CONSENT, LMV_CREDIT, LMV_LEVEL_NAME, LMV_MODE, LMV_POST, LMV_TONIGHT, LMV_TONIGHT_READ, LMV_WIPE,
-  lmvCard, lmvCards, lmvConsentCard, lmvDoneText, lmvJudge, lmvLevelCard, lmvNextNo, lmvOwn, lmvPick, lmvQuestion, lmvQuizCard, lmvQuizOpen, lmvRetry, lmvSay, lmvSuggest,
+  LMV_NOTE, lmvAskCard, lmvNoteBtn, lmvTopic, lmvCard, lmvCards, lmvConsentCard, lmvDoneText, lmvJudge, lmvLevelCard, lmvMoved, lmvNextNo, lmvOwn, lmvPage, lmvPick, lmvQuestion, lmvQuick, lmvQuizCard, lmvQuizOpen, lmvRetry, lmvSay, lmvSuggest,
   lmvSuggestCard, lmvText, lmvTonight, lmvWeekCard, lmvWord, type LmvAsk, type LmvBtn, type LmvLevel, type LmvState,
 } from './lm-vocab-model.ts';
+import { LMV_IMAGES, lmvImagePath } from './lm-vocab-page.ts';
 
 export type LmvDeps = {
   now: number;
@@ -28,7 +30,7 @@ export const LMV_MODEL = 'gpt-transcribe';
 const LMV_USD_PER_MIN = 0.006;
 /** 超過這麼久的錄音不會是在答題，照平常的語音處理。 */
 const LMV_MAX_MS = 30000;
-const LMV_IMAGES = 'line-oa-kit-draw', LMV_SOUNDS = 'line-oa-kit-sv';
+/** 聊天室卡片上的圖：LINE 每次打開聊天室都會再讀，所以給久一點。 */
 const LMV_URL_SECONDS = 30 * 86400;
 
 const lmvIso = (now: number) => new Date(now).toISOString();
@@ -42,17 +44,10 @@ export async function lmvStates(db: any, who: string[], now: number): Promise<Lm
   const data = await lmvRpc(db, 'lm_vocab_state', { p_users: who, p_now: lmvIso(now) });
   return Array.isArray(data) ? data : [];
 }
-const lmvUrl = async (db: any, bucket: string, path: string): Promise<string> => (await db.storage.from(bucket).createSignedUrl(path, LMV_URL_SECONDS).catch(() => null))?.data?.signedUrl ?? '';
-async function lmvImages(db: any, words: string[]) {
-  const urls = await Promise.all(words.map((w) => lmvUrl(db, LMV_IMAGES, `${lmvWord(w)?.trial ? 'lm-vocab-trial' : 'lm-vocab-50'}/${w}.jpg`)));
-  return Object.fromEntries(words.map((w, i) => [w, urls[i]]));
-}
-async function lmvAudio(db: any, word: string, kind: 'w' | 's', btns: LmvBtn[] = []): Promise<any> {
-  const w = lmvWord(word);
-  const url = w ? await lmvUrl(db, LMV_SOUNDS, `lm-vocab-50-audio/${w.w}-${kind === 'w' ? 'word' : 'sentence'}.mp3`) : '';
-  if (!url) return lmvText('發音暫時播不出來，請稍後再按一次。', btns);
-  const quick: any = lmvText('', btns).quickReply;
-  return { type: 'audio', originalContentUrl: url, duration: w!.ms[kind === 'w' ? 0 : 1], ...(quick ? { quickReply: quick } : {}) };
+/** 今晚那張卡的圖：第一個字的。 */
+async function lmvHero(db: any, words: string[]): Promise<string> {
+  const w = lmvWord(words[0]);
+  return w ? ((await db.storage.from(LMV_IMAGES).createSignedUrl(lmvImagePath(w), LMV_URL_SECONDS).catch(() => null))?.data?.signedUrl ?? '') : '';
 }
 
 // ---------- 開始 ----------
@@ -68,7 +63,7 @@ export async function lmVocabStart(uid: string, db: any, d: LmvDeps): Promise<an
   if (lmvQuizOpen(s)) return [lmvQuizCard(s)];
   if (!s.consent) return [lmvConsentCard(s.level)];
   if (!s.set) return lmvGive(uid, db, d, s);
-  return [lmvText(`英文正在進行，難度「${LMV_LEVEL_NAME[s.level]}」。${s.set.done ? '今天的題目答完了，晚上再給你新的五個字。' : '明天早上考你這五個字。'}想停就說「停止英文」。`), lmvCards(s.set.words, s.set.review, await lmvImages(db, s.set.words))];
+  return [lmvText(`英文正在進行，難度「${LMV_LEVEL_NAME[s.level]}」。${s.set.done ? '今天的題目答完了，晚上再給你新的五個字。' : '明天早上考你這五個字。'}想停就說「停止英文」。`), lmvCards(s.set.words, s.set.review, await lmvHero(db, s.set.words), s.set.id)];
 }
 
 /** 選好難度（和同意）：馬上給五個字，明天早上開始考。 */
@@ -84,14 +79,14 @@ async function lmvGive(uid: string, db: any, d: LmvDeps, s: LmvState, first = fa
   const g = await lmvHand(db, s, d.now);
   if (s.consent) await lmvRpc(db, 'lm_vocab_round', { p_user: uid, p_now: lmvIso(d.now) });
   const text = s.consent ? `這是${s.set?.quiz && !s.set.done && s.set.given < s.today ? '上次還沒答完的' : '今晚的'}五個字，明天早上考你。想停就說「停止英文」。` : '這是今晚的五個字，之後每晚給你新的，早上不考。想要錄音練習，再說一次「開始英文」。';
-  return [lmvText([text, first ? LMV_CREDIT : '', await lmvMuted(db, uid)].filter(Boolean).join('\n\n')), lmvCards(g.words, g.review ?? null, await lmvImages(db, g.words))];
+  return [lmvText([text, first ? LMV_CREDIT : '', await lmvMuted(db, uid)].filter(Boolean).join('\n\n')), lmvCards(g.words, g.review ?? null, await lmvHero(db, g.words), g.id)];
 }
 /** 給字：上一組還沒答完就同一組，今天給過就回今天那組。 */
-async function lmvHand(db: any, s: LmvState, now: number): Promise<{ words: string[]; review: string | null; again: boolean }> {
+async function lmvHand(db: any, s: LmvState, now: number): Promise<{ id: number; words: string[]; review: string | null; again: boolean }> {
   const p = lmvPick(s);
   const r = await lmvRpc(db, 'lm_vocab_give', { p_user: s.user, p_words: p.words, p_review: p.review, p_new: p.used, p_now: lmvIso(now) });
   if (!r?.ok && r?.error !== 'today') throw Error('lm_vocab_give_' + r?.error);
-  return { words: r.words, review: r.review ?? null, again: r.again === true };
+  return { id: Number(r.id) || 0, words: r.words, review: r.review ?? null, again: r.again === true };
 }
 /** 會員中心把提醒整個關掉的人，早晚都收不到：開始的時候就說。 */
 async function lmvMuted(db: any, uid: string) {
@@ -166,9 +161,12 @@ async function lmvVoice(event: any, uid: string, db: any, d: LmvDeps): Promise<a
   else if (r.result === 'skip') lead = `這題先跳過，不算錯。答案是 ${w!.w}。`;
   else {
     const said = `我聽到的是「${j.heard.slice(0, 120)}」，`;
-    out.push(lmvText(j.why === 'sentence' ? `${said}${w!.w} 對了，但句子只聽到一部分。整句是：\n${w!.en}\n三天後再考你一次。` : `${said}答案是 ${w!.w}。三天後再考你一次。`));
     mine.push({ label: '我念對了', data: `v:${q.set}:${q.slot}` });
-    out.push(await lmvAudio(db, w!.w, q.level === 'low' ? 'w' : 's', last ? [] : [{ label: '下一題', data: `go:${q.set}`, voice: true }, ...mine]));
+    // 「聽發音」放在卡片上，不放快速回覆：從網頁回來時，「下一題」還在。
+    out.push({
+      ...lmvCard('❌ 這題再記一下', j.why === 'sentence' ? `${said}${w!.w} 對了，但句子只聽到一部分。整句是：\n${w!.en}\n三天後再考你一次。` : `${said}答案是 ${w!.w}。三天後再考你一次。`, [], { label: '🔊 聽發音', uri: lmvPage(q.set, w!.w) }),
+      ...(last ? {} : lmvQuick([{ label: '下一題', data: `go:${q.set}`, voice: true }, ...mine])),
+    });
   }
   if (!last) return out.length ? out : [await lmvAsk(uid, q.set, db, d, lead)];
   const total = await lmvCheckin(uid, db, d);
@@ -207,6 +205,22 @@ export async function lmVocabOA(event: any, uid: string, db: any, d: LmvDeps): P
   if (lv) return (lv[1] ? lmvLevel(uid, (Object.keys(LMV_LEVEL_NAME) as LmvLevel[]).find((k) => LMV_LEVEL_NAME[k] === lv[1])!, db, d) : lmvLevelAsk(uid, db, d)).catch(lmvBusy);
   return null;
 }
+/** 沒說「開始」「停止」、整句都在講練英文的短句（「英文練習」「我想練英文」）：名稱直接打開，不確定的先問；不是就回 null。
+ * 挑戰、畫圖等正在一問一答的對話先收，剩下的才會走到這裡（aprico-secretary.ts）。讀不到資料就照平常處理。 */
+export async function lmVocabTopic(text: string, uid: string, db: any, d: LmvDeps, chatting = false): Promise<any[] | null> {
+  const topic = lmvTopic(text);
+  if (!topic || (chatting && topic.act === 'ask')) return null;
+  const s = await lmvStateOf(db, uid, d.now).catch(() => null);
+  if (topic.act === 'ask') return s?.member && (s.on || (!topic.halt && !topic.weak)) ? [lmvAskCard(text, topic.halt)] : null;
+  const out = s ? await lmVocabStart(uid, db, d).catch(() => null) : null;
+  // 也可能只是想記一筆，留一個按鈕。
+  return out && [...out.slice(0, -1), { ...out.at(-1), ...lmvQuick([lmvNoteBtn(text)]) }];
+}
+/** 「幫我記下來」按鈕帶的原句；不是這個按鈕就回空的。 */
+export const lmvNoteOf = (event: any): string => {
+  const p = event?.type === 'postback' ? String(event.postback?.data ?? '') : '';
+  return p.startsWith(LMV_POST + LMV_NOTE) ? p.slice((LMV_POST + LMV_NOTE).length).trim() : '';
+};
 const lmvBusy = (e: any) => (console.warn('lm_vocab', String(e?.message ?? e).slice(0, 200)), [lmvText('英文暫時處理不了，請稍後再試一次。')]);
 const lmvOff = () => [lmvText('英文還沒開始，說「開始英文」就會開始。')];
 
@@ -228,7 +242,10 @@ async function lmvTap(p: string, uid: string, db: any, d: LmvDeps): Promise<any[
   const [op, a, b] = p.split(':');
   const isLevel = (x: string): x is LmvLevel => x in LMV_LEVEL_NAME;
   if (op === 'mic') return [];
-  if (op === 'say' && lmvWord(a)) return [await lmvAudio(db, a, b === 's' ? 's' : 'w')];
+  if (op === 'open') return lmVocabStart(uid, db, d);
+  if (op === 'stop') return lmvStop(uid, db, d);
+  // 改成網頁以前送出去的卡片還留在聊天室裡。
+  if (op === 'say' && lmvWord(a)) return [lmvMoved(a)];
   if (op === 's' && isLevel(a)) return lmvOpen(uid, a, null, db, d);
   if (op === 'c' && isLevel(b)) return lmvOpen(uid, b, a === 'y', db, d);
   if (op === 'lv' && isLevel(a)) return lmvLevel(uid, a, db, d);
@@ -257,7 +274,7 @@ async function lmvTap(p: string, uid: string, db: any, d: LmvDeps): Promise<any[
 export async function lmVocabMornings(db: any, who: string[], now: number): Promise<Map<string, any[]>> {
   return new Map((await lmvStates(db, who, now)).filter(lmvQuizOpen).map((s) => [s.user, [lmvQuizCard(s)]]));
 }
-/** 晚上：五張單字卡；一輪的最後一天前面多一張復盤卡，並接上下一輪。 */
+/** 晚上：一張卡（五個字和單字網頁的入口）；一輪的最後一天前面多一張復盤卡，並接上下一輪。 */
 export async function lmVocabNights(db: any, who: string[], now: number): Promise<Map<string, { text: string; cards: any[] }>> {
   const out = new Map<string, { text: string; cards: any[] }>();
   for (const s of await lmvStates(db, who, now)) {
@@ -270,7 +287,7 @@ export async function lmVocabNights(db: any, who: string[], now: number): Promis
       if (lmvTonight(s) !== 'no') {
         const g = await lmvHand(db, s, now);
         text = g.again ? LMV_AGAIN : s.consent ? LMV_TONIGHT : LMV_TONIGHT_READ;
-        cards.push(lmvCards(g.words, g.review, await lmvImages(db, g.words)));
+        cards.push(lmvCards(g.words, g.review, await lmvHero(db, g.words), g.id));
       }
       if (s.consent) await lmvRpc(db, 'lm_vocab_round', { p_user: s.user, p_now: lmvIso(now) });
       if (cards.length) out.set(s.user, { text, cards });

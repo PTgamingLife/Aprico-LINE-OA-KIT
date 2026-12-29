@@ -30,6 +30,7 @@ export default defineConfig({
           'challenge',
           'tg',
           'sv-mic',
+          'vocab',
         ].map((n) => [n, fileURLToPath(new URL(`./${n}.html`, import.meta.url))]),
       ),
     },
