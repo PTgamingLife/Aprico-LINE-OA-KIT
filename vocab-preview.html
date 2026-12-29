@@ -24,13 +24,14 @@ function tone(ms) {
   return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
 }
 const WORDS = [{"w": "airport", "pos": "n.", "zh": "機場", "en": ["Planes take off from this ", "airport", " all night."], "tr": "這座機場整晚都有飛機起飛。", "review": false, "ms": [542, 3056]}, {"w": "passport", "pos": "n.", "zh": "護照", "en": ["The officer at the airport stamped my ", "passport", "."], "tr": "機場的海關人員在我的護照上蓋了章。", "review": false, "ms": [625, 3222]}, {"w": "luggage", "pos": "n.", "zh": "行李", "en": ["He put his heavy ", "luggage", " on the airport cart."], "tr": "他把沉重的行李放到機場推車上。", "review": false, "ms": [542, 2875]}, {"w": "suitcase", "pos": "n.", "zh": "行李箱", "en": ["He packed his clothes in a large ", "suitcase", "."], "tr": "他把衣服裝進一個大行李箱。", "review": false, "ms": [597, 2417]}, {"w": "umbrella", "pos": "n.", "zh": "雨傘", "en": ["It is raining, so take an ", "umbrella", "."], "tr": "外面在下雨，帶把雨傘吧。", "review": false, "ms": [597, 2083]}];
+if (CASE === 'long') { Object.assign(WORDS[0], { w: 'renovate', pos: 'v.', zh: '翻修；整修', en: ['Next year, the owners will ', 'renovate', ' the old hotel and add modern bathrooms.'], tr: '業主明年將翻修這家老飯店，增設現代化的浴室。' }); Object.assign(WORDS[1], { w: 'questionnaire', zh: '問卷', en: ['Fill out this short ', 'questionnaire', ' to tell us about your stay.'], tr: '請填寫這份簡短的問卷，告訴我們您的住宿感想。', review: true }); }
 window.fetch = async (u) => {
   if (!String(u).includes('studio')) throw Error('offline');
   calls++;
   if (CASE === 'fail' && calls === 1) throw new TypeError('offline');
   if (CASE === 'none') return Response.json({ set: null });
   const bad = calls === 1;
-  return Response.json({ credit: '單字選自 TSL 1.2、NGSL 1.2（Browne、Culligan、Phillips，CC BY-SA 4.0，有挑選）。發音是 AI 合成的聲音。', set: { id: 7, day: '2026-12-29', tonight: CASE !== 'old', next: CASE === 'old' ? 'now' : 'tomorrow', words: WORDS.map((w, i) => ({ ...w, review: CASE === 'old' && i === 4,
+  return Response.json({ credit: '單字選自 TSL 1.2、NGSL 1.2（Browne、Culligan、Phillips，CC BY-SA 4.0，有挑選）。發音是 AI 合成的聲音。', set: { id: 7, day: '2026-12-29', tonight: CASE !== 'old', next: CASE === 'old' ? 'now' : 'tomorrow', words: WORDS.map((w, i) => ({ ...w, review: w.review || (CASE === 'old' && i === 4),
     image: CASE === 'media' && bad ? 'https://invalid.invalid/x.jpg' : pic(i), word: CASE === 'media' && bad ? 'https://invalid.invalid/x.mp3' : tone(w.ms[0] * 6), sentence: tone(w.ms[1] * 6) })) } });
 };
 </script>
