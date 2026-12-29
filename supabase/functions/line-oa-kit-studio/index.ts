@@ -3,6 +3,7 @@ import { MEMBER_ACTIONS, memberAction } from '../_shared/aprico-member.ts';
 import { KM_ACTIONS, kmAction } from '../_shared/aprico-km.ts';
 import { KM_OFF } from '../_shared/aprico-km-model.ts';
 import { SV_ACTIONS, svAction, svWorker, type SvEnv } from '../_shared/aprico-sv.ts';
+import { LMV_PAGE_ACTIONS, lmvPageAction } from '../_shared/lm-vocab-page.ts';
 import { VAULT_ACTIONS, vaultAction } from '../_shared/aprico-vault.ts';
 import { CENTER_LIFF } from '../../../src/center-menu.ts';
 import { IC_ACTIONS, icAction } from '../_shared/aprico-iching-liff.ts';
@@ -202,6 +203,7 @@ Deno.serve(async (req: Request) => {
         ...VAULT_ACTIONS,
         ...KM_ACTIONS,
         ...IC_ACTIONS,
+        ...LMV_PAGE_ACTIONS,
       ].includes(b.action)
     )
       return response({ error: '不支援的操作' }, 400);
@@ -256,6 +258,7 @@ Deno.serve(async (req: Request) => {
         owner: Deno.env.get('LINE_OA_KIT_OWNER_LINE_USER_ID') || '',
         name: typeof identity.name === 'string' ? identity.name : '',
       });
+    if (LMV_PAGE_ACTIONS.includes(b.action)) return await lmvPageAction(b, db, identity.sub, response);
     if (VAULT_ACTIONS.includes(b.action)) return await vaultAction(b, await picoDbFor(db, identity.sub), identity.sub, response);
     if (SV_ACTIONS.includes(b.action)) return await svAction(b, db, identity.sub, response, svEnv());
     if (MEMBER_ACTIONS.includes(b.action))
