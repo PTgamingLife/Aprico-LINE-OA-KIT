@@ -195,6 +195,28 @@ test('其他話、其他按鈕都不攔；沒在答題的錄音和太長的錄�
   assert.equal(await lmVocabOA(voice(), ME, world({ lm_vocab_claim: Error('missing') }).db, deps()), null);
 });
 
+test('自然的說法也能開始和停止；記事、行程、提問和聊天不會誤觸', async () => {
+  const START = ['開始英文', '開始英文練習', '開始英文練習！', '開始 英文 練習', '開始英文單字', '開始職場英文', '開始職場英文單字', '開始每天的英文練習', '我要開始英文練習', '我想開始英文', '皮可，幫我開始英文練習', '請開始英文練習',
+    '繼續英文', '繼續英文練習', '重新開始英文', '恢復英文練習', '開始練英文', '開始背英文單字', '開始學英文', '開始英語練習', '英文練習開始', '開始英文練習吧'];
+  const STOP = ['停止英文', '停止英文練習', '停止英文單字', '我要停止英文練習', '皮可，幫我停止英文', '暫停英文', '先暫停英文練習', '結束英文練習', '取消英文練習', '關掉英文', '停止練英文', '停止送英文單字', '不要再送英文了', '別再傳英文單字', '英文先暫停', '英文練習停止'];
+  const NOT = ['明天開始英文練習', '下午三點開始英文練習', '1/5 開始英文練習', '開始英文練習 30 分鐘', '我想開始英文課', '開始英文課', '取消英文課', '取消週五的英文練習', '取消明天英文練習', '我想開始學英文', '我要開始練英文', '開始英文練習了', '小孩開始學英文了', '提醒我開始英文練習',
+    '開始英文練習嗎', '怎麼開始英文練習？', '可以停止英文練習嗎', '英文練習', '練英文', '英文', '不想練英文了', '英文練習結束', '結束英文練習了', '停止英文補習', '不要開始英文', '不要停止英文', '開始英文練習和運動', '跟同事說開始英文練習', '開始日文練習', '暫停挑戰', '開始', '停止'];
+  for (const t of START) assert.equal(M.lmvSay(t)?.act, 'start', t);
+  for (const t of STOP) assert.equal(M.lmvSay(t)?.act, 'stop', t);
+  for (const t of NOT) assert.equal(M.lmvSay(t), null, t);
+
+  const off = state({ on: false, consent: false, pos: 0, set: null, ch: null });
+  assert.deepEqual(datas(await lmVocabOA(say('開始英文練習'), ME, world({ lm_vocab_state: [off] }).db, deps())), ['lm_vq=s:low', 'lm_vq=s:mid', 'lm_vq=s:high']);
+  const on = world({ lm_vocab_state: [state()], lm_vocab_stop: { ok: true, pos: 5, open: false } });
+  assert.match(all(await lmVocabOA(say('停止英文練習'), ME, on.db, deps())), /今晚起不再送英文/);
+  assert.ok(on.names().includes('lm_vocab_stop'));
+  // 沒在學：照著指令打才回「還沒開始」，其他說法（可能是要改行程）照平常處理。
+  const idle = world({ lm_vocab_state: [off], lm_vocab_stop: { error: 'off' } });
+  assert.equal(await lmVocabOA(say('取消英文練習'), ME, idle.db, deps()), null);
+  assert.ok(!idle.names().includes('lm_vocab_stop'));
+  assert.match(all(await lmVocabOA(say('停止英文'), ME, idle.db, deps())), /英文還沒開始/);
+});
+
 const q = { set: 7, slot: 4, n: 5, word: 'suitcase', level: 'low', tries: 0 };
 test('答對接下一題；不告訴聽寫模型答案；費用記成 vocab，錄音不存', async () => {
   const a = world({ lm_vocab_claim: q, lm_vocab_answer: { ok: true, result: 'right', left: 1, right: 4, n: 4 }, lm_vocab_ask: { ok: true, set: 7, slot: 5, n: 5, word: 'umbrella', level: 'low' } });
