@@ -1,0 +1,63 @@
+/* 單字網頁（vocab.html）：配色 A 皮可藍，和單字圖卡、挑戰圖表頁同一套。 */
+:root {
+  --lmv-sky: #e4e8ff; --lmv-ink: #2b2a4a; --lmv-soft: #62617f; --lmv-deep: #4453e0; --lmv-paper: #fff;
+  --lmv-art: #e3e6fc; --lmv-orange: #ff8a5b; --lmv-line: #cdd3f5;
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--lmv-sky); color: var(--lmv-ink); font: 16px/1.5 'Noto Sans TC', -apple-system, 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+h1, h2, p { margin: 0; }
+#lmv { height: 100vh; height: 100dvh; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+
+.lmv-head { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 20px 10px; }
+.lmv-head h1 { font-size: 19px; font-weight: 800; }
+.lmv-count { font-size: 15px; font-weight: 700; color: var(--lmv-deep); font-variant-numeric: tabular-nums; }
+
+.lmv-track { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; outline: none; }
+.lmv-track::-webkit-scrollbar { display: none; }
+.lmv-card { flex: 0 0 calc(100% - 32px); margin: 0 16px; scroll-snap-align: center; scroll-snap-stop: always; background: var(--lmv-paper); border-radius: 20px; overflow: hidden auto; display: flex; flex-direction: column; box-shadow: 0 2px 12px #2b2a4a14; }
+.lmv-art { flex: 0 1 auto; margin: 10px 10px 0; border-radius: 14px; overflow: hidden; background: var(--lmv-art); aspect-ratio: 5 / 4; max-height: 44vh; max-height: 44dvh; display: grid; position: relative; place-items: center; }
+.lmv-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; -webkit-user-select: none; user-select: none; }
+.lmv-text { padding: 16px 20px 8px; }
+.lmv-text h2 { font-size: 34px; line-height: 1.15; font-weight: 800; overflow-wrap: anywhere; }
+.lmv-tag { display: inline-block; vertical-align: middle; margin-left: 10px; padding: 2px 10px; border-radius: 99px; background: var(--lmv-orange); font-size: 13px; line-height: 1.6; font-weight: 700; }
+.lmv-zh { margin-top: 4px; font-size: 18px; font-weight: 700; color: var(--lmv-deep); }
+.lmv-zh span { margin-right: 8px; font-weight: 400; color: var(--lmv-soft); }
+.lmv-en { margin-top: 12px; font-size: 18px; line-height: 1.45; }
+.lmv-en b { color: var(--lmv-deep); }
+.lmv-tr { margin-top: 4px; font-size: 15px; color: var(--lmv-soft); }
+
+.lmv-btn { font: inherit; font-weight: 700; min-height: 48px; padding: 10px 16px; border: 0; border-radius: 14px; color: var(--lmv-deep); background: var(--lmv-sky); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.lmv-btn:focus-visible, .lmv-link:focus-visible, .lmv-credit a:focus-visible { outline: 3px solid var(--lmv-orange); outline-offset: 2px; }
+.lmv-btn.main { background: var(--lmv-deep); color: #fff; }
+.lmv-says { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 8px 20px 0; margin-top: auto; }
+.lmv-btn.say { min-height: 54px; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--lmv-deep); color: #fff; font-size: 17px; transition: background 0.15s; }
+.lmv-btn.say[data-state='playing'], .lmv-btn.say[data-state='loading'] { background: var(--lmv-orange); color: var(--lmv-ink); }
+/* 三角形；播放中變成三條跳動的線。 */
+.lmv-ico { width: 14px; height: 16px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+[data-state='loading'] .lmv-ico { animation: lmv-blink 0.8s infinite alternate; }
+[data-state='playing'] .lmv-ico { clip-path: none; background: linear-gradient(currentColor 0 0) 0 100% / 3px 60%, linear-gradient(currentColor 0 0) 50% 100% / 3px 100%, linear-gradient(currentColor 0 0) 100% 100% / 3px 45%; background-repeat: no-repeat; animation: lmv-blink 0.4s infinite alternate; }
+@keyframes lmv-blink { to { opacity: 0.45; } }
+.lmv-err { min-height: 26px; padding: 4px 20px 8px; font-size: 14px; text-align: center; color: #b3261e; }
+
+.lmv-end { align-items: center; justify-content: center; text-align: center; padding: 24px; gap: 12px; }
+.lmv-end .lmv-btn { width: 100%; max-width: 280px; }
+.lmv-end h2 { font-size: 24px; }
+.lmv-done { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--lmv-deep); color: #fff; font-size: 32px; font-weight: 800; }
+.lmv-credit { margin-top: 16px; font-size: 12px; color: var(--lmv-soft); }
+.lmv-credit a, .lmv-link { color: var(--lmv-deep); }
+
+.lmv-nav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 12px 16px 14px; }
+.lmv-btn.nav { background: var(--lmv-paper); }
+.lmv-btn:disabled { opacity: 0.4; cursor: default; }
+.lmv-dots { display: flex; gap: 7px; }
+.lmv-dots i { width: 8px; height: 8px; border-radius: 99px; background: var(--lmv-line); transition: width 0.2s; }
+.lmv-dots i.on { width: 20px; background: var(--lmv-deep); }
+
+.lmv-note { margin: auto 24px; display: grid; gap: 14px; text-align: center; }
+.lmv-note h1 { font-size: 22px; }
+.lmv-note p { color: var(--lmv-soft); }
+.lmv-link { font-size: 15px; padding: 8px; }
+@media (max-height: 600px) { .lmv-art { max-height: 34vh; } .lmv-text { padding-top: 10px; } .lmv-text h2 { font-size: 28px; } .lmv-en { margin-top: 6px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

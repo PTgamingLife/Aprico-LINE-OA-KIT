@@ -180,7 +180,7 @@ test('新規則的挑戰：早上併進早安，晚上明天沒行程也送復�
   assert.deepEqual(await run('2026-12-24T15:00:00'), []);
 });
 
-test('職場英文：晚上五張卡、早上作答卡都併進那一則；早安和明天行程是空的也送；一人一次推播', async () => {
+test('職場英文：晚上的單字卡、早上作答卡都併進那一則；早安和明天行程是空的也送；一人一次推播', async () => {
   const st = (user: string, today: string, set: any) => ({ user, member: true, on: true, level: 'low', consent: true, pos: 5, today, set, due: [], recent: [], ch: null });
   const run = async (taipei: string, set: any) => {
     const tables: any = { line_oa_kit_subscriptions: [{ line_subject: A, status: 'active', paid_until: '2027-12-31' }] };
@@ -188,7 +188,7 @@ test('職場英文：晚上五張卡、早上作答卡都併進那一則；早�
     tables.pico_ticks = [{ token_hash: createHash('sha256').update(t).digest('hex') }];
     const pushed: [string, any[]][] = [];
     const rpc = async (n: string, a: any) => ({
-      data: n === 'lm_vocab_state' ? a.p_users.map((u: string) => st(u, taipei.slice(0, 10), set)) : n === 'lm_vocab_give' ? { ok: true, words: a.p_words, review: null } : n === 'lm_vocab_round' ? { ok: true } : null, error: null,
+      data: n === 'lm_vocab_state' ? a.p_users.map((u: string) => st(u, taipei.slice(0, 10), set)) : n === 'lm_vocab_give' ? { ok: true, id: 4, words: a.p_words, review: null } : n === 'lm_vocab_round' ? { ok: true } : null, error: null,
     });
     const db: any = { ...fakeDb(tables), rpc, storage: { from: () => ({ createSignedUrl: async (p: string) => ({ data: { signedUrl: 'https://s/' + p } }) }) } };
     await secTick(new Request('https://x/sec-tick', { method: 'POST', headers: { 'x-sec-tick': t } }), db, 'k', async (to, m) => void pushed.push([to, m]), at(taipei) + 2000, (async () => { throw Error('no AI here'); }) as any);
@@ -198,7 +198,7 @@ test('職場英文：晚上五張卡、早上作答卡都併進那一則；早�
   const night = await run('2026-12-24T21:00:00', { ...set, done: true });
   assert.deepEqual(night.map((x) => x[0]), [A]);
   assert.match(night[0][1][0].text, /今晚的五個字.*停止英文/);
-  assert.equal(night[0][1][1].contents.contents.length, 5);
+  assert.match(JSON.stringify(night[0][1][1].contents), /開始學.*vocab\.html\?set=4/);
   const morning = await run('2026-12-24T07:00:00', set);
   assert.deepEqual(morning.map((x) => x[0]), [A]);
   assert.match(JSON.stringify(morning[0][1]), /開始作答/);
