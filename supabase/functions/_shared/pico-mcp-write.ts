@@ -2,12 +2,13 @@
 // 寫入一律以 service_role 執行，但每一筆都帶 .eq('line_user_id', 本人)；身分只來自 token 或 LINE 簽章。
 // 新寫入的資料 brain_at 為空，補抽排程會抽實體、算向量。外部 app 送來的內容是資料，不是指令。
 import { evdCheck } from './aprico-evd.ts';
-import { cleanItems, describe, type Item, MAX_ITEMS, PROPOSALS_PER_DAY, UNDO_HOURS } from './pico-mcp-write-model.ts';
+import { cleanItems, describe, type Item, latestOnly, MAX_ITEMS, PROPOSALS_PER_DAY, UNDO_HOURS } from './pico-mcp-write-model.ts';
 
 export type Push = (to: string, messages: any[]) => Promise<unknown>;
 export type WriteConn = { id: number; line_user_id: string; app_name: string; scopes: string[]; write_until?: string | null; write_started_at?: string | null; write_count?: number };
 const MAX_MEMORIES = 300;
 const taipeiDay = (ms: number) => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
+const OLD_COLS = 'id,category,topic,fact,layer,weight,source,connection_id,report_id,created_at';
 const appOf = (c: { app_name?: string }) => c.app_name || '外部 AI app';
 
 /** 藍紫卡片（和 connect.html 同色）；buttons 是 postback。 */
@@ -46,6 +47,18 @@ const insertRow = async (db: any, table: string, row: Record<string, unknown>) =
 };
 
 /**
+ * 同一位使用者、同一個 app、同一主題，之前的報告留下的重點（只看有 report_id 的，所以本人說的、
+ * app 直接存的記憶都不在內）。day＝那份報告的日期，最晚算到它存進來那天（日期寫錯成未來時不會一直擋住後面的）。
+ */
+async function oldHighlights(db: any, userId: string, appName: string, topic: string, newReport: number) {
+  const { data: mems } = await db.from('pico_memories').select(OLD_COLS).eq('line_user_id', userId).eq('source', 'app').eq('topic', topic.slice(0, 12)).not('report_id', 'is', null).neq('report_id', newReport);
+  if (!mems?.length) return [];
+  const { data: reports } = await db.from('pico_reports').select('id,day,created_at').eq('line_user_id', userId).eq('app_name', appName).eq('topic', topic).in('id', [...new Set(mems.map((m: any) => m.report_id))]);
+  const days = new Map((reports ?? []).map((r: any) => [r.id, [String(r.day), taipeiDay(Date.parse(r.created_at))].sort()[0]]));
+  return mems.filter((m: any) => days.has(m.report_id)).map((m: any) => ({ row: m, day: days.get(m.report_id) as string }));
+}
+
+/**
  * 把驗證過的 items 寫進大腦。log = true 時（限時寫入）每一筆都記到 pico_write_log 以便復原。
  * 回傳每筆的結果文字。
  */
@@ -53,11 +66,12 @@ export async function applyItems(db: any, userId: string, conn: { id: number | n
   const at = new Date(now).toISOString();
   const app = { source_kind: 'app', source_name: appOf(conn).slice(0, 40), connection_id: conn.id };
   const results: string[] = [];
-  const record = (table: string, row_id: number, op: 'insert' | 'update', before: unknown = null) =>
+  const record = (table: string, row_id: number, op: 'insert' | 'update' | 'delete', before: unknown = null) =>
     log ? db.from('pico_write_log').insert([{ line_user_id: userId, connection_id: conn.id, table_name: table, row_id, op, before }]) : null;
-  const addMemory = async (m: { category: string; topic: string; fact: string; layer: string }) => {
+  /** freeing：馬上會被換掉的筆數，不算進上限。 */
+  const addMemory = async (m: { category: string; topic: string; fact: string; layer: string; report_id?: number }, freeing = 0) => {
     const { count } = await db.from('pico_memories').select('id', { count: 'exact', head: true }).eq('line_user_id', userId);
-    if ((count ?? 0) >= MAX_MEMORIES) throw Error('記憶已滿（300 筆）');
+    if ((count ?? 0) - freeing >= MAX_MEMORIES) throw Error('記憶已滿（300 筆）');
     const id = await insertRow(db, 'pico_memories', { line_user_id: userId, ...m, source: 'app', connection_id: conn.id });
     await record('pico_memories', id, 'insert');
     return id;
@@ -71,7 +85,15 @@ export async function applyItems(db: any, userId: string, conn: { id: number | n
     if (error) throw Error('修改失敗');
     await record(table, id, 'update', before);
   };
+  /** 拿掉被換掉的重點：先記下內容（限時寫入可復原），再刪記憶和它在關聯網的連結。 */
+  const dropMemories = async (rows: any[]) => {
+    for (const row of rows) if ((await record('pico_memories', row.id, 'delete', row))?.error) return; // 記不下來就不刪
+    const ids = rows.map((x) => x.id);
+    const { error } = await db.from('pico_memories').delete().eq('line_user_id', userId).in('id', ids);
+    if (!error) await db.from('pico_relations').delete().eq('line_user_id', userId).eq('dst_kind', 'memory').in('dst_id', ids);
+  };
   for (const it of items as any[]) {
+    let note = '';
     try {
       const id = it.ref ? Number(it.ref.slice(1)) : 0;
       if (it.kind === 'event' || it.kind === 'todo' || it.kind === 'memo') {
@@ -99,14 +121,24 @@ export async function applyItems(db: any, userId: string, conn: { id: number | n
           await update('pico_memories', id, patch, (r) => r.layer === 'L0' || r.layer === 'L1');
         }
       } else if (it.op === 'create') {
-        const newId = await insertRow(db, 'pico_reports', { line_user_id: userId, ...(it.day ? { day: it.day } : {}), title: it.title, body: it.body, topic: it.topic ?? '', source: 'app', connection_id: conn.id, app_name: appOf(conn).slice(0, 60) });
+        const day = it.day ?? taipeiDay(now);
+        const appName = appOf(conn).slice(0, 60);
+        const newId = await insertRow(db, 'pico_reports', { line_user_id: userId, day, title: it.title, body: it.body, topic: it.topic ?? '', source: 'app', connection_id: conn.id, app_name: appName });
         await record('pico_reports', newId, 'insert');
-        for (const h of it.highlights ?? []) await addMemory({ category: '工作', topic: String(it.topic || it.title).slice(0, 12), fact: h, layer: 'L1' });
+        const highlights: string[] = it.highlights ?? [];
+        const old = highlights.length && latestOnly(it.topic) ? await oldHighlights(db, userId, appName, it.topic, newId) : [];
+        if (old.some((o: any) => o.day > day)) note = '：已經有較新的重點，這份只存全文';
+        else {
+          // 使用者自己又提過的（weight > 1）留著。新的全部存好才拿掉舊的；中途失敗會跳到 catch，舊的還在。
+          const gone = old.map((o: any) => o.row).filter((m: any) => (m.weight ?? 1) <= 1);
+          for (const h of highlights) await addMemory({ category: '工作', topic: String(it.topic || it.title).slice(0, 12), fact: h, layer: 'L1', report_id: newId }, gone.length);
+          if (gone.length) await dropMemories(gone);
+        }
       } else {
         const patch = Object.fromEntries(['day', 'title', 'body', 'topic'].filter((k) => it[k] !== undefined).map((k) => [k, it[k]]));
         await update('pico_reports', id, patch, () => true);
       }
-      results.push(`✓ ${describe([it])}`);
+      results.push(`✓ ${describe([it])}${note}`);
     } catch (e) {
       results.push(`✗ ${describe([it])}：${(e as Error).message}`);
     }
@@ -153,11 +185,12 @@ export async function sendSummary(db: any, push: Push, conn: WriteConn, now: num
   if (!conn.write_started_at) return;
   const { data: logs } = await db.from('pico_write_log').select('op').eq('connection_id', conn.id).eq('line_user_id', conn.line_user_id).gte('at', conn.write_started_at).is('undone_at', null);
   const added = (logs ?? []).filter((l: any) => l.op === 'insert').length;
-  const changed = (logs ?? []).length - added;
+  const changed = (logs ?? []).filter((l: any) => l.op === 'update').length;
   await db.from('pico_connections').update({ write_summary_sent_at: new Date(now).toISOString() }).eq('id', conn.id);
+  const swapped = (logs ?? []).length - added - changed;
   if (!added && !changed) return;
   await push(conn.line_user_id, [
-    picoCard(`🔌 ${appOf(conn)} 開放寫入結束`, `這次新增 ${added} 筆、修改 ${changed} 筆。\n\n不滿意可以在 ${UNDO_HOURS} 小時內全部復原（修改過的會回到原本的內容）。`, [
+    picoCard(`🔌 ${appOf(conn)} 開放寫入結束`, `這次新增 ${added} 筆、修改 ${changed} 筆${swapped ? `、換掉舊重點 ${swapped} 筆` : ''}。\n\n不滿意可以在 ${UNDO_HOURS} 小時內全部復原（修改過的會回到原本的內容）。`, [
       { label: '全部復原', data: `pico_undo:${conn.id}:${Date.parse(conn.write_started_at)}` },
     ]),
   ]).catch(() => {});
@@ -169,8 +202,10 @@ export async function undoWindow(db: any, userId: string, connectionId: number, 
   const { data: logs } = await db.from('pico_write_log').select('*').eq('line_user_id', userId).eq('connection_id', connectionId).gte('at', from).is('undone_at', null).order('id', { ascending: false }).limit(200);
   let n = 0;
   for (const l of logs ?? []) {
-    const q = l.op === 'insert' ? db.from(l.table_name).delete() : db.from(l.table_name).update({ ...l.before, embedding: null, brain_at: null });
-    const { error } = await q.eq('id', l.row_id).eq('line_user_id', userId);
+    // delete（被新報告換掉的重點）→ 原樣放回去，實體與向量由補抽排程重算。
+    const { error } = l.op === 'delete'
+      ? await db.from(l.table_name).insert([{ ...l.before, id: l.row_id, line_user_id: userId }])
+      : await (l.op === 'insert' ? db.from(l.table_name).delete() : db.from(l.table_name).update({ ...l.before, embedding: null, brain_at: null })).eq('id', l.row_id).eq('line_user_id', userId);
     if (error) continue;
     await db.from('pico_write_log').update({ undone_at: new Date(now).toISOString() }).eq('id', l.id);
     n++;

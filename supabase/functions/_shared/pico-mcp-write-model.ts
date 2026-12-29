@@ -8,6 +8,13 @@ export const PROPOSALS_PER_DAY = 20; // 每個連線每天最多提議幾次（�
 export const UNDO_HOURS = 24;
 export const WRITE_MINUTES = [15, 60] as const; // 另有「今天結束前」
 
+/**
+ * 每天一份、數字隔天就過期的報告主題：重點（記憶）只留最新一天，報告全文每份都留。
+ * 只有列在這裡的主題會這樣做，其他主題的重點照舊全部保留。
+ */
+export const LATEST_ONLY_TOPICS: readonly string[] = ['自媒體表現'];
+export const latestOnly = (topic: unknown) => LATEST_ONLY_TOPICS.includes(String(topic ?? ''));
+
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SECRET = /密碼|password|身分證|帳號|卡號|\d{10,}/i;
@@ -100,7 +107,7 @@ const KIND_LABEL = { event: '📅 行程', todo: '✅ 待辦', memo: '📝 備�
 export function describe(items: Item[]) {
   const line = (it: any) => {
     const what = it.kind === 'event' ? [it.day, it.time, it.title].filter(Boolean).join(' ') : it.kind === 'memory' ? it.fact : it.title;
-    const extra = it.kind === 'report' && it.highlights?.length ? `（＋${it.highlights.length} 個重點）` : '';
+    const extra = it.kind === 'report' && it.highlights?.length ? `（＋${it.highlights.length} 個重點${latestOnly(it.topic) ? '，只留最新一天' : ''}）` : '';
     return `${KIND_LABEL[it.kind as keyof typeof KIND_LABEL]}${it.op === 'update' ? '（修改）' : ''} ${what ?? it.ref ?? ''}${extra}`.slice(0, 80);
   };
   const lines = items.slice(0, 10).map(line);
@@ -124,7 +131,7 @@ const ITEM_SCHEMA = {
     fact: { type: 'string', description: '記憶內容，一句話 40 字內' },
     layer: { type: 'string', enum: ['L0', 'L1'] },
     body: { type: 'string', description: '報告全文 6000 字內。只能有統計數字，不能有個別人物的帳號、名字或聯絡方式。' },
-    highlights: { type: 'array', items: { type: 'string' }, description: '報告的 3～5 句重點（每句 40 字內），會各存成一筆記憶' },
+    highlights: { type: 'array', items: { type: 'string' }, description: '報告的 3～5 句重點（每句 40 字內），會各存成一筆記憶；主題是「' + LATEST_ONLY_TOPICS.join('」「') + '」時，記憶只留最新一天的重點，報告全文每份都留' },
   },
   required: ['op', 'kind'],
   additionalProperties: false,
