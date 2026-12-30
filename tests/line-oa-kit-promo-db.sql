@@ -6,13 +6,22 @@ declare
   today date := (now() at time zone 'Asia/Taipei')::date; r jsonb; bad text; t timestamptz;
 begin
   if exists (select 1 from public.line_oa_kit_subscriptions) then raise exception '只能在空的測試庫跑'; end if;
-  -- 設定：預設 30 天、50 人、1 個月，到那天台北 23:59:59；只存雜湊。
-  r := public.line_oa_kit_promo_set('Test2099');
-  if r->>'months' <> '1' or r->>'maxUses' <> '50' or (r->>'existed')::boolean or r->>'used' <> '0'
-     or (r->>'validUntil')::timestamptz <> ((today + 31)::timestamp at time zone 'Asia/Taipei') - interval '1 second' then raise exception '預設不對 %', r; end if;
+  -- 每組碼各自的時限和人數，沒有預設值；只存雜湊。
+  begin perform public.line_oa_kit_promo_set('Test2099', null, 7); raise exception 'should fail';
+  exception when others then if sqlerrm not like 'promo code needs%' then raise; end if; end;
+  begin perform public.line_oa_kit_promo_set('Test2099', now() + interval '2 hours', null); raise exception 'should fail';
+  exception when others then if sqlerrm not like 'promo code needs%' then raise; end if; end;
+  if (select pronargdefaults from pg_proc where proname = 'line_oa_kit_promo_set') <> 2 then raise exception '只有說明和月數可以省略'; end if;
+  r := public.line_oa_kit_promo_set('Mine2099', now() + interval '2 hours', 7);
+  if r->>'maxUses' <> '7' or (r->>'validUntil')::timestamptz <> now() + interval '2 hours' then raise exception '各自設定 %', r; end if;
+  r := public.line_oa_kit_promo_set('Test2099', now() + interval '20 days', 800);
+  if r->>'months' <> '1' or r->>'maxUses' <> '800' or (r->>'existed')::boolean or r->>'used' <> '0'
+     or (r->>'validUntil')::timestamptz <> now() + interval '20 days' then raise exception '設定不對 %', r; end if;
+  if (select max_uses from public.line_oa_kit_promo_codes where valid_until = now() + interval '2 hours') <> 7 then raise exception '別組被改到'; end if;
+  delete from public.line_oa_kit_promo_codes where max_uses = 7;
   if exists (select 1 from public.line_oa_kit_promo_codes c where c::text ilike '%test2099%') then raise exception '不能存原碼'; end if;
   foreach bad in array array['AB12', 'HELLOYOU', '20262027', '1000ml', 'APR-7K2M', 'has space1', '新年快樂2027'] loop
-    begin perform public.line_oa_kit_promo_set(bad); raise exception 'should fail';
+    begin perform public.line_oa_kit_promo_set(bad, now() + interval '1 day', 5); raise exception 'should fail';
     exception when others then if sqlerrm not like 'promo code must be%' then raise exception '% 應該不能設：%', bad, sqlerrm; end if; end;
   end loop;
 
@@ -29,7 +38,7 @@ begin
   r := public.line_oa_kit_promo_redeem(u, 'TEST2099');
   if r->>'error' <> 'already' or (select paid_until from public.line_oa_kit_subscriptions where line_subject = u) <> (today + interval '1 month')::date then raise exception '重複 %', r; end if;
   -- 額滿。
-  r := public.line_oa_kit_promo_set('TEST2099', p_max => 3);
+  r := public.line_oa_kit_promo_set('TEST2099', now() + interval '20 days', 3);
   if not (r->>'existed')::boolean or r->>'used' <> '3' then raise exception '重設 %', r; end if;
   if public.line_oa_kit_promo_redeem(n, 'TEST2099')->>'error' <> 'full' then raise exception '額滿'; end if;
   -- 營運者的 15 分鐘指令不能縮短長期碼；別的碼照舊能做、能續。
@@ -41,15 +50,15 @@ begin
   perform public.line_oa_kit_promo_create('Quick1', 1, 50, 15, 'x');
   if not (public.line_oa_kit_promo_redeem(n, 'quick1')->>'ok')::boolean then raise exception '15 分鐘碼'; end if;
   -- 停用。
-  perform public.line_oa_kit_promo_set('TEST2099', p_days => -1);
+  perform public.line_oa_kit_promo_set('TEST2099', now() - interval '1 second', 3);
   if public.line_oa_kit_promo_redeem(n, 'TEST2099')->>'error' <> 'expired' then raise exception '停用'; end if;
   -- 猜錯 10 次，當天連對的碼也不收。
-  perform public.line_oa_kit_promo_set('OTHER2099');
+  perform public.line_oa_kit_promo_set('OTHER2099', now() + interval '1 day', 5);
   for i in 1..10 loop
     if public.line_oa_kit_promo_redeem(n, 'guess' || i)->>'error' <> 'unknown' then raise exception '猜 %', i; end if;
   end loop;
   if public.line_oa_kit_promo_redeem(n, 'OTHER2099')->>'error' <> 'too_many' then raise exception '要擋住'; end if;
-  if has_function_privilege('anon', 'public.line_oa_kit_promo_set(text,int,int,text,int)', 'execute')
-     or has_function_privilege('authenticated', 'public.line_oa_kit_promo_set(text,int,int,text,int)', 'execute') then raise exception '權限'; end if;
+  if has_function_privilege('anon', 'public.line_oa_kit_promo_set(text,timestamptz,int,text,int)', 'execute')
+     or has_function_privilege('authenticated', 'public.line_oa_kit_promo_set(text,timestamptz,int,text,int)', 'execute') then raise exception '權限'; end if;
 end $$;
 rollback;
