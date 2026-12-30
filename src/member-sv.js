@@ -1,5 +1,5 @@
-// 會員中心 → 🎬 短影音 (?tab=sv&job=…): voice messages longer than a minute (from LINE or
-// uploaded here) become 30–60 s vertical videos. The list, the upload, and the 確認頁: listen,
+// 會員中心 → 🎬 短影音 (?tab=sv&job=…): 看稿錄音 and
+// voice files uploaded here (1–10 minutes) become 30–60 s vertical videos. The list, the upload, and the 確認頁: listen,
 // fix the words, pick the sentences (30–60 s), choose one of three looks, then 開始製作. The
 // finished video also arrives in LINE. The 確認頁 is built once per job so typing, ticking and
 // playing are never interrupted by a re-render.
@@ -129,7 +129,7 @@ export function svView(ctx, startJob) {
       ) : null,
       panel(
         h('h2', {}, '🎬 語音轉短影音'),
-        h('p', { class: 'muted' }, '在 LINE 傳超過 1 分鐘的語音，或在這裡上傳語音檔。皮可會挑出 30–60 秒的精華，你確認文字和段落、選一個風格，就會做成直式短影音傳到 LINE。'),
+        h('p', { class: 'muted' }, '在這裡上傳 1–10 分鐘的語音檔，皮可會挑出 30–60 秒的精華，你確認文字和段落、選一個風格，就會做成直式短影音傳到 LINE。'),
         list.paid
           ? [
               h('label', { class: 'btn3d sv-upload' }, '🎙️ 上傳語音檔（1–10 分鐘）', file),
@@ -255,7 +255,7 @@ export function svView(ctx, startJob) {
       )];
     if (['script', 'recorded'].includes(j.status))
       return [head, panel(h('h2', {}, '看稿錄音'), h('p', {}, j.error ? `${j.error}。錄音還在，沒有扣額度。` : '這一篇還沒有送去製作。'), h('a', { class: 'btn3d', href: REC_PAGE }, '回到看稿錄音'))];
-    const waiting = { uploading: '上傳中…', transcribing: '皮可正在整理文字稿，大約 1 分鐘。', queued: '排隊製作中，大約 3–10 分鐘，做好會在 LINE 傳給你。', rendering: '製作中，大約 3–8 分鐘，做好會在 LINE 傳給你。' }[j.status];
+    const waiting = { uploading: '上傳中…', transcribing: '皮可正在整理文字稿，大約 1 分鐘。', queued: '排隊製作中，最久可能要等幾小時。做好會在 LINE 傳給你，可以先關掉這一頁。', rendering: '製作中，大約 3–8 分鐘，做好會在 LINE 傳給你。' }[j.status];
     return [head, panel(
       h('h2', {}, j.title || '短影音'),
       h('p', {}, waiting ?? '⚠️ ' + (j.error || '這支沒有完成') + '。沒有扣額度。'),

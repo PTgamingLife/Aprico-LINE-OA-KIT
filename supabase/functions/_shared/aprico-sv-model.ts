@@ -1,4 +1,4 @@
-// 語音轉短影音 (sv_): the pure part. A member's voice message longer than a minute is written out
+// 語音轉短影音 (sv_): the pure part. A member's voice file (or a 看稿錄音 take) is written out
 // (Whisper), split into sentences, and 皮可 marks 30–60 seconds worth keeping. The member checks
 // the words and the picks on a page, chooses one of three looks, and a GitHub Actions worker draws
 // the picked sentences as a 9:16 video with the broll cards (video/broll). Everything the speaker
