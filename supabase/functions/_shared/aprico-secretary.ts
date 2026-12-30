@@ -26,9 +26,8 @@ import { applyEdit, EDIT_PREFIX, editCard, editRows } from './aprico-sec-edit.ts
 import { picoAct, withAskBack } from './aprico-sec-pico-act.ts';
 import { ACCOUNT_INSTRUCTIONS, accountFacts, FACTS_INSTRUCTIONS, GUIDE_INSTRUCTIONS, hasPrice, isAccountAsk, isHowTo, isPriceAsk, noPrice, PICO_FACTS, PICO_GUIDE, PRICE_FIRST_INSTRUCTIONS, PRICE_FIRST_REPLY } from './pico-guide.ts';
 import { secIching } from './aprico-iching.ts';
-import { svFromLine } from './aprico-sv.ts';
 import { svOpenCard, svWord } from './aprico-sv-word.ts';
-import { isShortVoice, transcribe, voiceToRecords, voiceUsd } from './aprico-sec-voice.ts';
+import { transcribe, voiceKind, voiceToRecords, voiceUsd } from './aprico-sec-voice.ts';
 import { applyStash, STASH_PREFIX, stashCard, stashCardOf, stashKinds, stashRows } from './aprico-sec-stash.ts';
 import { lastPick, pickAsk, pickIds, savePick } from './aprico-sec-pick.ts';
 import { applyNoteEdit, NOTE_EDIT_PREFIX, noteEditAsk, noteEditCard } from './aprico-sec-note-edit.ts';
@@ -53,7 +52,7 @@ export type Deps = {
   operator?: string;
   /** A picture a friend sent (LINE message content), as base64; null when it cannot be fetched. */
   content?: (messageId: string) => Promise<{ type: string; data: string } | null>;
-  /** 語音轉短影音: a voice message's bytes from LINE, and the Whisper key. */
+  /** 語音訊息: its bytes from LINE, and the Whisper key. */
   audio?: (messageId: string) => Promise<{ bytes: Uint8Array; type: string } | null>;
   whisperKey?: string;
   reply: (token: string, messages: any[]) => Promise<unknown>;
@@ -386,8 +385,11 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   if (event.type === 'message' && event.message?.type === 'text' && deps.aiKey && said !== false)
     auto = lmAutoCard(deps.db, userId, String(event.message.text ?? ''), { aiKey: deps.aiKey, now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher }).catch(() => null);
-  // 未滿 1 分鐘的語音：皮可聽寫成文字，馬上整理成行程或待辦（aprico-sec-voice.ts）。沒額度就不聽寫。
-  if (isShortVoice(event)) {
+  // 語音（3 分鐘以內）：皮可聽寫成文字，馬上整理成行程或待辦（aprico-sec-voice.ts）。沒額度就不聽寫。語音一律不做成影片。
+  const spoken = voiceKind(event);
+  if (spoken === 'over')
+    return (await reply(card('🎙️ 這段語音太長了', '一段最長 3 分鐘，請分段再傳，皮可會整理成行程和待辦。\n\n要做成短影音的話，跟我說「錄短影音」。')), true);
+  if (spoken) {
     if (!deps.whisperKey || !deps.audio) return (await reply(card('🎙️ 暫時聽不了語音', '請改用文字傳給我。')), true);
     const peek = (await deps.db.rpc('pico_take', { p_user: userId, p_commit: false })).data;
     if (!peek?.allowed) return (await reply(limitCard(peek ?? { kind: 'busy' })), true);
@@ -404,10 +406,10 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     if (svWord(heard.text) === 'open')
       return (await reply({ type: 'text', text: `🎙️ 我聽到：「${heard.text}」` }, svOpenCard(heard.text, 'open')), true);
     // 用語音說「改備忘 A改成B」：一樣給確認卡，不另外記一則。
-    const spokenEdit = noteEditAsk(heard.text);
+    const spokenEdit = spoken === 'short' ? noteEditAsk(heard.text) : null;
     if (spokenEdit) return (await reply({ type: 'text', text: `🎙️ 我聽到：「${heard.text}」` }, await noteEditCard(deps.db, userId, spokenEdit, deps.now?.() ?? Date.now())), true);
     // 用語音說「明天早上九點提醒我…」：一樣馬上設提醒。
-    if (rm1Like(heard.text)) {
+    if (spoken === 'short' && rm1Like(heard.text)) {
       const commit = async () => (await deps.db.rpc('pico_take', { p_user: userId, p_commit: true })).data;
       const set = await rm1Set({ db: deps.db, aiKey: deps.aiKey, userId, now: deps.now?.() ?? Date.now(), fetcher: deps.fetcher ?? fetch, peek, testing: false, commit }, heard.text);
       const said = `🎙️ 我聽到：「${heard.text}」`;
@@ -419,18 +421,6 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     await reply(card(done.title, done.body, { chips: ['行事曆'] }));
     return true;
   }
-  // A voice message of a minute or more becomes a short video (aprico-sv.ts).
-  if (event.type === 'message' && event.message?.type === 'audio')
-    return svFromLine(event, userId, deps.db, {
-      aiKey: deps.aiKey,
-      whisperKey: deps.whisperKey ?? '',
-      push: deps.push,
-      memberUrl: MEMBER_URL,
-      fetcher: deps.fetcher,
-      now: deps.now,
-      reply,
-      audio: deps.audio,
-    });
   if (event.type !== 'message' || !['text', 'image'].includes(event.message?.type)) return false;
   const image = event.message.type === 'image';
   let text: string = image ? '' : String(event.message.text ?? '').trim().slice(0, 500);

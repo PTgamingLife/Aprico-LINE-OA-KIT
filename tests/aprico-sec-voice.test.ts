@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { secretaryGateway } from '../supabase/functions/_shared/aprico-secretary.ts';
-import { fallbackTitle, isShortVoice, voiceClean, voiceUsd } from '../supabase/functions/_shared/aprico-sec-voice.ts';
+import { fallbackTitle, voiceClean, voiceKind, voiceParts, voiceUsd } from '../supabase/functions/_shared/aprico-sec-voice.ts';
 
 const U = 'U' + 'b'.repeat(32);
 const voice = (ms: number) => ({ type: 'message', replyToken: 'r', source: { type: 'user', userId: U }, message: { type: 'audio', id: '555', duration: ms } });
@@ -31,7 +31,7 @@ function fixture(take: any[], existing: Record<string, any[]> = {}) {
           const list = [r].flat();
           (rows[table] ??= []).push(...list);
           const done: any = Promise.resolve({ error: null });
-          done.select = () => ({ single: async () => ({ data: { id: 7, created_at: '2026-12-21T03:18:00Z', ...list[0] }, error: null }) });
+          done.select = () => ({ order: async () => ({ data: list.map((x: any, i: number) => ({ id: 7 + i, created_at: '2026-12-21T03:18:00Z', ...x })), error: null }) });
           return done;
         },
       };
@@ -131,15 +131,56 @@ test('silence: the cost is logged but nothing is kept', async () => {
   assert.match(JSON.stringify(f.sent), /聽不出字/);
 });
 
-test('a minute or more is still 語音轉短影音, not written out here', () => {
-  assert.equal(isShortVoice(voice(59999)), true);
-  assert.equal(isShortVoice(voice(60000)), false);
-  assert.equal(isShortVoice({ type: 'message', message: { type: 'text', text: 'hi' } }), false);
+test('語音的長短：1 分鐘以上算長的，超過 3 分鐘請分段', () => {
+  assert.deepEqual([59999, 60000, 180000, 180001].map((ms) => voiceKind(voice(ms))), ['short', 'long', 'long', 'over']);
+  assert.equal(voiceKind({ type: 'message', message: { type: 'text', text: 'hi' } }), null);
+});
+
+test('1 分鐘以上的語音整理成行程和待辦，不做成影片', async () => {
+  const f = fixture([MEMBER, MEMBER]);
+  const said = '今天拜訪客戶的重點先記一下。'.repeat(50) + '明天下午三點去郵局寄包裹。';
+  await secretaryGateway(voice(150000), f.deps({ text: said, duration: 150 }, true, { events: [{ date: '2026-12-22', time: '15:00', end: '', title: '去郵局寄包裹', location: '' }], todos: [], memos: [], reminds: [] }));
+  assert.equal(f.rows.line_oa_kit_sv_jobs, undefined);
+  // 超過 500 字分成幾則存，一個字都不少
+  assert.ok(f.rows.pico_messages.length === 2 && f.rows.pico_messages.every((m: any) => m.text.length <= 500));
+  assert.equal(f.rows.pico_messages.map((m: any) => m.text).join(''), said);
+  assert.deepEqual(f.rows.pico_events.map((r: any) => r.title), ['去郵局寄包裹']);
+  assert.equal(f.rows.pico_ai_usage[0].usd, voiceUsd(150));
+  assert.deepEqual(f.calls.filter((c) => c.startsWith('pico_take')), ['pico_take:false', 'pico_take:true']);
+  const sent = JSON.stringify(f.sent);
+  assert.match(sent, /記好了/);
+  assert.match(sent, /15:00 去郵局寄包裹/); // 聽到的很長，整理的結果還是看得到
+  assert.doesNotMatch(sent, /短影音|影片/);
+});
+
+test('長語音裡提到「提醒我」：整段都整理，不會只設一個提醒就丟掉其他的', async () => {
+  const f = fixture([MEMBER, MEMBER]);
+  await secretaryGateway(voice(90000), f.deps({ text: '明天早上九點提醒我開會。還有週五前要交報告。', duration: 90 }, true, { events: [], todos: ['週五前要交報告'], memos: [], reminds: [] }));
+  assert.equal(f.rows.pico_messages.length, 1);
+  assert.deepEqual(f.rows.pico_events.map((r: any) => r.title), ['週五前要交報告']);
+});
+
+test('超過 3 分鐘：請分段傳，不聽寫、不扣次數、不做影片', async () => {
+  const f = fixture([MEMBER]);
+  assert.equal(await secretaryGateway(voice(240000), f.deps({ text: 'x', duration: 240 })), true);
+  assert.equal(f.whispered(), 0);
+  assert.deepEqual([f.rows.pico_messages, f.rows.pico_ai_usage, f.rows.line_oa_kit_sv_jobs], [undefined, undefined, undefined]);
+  assert.ok(!f.calls.some((c) => c.startsWith('pico_take')));
+  assert.match(JSON.stringify(f.sent), /3 分鐘.*錄短影音/);
+});
+
+test('長的在句尾切開，沒有標點也不會超過上限', () => {
+  const a = '這是一句話。'.repeat(100);
+  assert.equal(voiceParts(a).join(''), a);
+  assert.ok(voiceParts(a).every((p) => p.length <= 500 && p.endsWith('。')));
+  assert.deepEqual(voiceParts('字'.repeat(1100)).map((p) => p.length), [500, 500, 100]);
+  assert.equal(voiceParts('短的').length, 1);
+  assert.deepEqual(voiceParts(' '), []);
 });
 
 test('the words are tidied; a to-do title fits pico_events', () => {
   assert.equal(voiceClean('  明天  九點看牙醫 '), '明天 九點看牙醫');
-  assert.equal(voiceClean('字'.repeat(600)).length, 500);
+  assert.equal(voiceClean('字'.repeat(3000)).length, 2000);
   assert.equal(fallbackTitle('記得繳停車費。'), '記得繳停車費');
   assert.equal(fallbackTitle('字'.repeat(300)).length, 80);
   assert.equal(voiceUsd(30), 0.003);

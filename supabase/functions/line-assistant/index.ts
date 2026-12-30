@@ -257,7 +257,7 @@ Deno.serve(async (req) => {
                 });
                 return r.ok ? pictureOf(new Uint8Array(await r.arrayBuffer()), r.headers.get('content-type') ?? '') : null;
               },
-              // 語音轉短影音: the voice message (up to 10 minutes), kept in the private sv bucket.
+              // 語音訊息的內容：聽寫完就丟，不保存。
               whisperKey: Deno.env.get('LINE_OA_KIT_BUILD_OPENAI_API_KEY') || '',
               audio: async (id) => {
                 const r = await fetch(`https://api-data.line.me/v2/bot/message/${id}/content`, {

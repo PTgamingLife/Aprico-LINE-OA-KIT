@@ -1,6 +1,6 @@
 // 語音轉短影音 (sv_): storage, Whisper, the AI calls, the member page's actions and the
-// GitHub Actions worker's calls. The voice comes from LINE (a voice message longer than a
-// minute) or from the member page (an upload); both become a job row, are written out, wait
+// GitHub Actions worker's calls. The voice comes from the member page (an upload) or
+// 看稿錄音 (aprico-sv-rec.ts), never from a LINE voice message; both become a job row, are written out, wait
 // for the member to check the words, then wait for the worker. See aprico-sv-model.ts.
 import { claudeText } from './metered-text.ts';
 import { isPaidMember } from './aprico-sec-ics.ts';
@@ -119,41 +119,6 @@ export async function svTranscribe(db: any, job: any, env: SvEnv) {
   await jobs(db)
     .update({ status: 'review', segs: review.segs, title: review.title, seconds: Math.round(seconds), error: '', updated_at: stamp(env.now?.() ?? Date.now()) })
     .eq('id', job.id);
-  return true;
-}
-
-/** A voice message in the 1:1 chat. Shorter than a minute: not ours (false). */
-export async function svFromLine(
-  event: any,
-  userId: string,
-  db: any,
-  env: SvEnv & { reply: (...m: any[]) => Promise<unknown>; audio?: (id: string) => Promise<{ bytes: Uint8Array; type: string } | null> },
-) {
-  if (event?.message?.type !== 'audio') return false;
-  const seconds = Number(event.message.duration) / 1000;
-  if (!(seconds >= SV_MIN_SOURCE)) return false;
-  const now = env.now?.() ?? Date.now();
-  if (!(await isPaidMember(db, userId, now))) {
-    await env.reply(svCard('🎬 語音轉短影音', '超過 1 分鐘的語音，皮可可以幫你剪成 30–60 秒的直式短影音。這是會員功能。', env.memberUrl, '打開會員中心'));
-    return true;
-  }
-  if (seconds > SV_MAX_SOURCE) return (await env.reply(svCard('語音太長了', `短影音最長收 ${SV_MAX_SOURCE / 60} 分鐘的語音，請分段再傳。`)), true);
-  if (!(await svCounts(db, userId, now)).voices)
-    return (await env.reply(svCard('這個月的語音整理用完了', `每月可以整理 ${SV_TRY_MONTH} 段語音，加購 1 支影片就多 1 段，或下個月再來。`, env.memberUrl + '?tab=sv', '打開會員中心')), true);
-  const { data: job } = await jobs(db).insert([{ line_user_id: userId, source: 'line', status: 'transcribing', seconds: Math.round(seconds), audio_type: 'audio/m4a' }]).select('*').single();
-  if (!job) return (await env.reply(svCard('暫時收不到語音', '請稍後再傳一次。')), true);
-  const m = Math.floor(seconds / 60),
-    s = Math.round(seconds % 60);
-  await env.reply({ type: 'text', text: `🎙️ 收到 ${m} 分 ${s} 秒的語音，皮可正在整理文字稿，大約 1 分鐘後傳給你確認。` });
-  const got = await env.audio?.(event.message.id).catch(() => null);
-  const up = got ? await db.storage.from(SV_BUCKET).upload(file(job, 'voice.m4a'), got.bytes, { contentType: 'audio/m4a', upsert: true }) : null;
-  const ok = !!up && !up.error && (await svTranscribe(db, job, env));
-  if (!ok && (!up || up.error)) await jobs(db).update({ status: 'failed', error: '下載語音失敗' }).eq('id', job.id);
-  await env.push?.(userId, [
-    ok
-      ? svCard('📝 文字稿好了', '皮可已經挑好 30–60 秒的精華。打開確認文字和段落、選一個風格，就開始製作。', jobUrl(env, job.id))
-      : svCard('語音整理失敗', '這段沒有扣額度，可以再傳一次，或到會員中心上傳。', jobUrl(env, job.id), '查看'),
-  ]);
   return true;
 }
 
