@@ -82,7 +82,7 @@ test('意思不確定先問；皮可聊天模式中交給聊天；皮可剛反�
   assert.doesNotMatch(JSON.stringify(asked.sent), /tab=sv/);
 });
 test('「明天三點拍短影音」照平常記下來', async () => {
-  const w = world({}, { kind: 'record', command: 'none', needs: [], wish: '', time: '' });
+  const w = world({}, { kind: 'record', command: 'shorts', needs: [], wish: '', time: '' });
   await w.say('明天三點拍短影音');
   assert.deepEqual(w.kept().map((r) => [r[0], r[1].text]), [['pico_messages', '明天三點拍短影音']]);
   assert.doesNotMatch(JSON.stringify(w.sent), /tab=sv/);

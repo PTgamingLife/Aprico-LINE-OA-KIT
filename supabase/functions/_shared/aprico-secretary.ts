@@ -687,7 +687,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   if (route) {
     const open = (name: string, query: string, body: string) => card(`🐣 ${name}`, body, { button: { label: `打開${name}`, uri: `${MEMBER_URL}?${query}` } });
     // 直接回卡片，不當成又說了一次「錄短影音」：在畫圖對話裡那句不會被攔下，會一直重來。
-    if (route.command === 'shorts') return (await reply(svOpenCard(text, 'open', operator)), true);
+    if (route.kind === 'command' && route.command === 'shorts') return (await reply(svOpenCard(text, 'open', operator)), true);
     if (route.kind === 'command') {
       const word = COMMAND_WORDS[route.command] ?? (await picoAct({ type: 'command', command: route.command }, { db: deps.db, userId, today, now, reply, open }));
       return word ? secretaryGateway({ ...event, message: { ...event.message, text: word } }, deps) : true;
