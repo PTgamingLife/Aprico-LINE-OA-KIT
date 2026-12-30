@@ -27,17 +27,14 @@ export function svWord(text: string): 'open' | 'ask' | null {
   return SV_BAG.test(t) && SV_TOPIC.test(t) ? 'ask' : null;
 }
 
+/** 看稿錄音頁，和會員中心的「🎬 短影音」（上傳語音檔、確認字幕、看做好的）。 */
+export const SV_REC_URL = `${CENTER_LIFF}/sv-rec.html`;
 export const SV_PAGE_URL = `${CENTER_LIFF}/member.html?tab=sv`;
-/** 看稿錄音的測試頁：正式錄音頁做好前，只有營運者的卡片會出現這顆按鈕。 */
-export const SV_MIC_URL = `${CENTER_LIFF}/sv-mic.html`;
 
-/** 打開短影音的卡片。大家都到會員中心的「🎬 短影音」；營運者多一顆測試頁。都留一個「幫我記下來」。 */
-export function svOpenCard(text: string, how: 'open' | 'ask', operator: boolean) {
+/** 打開短影音的卡片：看稿錄音、我的短影音，都留一個「幫我記下來」。 */
+export function svOpenCard(text: string, how: 'open' | 'ask') {
   const title = how === 'ask' ? '🎬 要打開短影音嗎？' : '🎬 短影音';
-  const body = [
-    how === 'ask' ? '要打開短影音頁，還是要我把這句話記下來？' : '在這一頁上傳 1–10 分鐘的語音檔，皮可會剪成 30–60 秒的直式短影音，做好傳到 LINE。這是會員功能。',
-    operator ? '看稿錄音還在測試，只有你看得到「錄音測試頁」。' : '',
-  ].filter(Boolean).join('\n\n');
+  const body = how === 'ask' ? '要打開看稿錄音，還是要我把這句話記下來？' : '貼上稿子、看著字唸，錄完自動跳下一篇。勾選要做的，皮可做成 15–60 秒的直式短影音傳到 LINE。這是會員功能。';
   const button = (label: string, uri: string, main: boolean) => ({ type: 'button', style: main ? 'primary' : 'secondary', ...(main ? { color: '#5B6CFF' } : {}), height: 'sm', action: { type: 'uri', label, uri } });
   return {
     type: 'flex',
@@ -47,7 +44,7 @@ export function svOpenCard(text: string, how: 'open' | 'ask', operator: boolean)
       size: 'kilo',
       header: { type: 'box', layout: 'vertical', backgroundColor: '#E4E8FF', paddingAll: '12px', contents: [{ type: 'text', text: title, weight: 'bold', color: '#2B2A4A', wrap: true }] },
       body: { type: 'box', layout: 'vertical', contents: [{ type: 'text', text: body, wrap: true, size: 'sm', color: '#2B2A4A' }] },
-      footer: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [...(operator ? [button('錄音測試頁', SV_MIC_URL, true)] : []), button('打開短影音', SV_PAGE_URL, !operator)] },
+      footer: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [button('開始看稿錄音', SV_REC_URL, true), button('我的短影音', SV_PAGE_URL, false)] },
     },
     ...lmvQuick([lmvNoteBtn(text)]),
   };

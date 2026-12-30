@@ -71,3 +71,44 @@ export function svReport(device, rows) {
   const head = [device.os, device.line, device.where].filter(Boolean).join('、');
   return ['錄音測試結果', head, ...rows.map((r) => `${r.ok === true ? '✅' : r.ok === false ? '❌' : '⬜'} ${r.name}：${r.text || '還沒測'}`)].join('\n');
 }
+
+// ---------- 貼稿 ----------
+export const SV_REC_BATCH = 10; // 一次最多貼幾篇
+export const SV_REC_MIN = 15; // 每支短影音的秒數
+export const SV_REC_MAX = 60;
+export const SV_REC_HARD = 90; // 錄到這麼久就自動停
+/** 一次貼很多篇：用一行 --- 隔開。 */
+export const svScripts = (text) => String(text ?? '').split(/^[ \t]*[-－—]{3,}[ \t]*$/m).map((s) => s.trim()).filter(Boolean);
+export const SV_REC_CHARS = [40, 400]; // 每篇幾個字（標點不算），後端也用同樣的範圍
+/** 這篇多長、能不能錄：few／many 不能存；short／long 可以存但提醒。 */
+export function svFit(script) {
+  const n = svCount(script), sec = svSeconds(script);
+  const state = n < SV_REC_CHARS[0] ? 'few' : n > SV_REC_CHARS[1] || String(script).length > 600 ? 'many' : sec < SV_REC_MIN ? 'short' : sec > SV_REC_MAX ? 'long' : 'ok';
+  return { n, sec, state };
+}
+/** 太長的從最靠近中間的句尾切成兩篇；沒有句尾就從逗號切；都沒有就不切。 */
+export function svHalve(script) {
+  const s = String(script).trim();
+  for (const marks of [/[。！？!?\n]/g, /[，；;,]/g]) {
+    const cuts = [...s.matchAll(marks)].map((m) => m.index + 1).filter((i) => i > 1 && i < s.length - 1);
+    if (cuts.length) {
+      const at = cuts.reduce((a, b) => (Math.abs(b - s.length / 2) < Math.abs(a - s.length / 2) ? b : a));
+      return [s.slice(0, at).trim(), s.slice(at).trim()];
+    }
+  }
+  return [s];
+}
+/** 錄完這一篇要不要提醒重錄。cut = 錄到一半被中斷。空的就是可以直接下一篇。 */
+export function svWarn({ sec, wall, peak, size, cut, script }) {
+  const long = sec > 0 ? sec : wall;
+  if (!size || long < 1) return '沒有錄到聲音，請重錄這一篇。';
+  if (cut) return `錄到一半中斷了，前面 ${Math.round(long)} 秒已經幫你留著。建議重錄這一篇。`;
+  if (!(sec > 0)) return '錄到了，但這支手機讀不出長度。請先播放聽聽看，不對就重錄。';
+  if (peak < 0.01) return '這一篇沒有聲音，請確認麥克風沒被擋住，再重錄一次。';
+  if (Math.abs(wall - sec) > 1.5) return `錄了 ${Math.round(wall)} 秒，檔案只有 ${Math.round(sec)} 秒，中間可能斷過。建議重錄。`;
+  const want = svSeconds(script);
+  if (long < Math.max(SV_REC_MIN, want * 0.5) - 0.5) return `只錄了 ${Math.round(long)} 秒，這篇大約要 ${want} 秒。沒唸完的話請重錄。`;
+  if (long > SV_REC_MAX + 15) return `錄了 ${Math.round(long)} 秒，短影音最長 ${SV_REC_MAX} 秒，之後要刪掉幾句。`;
+  if (peak < 0.04) return '聲音有點小，手機可以靠近一點再錄一次。';
+  return '';
+}

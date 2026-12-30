@@ -2,11 +2,21 @@
 // 錄音只留在手機，這裡不上傳任何東西。
 import { svPickMime } from './sv-rec-model.js';
 
-export function svRecorder() {
+/** onChunk(chunks, type)：每秒有新的一小段；onCut(why)：錄到一半被中斷（離開頁面、麥克風被收走、錄音器自己停）。 */
+export function svRecorder({ onChunk, onCut } = {}) {
   let stream = null, rec = null, ctx = null, meter = null, buf = null;
   let chunks = [], t0 = 0, away = 0, awayAt = 0, events = [], peak = 0;
+  let stopping = false, muted = 0, mutedAt = 0;
+  const live = () => rec?.state === 'recording' && !stopping;
+  const cut = (why) => live() && onCut?.(why);
+  const onTrack = (e) => {
+    events.push(e);
+    if (e === 'mute') mutedAt = performance.now();
+    else if (mutedAt) ((muted += performance.now() - mutedAt), (mutedAt = 0));
+    if (e === 'ended') cut('ended');
+  };
   const onVis = () => {
-    if (document.hidden) awayAt = performance.now();
+    if (document.hidden) ((awayAt = performance.now()), cut('hidden'));
     else if (awayAt) ((away += performance.now() - awayAt), (awayAt = 0));
   };
   return {
@@ -16,7 +26,7 @@ export function svRecorder() {
     async open() {
       if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw Object.assign(new Error('no media'), { name: 'NoMedia' });
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      for (const t of stream.getAudioTracks()) for (const e of ['mute', 'unmute', 'ended']) t.addEventListener(e, () => events.push(e));
+      for (const t of stream.getAudioTracks()) for (const e of ['mute', 'unmute', 'ended']) t.addEventListener(e, () => onTrack(e));
       try {
         ctx = new (window.AudioContext || window.webkitAudioContext)();
         await ctx.resume?.();
@@ -42,13 +52,21 @@ export function svRecorder() {
       rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 96000 });
       chunks = [];
       events = [];
-      away = awayAt = peak = 0;
-      rec.ondataavailable = (e) => e.data?.size && chunks.push(e.data);
+      away = awayAt = peak = muted = mutedAt = 0;
+      stopping = false;
+      rec.ondataavailable = (e) => {
+        if (!e.data?.size) return;
+        chunks.push(e.data);
+        onChunk?.(chunks, (rec.mimeType || e.data.type || '').split(';')[0]);
+      };
+      rec.onerror = () => cut('error');
+      rec.onstop = () => !stopping && onCut?.('stopped');
       document.addEventListener('visibilitychange', onVis);
       rec.start(1000);
       t0 = performance.now();
     },
     async stop() {
+      stopping = true;
       const wall = (performance.now() - t0) / 1000;
       if (rec.state !== 'inactive')
         await new Promise((ok) => {
@@ -58,8 +76,9 @@ export function svRecorder() {
         });
       document.removeEventListener('visibilitychange', onVis);
       onVis();
+      if (mutedAt) ((muted += performance.now() - mutedAt), (mutedAt = 0));
       const type = (rec.mimeType || chunks[0]?.type || '').split(';')[0];
-      return { blob: new Blob(chunks, { type }), type, wall, away: away / 1000, events: [...events], peak };
+      return { blob: new Blob(chunks, { type }), type, wall, away: away / 1000, events: [...events], muted: muted / 1000, peak };
     },
     close() {
       stream?.getTracks().forEach((t) => t.stop());

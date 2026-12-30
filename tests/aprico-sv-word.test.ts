@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 process.env.APRICO_BUILD_CENTER_OPEN = 'true';
 import { cleanRoute } from '../supabase/functions/_shared/aprico-sec-route.ts';
 import { secretaryGateway } from '../supabase/functions/_shared/aprico-secretary.ts';
-import { SV_MIC_URL, SV_PAGE_URL, svWord } from '../supabase/functions/_shared/aprico-sv-word.ts';
+import { SV_PAGE_URL, SV_REC_URL, svWord } from '../supabase/functions/_shared/aprico-sv-word.ts';
 import { lmvSay, lmvTopic } from '../supabase/functions/_shared/lm-vocab-model.ts';
 
 const OPEN = ['短影音', '錄短影音', '開始錄音', '開始錄短影音', '我要錄短影音', '我想錄短影音', '我想要錄短影音', '幫我錄短影音', '請幫我錄短影音', '皮可，錄短影音', '皮可 短影音', '皮可錄短影音', '打開短影音', '打開短影音頁面', '短影音頁', '短影音功能', '來錄短影音吧', '錄一支短影音', '現在錄短影音', '錄短影片', '錄製短影音', '短 影音！', '開始錄音吧', '我要開始錄音', '打開錄音頁', '看稿錄音', '開始看稿錄音', '錄短影音。'];
@@ -57,17 +57,18 @@ test('「短影音」「開始錄音」：回卡片，不存記事、不用 AI�
     const w = world();
     assert.equal(await w.say(t), true);
     assert.equal(w.sent.length, 1, t);
-    assert.deepEqual(uris(w.sent[0]), [SV_PAGE_URL]);
+    assert.deepEqual(uris(w.sent[0]), [SV_REC_URL, SV_PAGE_URL]);
     assert.deepEqual(w.sent[0].quickReply.items.map((x: any) => x.action.data), ['lm_vq=note:' + t]);
     assert.deepEqual([w.kept().length, w.ai.length, w.takes.length], [0, 0, 0]);
   }
 });
-test('測試頁只有營運者看得到', async () => {
+test('會員和營運者看到同一張卡，測試頁不再出現', async () => {
   const w = world();
   await w.say('錄短影音');
   await w.say('錄短影音', BOSS);
-  assert.doesNotMatch(JSON.stringify(w.sent[0]), /sv-mic|測試/);
-  assert.deepEqual(uris(w.sent[1]), [SV_MIC_URL, SV_PAGE_URL]);
+  assert.doesNotMatch(JSON.stringify(w.sent), /sv-mic|測試/);
+  assert.deepEqual(w.sent[1], w.sent[0]);
+  assert.deepEqual(uris(w.sent[1]), [SV_REC_URL, SV_PAGE_URL]);
 });
 test('意思不確定先問；皮可聊天模式中交給聊天；皮可剛反問時不攔', async () => {
   const a = world();
@@ -97,7 +98,7 @@ test('按「幫我記下來」才照原句存', async () => {
 test('用語音說「錄短影音」也打開，不記成待辦', async () => {
   const w = world({}, null, '錄短影音。');
   await w.speak();
-  assert.deepEqual(uris(w.sent[1]), [SV_PAGE_URL]);
+  assert.deepEqual(uris(w.sent[1]), [SV_REC_URL, SV_PAGE_URL]);
   assert.equal(w.kept().length, 0);
 });
 test('長一點的自然說法由分類判斷，打開同一張卡', async () => {
@@ -105,6 +106,6 @@ test('長一點的自然說法由分類判斷，打開同一張卡', async () =>
   const w = world({}, { kind: 'command', command: 'shorts', needs: [], wish: '', time: '' });
   await w.say('我想把剛寫好的稿子錄成短影音');
   assert.equal(w.ai.length, 1); // 只分類一次
-  assert.deepEqual(uris(w.sent[0]), [SV_PAGE_URL]);
+  assert.deepEqual(uris(w.sent[0]), [SV_REC_URL, SV_PAGE_URL]);
   assert.equal(w.kept().length, 0);
 });

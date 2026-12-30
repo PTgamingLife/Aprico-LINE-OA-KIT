@@ -8,13 +8,14 @@ const STYLES = [
   ['whiteboard', '白板手寫', '字一筆一筆寫出來'],
   ['paper', '數據紙感', '米色紙、墨色大字'],
 ];
-const MIN = 30, MAX = 60;
+const MIN = 30, MAX = 60, REC_MIN = 15;
 const STATE = { uploading: '上傳中', transcribing: '整理文字稿中', review: '等你確認', queued: '排隊製作中', rendering: '製作中', done: '✅ 做好了', failed: '⚠️ 失敗' };
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const day = (iso) => {
   const d = new Date(Date.parse(iso) + 8 * 3600 * 1000).toISOString();
   return `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))} ${d.slice(11, 16)}`;
 };
+const REC_PAGE = './sv-rec.html'; // 看稿錄音
 const secs = (s) => Math.max(0, s.end - s.start);
 
 export function svView(ctx, startJob) {
@@ -121,6 +122,11 @@ export function svView(ctx, startJob) {
     if (!list) return [panel(h('p', { class: 'muted' }, '讀取中…'))];
     const file = h('input', { type: 'file', accept: 'audio/*,.m4a,.mp3,.wav', class: 'sv-file', onchange: (e) => upload(e.target.files?.[0]) });
     return [
+      list.paid ? panel(
+        h('h2', {}, '🎙️ 看稿錄音'),
+        h('p', { class: 'muted' }, '貼上稿子，看著字唸，錄完自動跳下一篇。勾選要做的，就能做成短影音。'),
+        h('a', { class: 'btn3d', href: REC_PAGE }, '開始看稿錄音'),
+      ) : null,
       panel(
         h('h2', {}, '🎬 語音轉短影音'),
         h('p', { class: 'muted' }, '在 LINE 傳超過 1 分鐘的語音，或在這裡上傳語音檔。皮可會挑出 30–60 秒的精華，你確認文字和段落、選一個風格，就會做成直式短影音傳到 LINE。'),
@@ -139,7 +145,7 @@ export function svView(ctx, startJob) {
         list.jobs.length
           ? h('ul', { class: 'sv-list' }, list.jobs.map((j) =>
               h('li', {}, h('button', { type: 'button', class: 'sv-item', onclick: () => ((open = j.id), (note = ''), loadJob(j.id)) },
-                h('b', {}, j.title || (j.source === 'line' ? 'LINE 語音' : '上傳的語音')),
+                h('b', {}, j.title || ({ line: 'LINE 語音', record: '看稿錄音' }[j.source] ?? '上傳的語音')),
                 h('span', { class: `sv-st ${j.status}` }, STATE[j.status] ?? j.status),
                 h('small', {}, `${day(j.createdAt)}・${mmss(j.seconds)}`)))))
           : h('p', { class: 'muted' }, '還沒有短影音。'),
@@ -149,6 +155,8 @@ export function svView(ctx, startJob) {
 
   // 確認頁
   function reviewPage(d) {
+    const own = d.job.source === 'record'; // 看稿錄音：字幕先用稿子，最短 15 秒
+    const min = own ? REC_MIN : MIN;
     const segs = d.job.segs.map((s) => ({ ...s, star: !!s.pick }));
     let style = d.job.style || 'whiteboard';
     const audio = h('audio', { controls: '', preload: 'metadata', src: d.audioUrl, class: 'sv-audio' });
@@ -160,10 +168,10 @@ export function svView(ctx, startJob) {
     const meter = h('div', { class: 'sv-meter' }, h('div', { class: 'sv-bar' }, bar), count);
     const total = () => segs.filter((s) => s.pick).reduce((a, s) => a + secs(s), 0);
     function update() {
-      const t = total(), ok = t >= MIN - 0.5 && t <= MAX + 0.5;
+      const t = total(), ok = t >= min - 0.5 && t <= MAX + 0.5;
       bar.style.width = Math.min(100, (t / MAX) * 100) + '%';
       meter.classList.toggle('bad', !ok);
-      count.textContent = `已選 ${Math.round(t)} 秒 / 建議 ${MIN}–${MAX} 秒`;
+      count.textContent = `已選 ${Math.round(t)} 秒 / ${own ? '要' : '建議'} ${min}–${MAX} 秒`;
       go.disabled = !ok || d.left <= 0;
       go.textContent = d.month > 0 ? `開始製作（本月剩 ${d.month} 支）` : d.extra > 0 ? `開始製作（用加購的，剩 ${d.extra} 支）` : `這個月的 5 支用完了，可到列表加購`;
     }
@@ -172,11 +180,21 @@ export function svView(ctx, startJob) {
       const box = h('input', { type: 'checkbox', ...(s.pick ? { checked: '' } : {}), 'aria-label': '放進短影音', onchange: (e) => ((s.pick = e.target.checked), card.classList.toggle('on', s.pick), update()) });
       const text = h('textarea', { rows: '2', maxlength: '200', 'aria-label': '這句的字幕', oninput: (e) => (s.text = e.target.value) });
       text.value = s.text;
+      // 唸的和稿子差很多：讓會員選字幕用哪一個。
+      const draft = s.text;
+      const which = (label, value) => {
+        const b = h('button', { type: 'button', class: 'sv-use' + (value === draft ? ' on' : ''), 'aria-pressed': String(value === draft), onclick: () => {
+          text.value = s.text = value;
+          for (const x of b.parentNode.children) if (x.tagName === 'BUTTON') (x.classList.toggle('on', x === b), x.setAttribute('aria-pressed', String(x === b)));
+        } }, label);
+        return b;
+      };
+      const differ = s.heard ? h('div', { class: 'sv-differ' }, h('p', {}, `和稿子不太一樣，聽到的是「${s.heard}」`), which('用稿子', draft), which('用我唸的', s.heard)) : null;
       const card = h('div', { class: 'sv-seg' + (s.pick ? ' on' : '') },
         h('div', { class: 'sv-seg-top' }, box,
           h('button', { type: 'button', class: 'sv-play', onclick: () => ((audio.currentTime = s.start), (stopAt = s.end), audio.play()) }, `▶ ${mmss(s.start)}`),
-          h('small', {}, `${secs(s).toFixed(1)} 秒`), s.star ? h('em', { class: 'sv-star' }, '⭐ 精華') : null),
-        text);
+          h('small', {}, `${secs(s).toFixed(1)} 秒`), s.star && !own ? h('em', { class: 'sv-star' }, '⭐ 精華') : null),
+        text, differ);
       return card;
     });
     const styleBtns = STYLES.map(([id, name, hint]) => {
@@ -202,7 +220,7 @@ export function svView(ctx, startJob) {
     return h('div', {},
       panel(
         h('h2', {}, '📝 確認文字和段落'),
-        h('p', { class: 'muted' }, '勾選要放進短影音的句子（30–60 秒），字可以直接改，改的是字幕，聲音不變。'),
+        h('p', { class: 'muted' }, `${own ? '字幕先用你的稿子。' : ''}勾選要放進短影音的句子（${min}–${MAX} 秒），字可以直接改，改的是字幕，聲音不變。`),
         d.job.status === 'failed' && d.job.error ? h('p', { class: 'sv-note' }, '上次製作失敗：' + d.job.error + '（沒有扣額度）') : null,
         audio, meter,
       ),
@@ -235,6 +253,8 @@ export function svView(ctx, startJob) {
         h('p', { class: 'muted' }, '影片也已經傳到 LINE，可以直接轉傳。保留 30 天。'),
         del,
       )];
+    if (['script', 'recorded'].includes(j.status))
+      return [head, panel(h('h2', {}, '看稿錄音'), h('p', {}, j.error ? `${j.error}。錄音還在，沒有扣額度。` : '這一篇還沒有送去製作。'), h('a', { class: 'btn3d', href: REC_PAGE }, '回到看稿錄音'))];
     const waiting = { uploading: '上傳中…', transcribing: '皮可正在整理文字稿，大約 1 分鐘。', queued: '排隊製作中，大約 3–10 分鐘，做好會在 LINE 傳給你。', rendering: '製作中，大約 3–8 分鐘，做好會在 LINE 傳給你。' }[j.status];
     return [head, panel(
       h('h2', {}, j.title || '短影音'),

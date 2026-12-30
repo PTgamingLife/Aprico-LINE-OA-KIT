@@ -374,7 +374,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     // 像加值碼但找不到：先說一聲，不默默存成記事；真的是要記的事就按「幫我記下來」。
     if (promoMiss && !busy) return (await reply({ ...card(promoMiss.title, promoMiss.body), ...lmvQuick([lmvNoteBtn(topic)]) }), true);
     if (shorts && !promoMiss && !busy && (shorts === 'open' || !live(me?.pico_until)))
-      return (await reply(svOpenCard(topic, shorts, !!deps.operator && userId === deps.operator)), true);
+      return (await reply(svOpenCard(topic, shorts)), true);
     const open = busy ? null : await lmVocabTopic(topic, userId, deps.db, vocabDeps, live(me?.pico_until));
     if (open) return (await reply(open), true);
   }
@@ -402,7 +402,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     if (!heard.text) return (await reply(card('🎙️ 沒聽出內容', '這段語音聽不出字，請在安靜的地方再錄一次，或改用文字。')), true);
     // 用語音說「錄短影音」：一樣回打開的卡片，不記成待辦。
     if (svWord(heard.text) === 'open')
-      return (await reply({ type: 'text', text: `🎙️ 我聽到：「${heard.text}」` }, svOpenCard(heard.text, 'open', !!deps.operator && userId === deps.operator)), true);
+      return (await reply({ type: 'text', text: `🎙️ 我聽到：「${heard.text}」` }, svOpenCard(heard.text, 'open')), true);
     // 用語音說「改備忘 A改成B」：一樣給確認卡，不另外記一則。
     const spokenEdit = noteEditAsk(heard.text);
     if (spokenEdit) return (await reply({ type: 'text', text: `🎙️ 我聽到：「${heard.text}」` }, await noteEditCard(deps.db, userId, spokenEdit, deps.now?.() ?? Date.now())), true);
@@ -687,7 +687,7 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   if (route) {
     const open = (name: string, query: string, body: string) => card(`🐣 ${name}`, body, { button: { label: `打開${name}`, uri: `${MEMBER_URL}?${query}` } });
     // 直接回卡片，不當成又說了一次「錄短影音」：在畫圖對話裡那句不會被攔下，會一直重來。
-    if (route.kind === 'command' && route.command === 'shorts') return (await reply(svOpenCard(text, 'open', operator)), true);
+    if (route.kind === 'command' && route.command === 'shorts') return (await reply(svOpenCard(text, 'open')), true);
     if (route.kind === 'command') {
       const word = COMMAND_WORDS[route.command] ?? (await picoAct({ type: 'command', command: route.command }, { db: deps.db, userId, today, now, reply, open }));
       return word ? secretaryGateway({ ...event, message: { ...event.message, text: word } }, deps) : true;

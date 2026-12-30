@@ -8,6 +8,8 @@ import {
   fitPicks, segSeconds, svApplyEdit, svCleanPlan, svCleanReview, svMonth, svSegments, SV_KEEP_DAYS, SV_MAX_SOURCE, SV_MIN_SOURCE,
   SV_EXTRA_PRICE, SV_MONTH, SV_PLAN_INSTRUCTIONS, SV_PLAN_SCHEMA, SV_REVIEW_INSTRUCTIONS, SV_REVIEW_SCHEMA, SV_STYLES, SV_TRY_MONTH, type SvSeg,
 } from './aprico-sv-model.ts';
+import { svRecAction, svRecSegs } from './aprico-sv-rec.ts';
+import { SV_REC_ACTIONS, SV_REC_PICK_MIN, svRecPicks } from './aprico-sv-rec-model.ts';
 
 type Respond = (data: unknown, status?: number) => Response;
 export type SvEnv = {
@@ -22,16 +24,16 @@ export type SvEnv = {
   fetcher?: typeof fetch;
   now?: () => number;
 };
-export const SV_ACTIONS = ['sv_list', 'sv_get', 'sv_upload', 'sv_upload_done', 'sv_render', 'sv_delete'];
+export const SV_ACTIONS = ['sv_list', 'sv_get', 'sv_upload', 'sv_upload_done', 'sv_render', 'sv_delete', ...SV_REC_ACTIONS];
 export const SV_BUCKET = 'line-oa-kit-sv';
 const REPO = 'PTgamingLife/Aprico-LINE-OA-KIT';
 const ID = /^[0-9a-f-]{36}$/;
-const AUDIO_TYPES = ['audio/mp4', 'audio/m4a', 'audio/x-m4a', 'audio/aac', 'audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/webm', 'audio/ogg'];
-const jobs = (db: any) => db.from('line_oa_kit_sv_jobs');
-const file = (job: { line_user_id: string; id: string }, name: string) => `${job.line_user_id}/${job.id}/${name}`;
-const ext = (type: string) => (/mpeg/.test(type) ? 'mp3' : /wav/.test(type) ? 'wav' : /webm/.test(type) ? 'webm' : /ogg/.test(type) ? 'ogg' : 'm4a');
+export const AUDIO_TYPES = ['audio/mp4', 'audio/m4a', 'audio/x-m4a', 'audio/aac', 'audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/webm', 'audio/ogg'];
+export const jobs = (db: any) => db.from('line_oa_kit_sv_jobs');
+export const file = (job: { line_user_id: string; id: string }, name: string) => `${job.line_user_id}/${job.id}/${name}`;
+export const ext = (type: string) => (/mpeg/.test(type) ? 'mp3' : /wav/.test(type) ? 'wav' : /webm/.test(type) ? 'webm' : /ogg/.test(type) ? 'ogg' : 'm4a');
 const monthStart = (now: number) => new Date(Date.parse(svMonth(now) + '-01T00:00:00+08:00')).toISOString();
-const stamp = (now: number) => new Date(now).toISOString();
+export const stamp = (now: number) => new Date(now).toISOString();
 
 export function svCard(title: string, body: string, url?: string, label = '打開確認頁') {
   return {
@@ -51,12 +53,12 @@ const jobUrl = (env: SvEnv, id: string) => `${env.memberUrl}?tab=sv&job=${id}`;
 const MADE = ['queued', 'rendering', 'done'];
 /** Videos left: the month's (SV_MONTH, queued/being made/made, not bought ones) plus bought ones
  *  not used yet (line_oa_kit_sv_extras, any month); how many voices written out this month (a voice
- *  that failed before any text came out is not counted); and voices left (SV_TRY_MONTH plus one for
+ *  that failed before any text came out is not counted; 看稿錄音 has its own limit); and voices left (SV_TRY_MONTH plus one for
  *  each bought video not used yet, so a bought video always has a voice to come from). */
 export async function svCounts(db: any, user: string, now: number) {
   const [{ count: made }, { count: tried }, { count: bought }, { count: used }] = await Promise.all([
     jobs(db).select('id', { count: 'exact', head: true }).eq('line_user_id', user).eq('month', svMonth(now)).eq('extra', false).in('status', MADE),
-    jobs(db).select('id', { count: 'exact', head: true }).eq('line_user_id', user).gte('created_at', monthStart(now)).or('status.neq.failed,segs.neq.[]'),
+    jobs(db).select('id', { count: 'exact', head: true }).eq('line_user_id', user).in('source', ['line', 'upload']).gte('created_at', monthStart(now)).or('status.neq.failed,segs.neq.[]'),
     db.from('line_oa_kit_sv_extras').select('order_id', { count: 'exact', head: true }).eq('line_user_id', user),
     jobs(db).select('id', { count: 'exact', head: true }).eq('line_user_id', user).eq('extra', true).in('status', MADE),
   ]);
@@ -77,13 +79,16 @@ async function askJson(env: SvEnv, instructions: string, input: unknown, schema:
 
 /** Whisper, then 皮可 tidies the words and marks 30–60 s. The job ends in review (or failed). */
 export async function svTranscribe(db: any, job: any, env: SvEnv) {
-  const fail = (error: string) => jobs(db).update({ status: 'failed', error, updated_at: stamp(env.now?.() ?? Date.now()) }).eq('id', job.id);
+  // 看稿錄音失敗就退回「錄好了」：錄音還在，可以再試或重錄。
+  const rec = job.source === 'record';
+  const fail = (error: string) => jobs(db).update({ status: rec ? 'recorded' : 'failed', error, updated_at: stamp(env.now?.() ?? Date.now()) }).eq('id', job.id);
   const { data: blob } = await db.storage.from(SV_BUCKET).download(file(job, 'voice.' + ext(job.audio_type)));
   if (!blob) return (await fail('找不到語音檔'), false);
   const form = new FormData();
   form.append('file', new File([blob], 'voice.' + ext(job.audio_type), { type: job.audio_type }));
   form.append('model', 'whisper-1');
   form.append('response_format', 'verbose_json');
+  if (rec) for (const g of ['word', 'segment']) form.append('timestamp_granularities[]', g); // 逐字時間才能對上稿子的每一句
   form.append('language', 'zh');
   form.append('prompt', '以下是台灣繁體中文的口語分享，有標點符號。');
   const r = await (env.fetcher ?? fetch)('https://api.openai.com/v1/audio/transcriptions', {
@@ -96,11 +101,21 @@ export async function svTranscribe(db: any, job: any, env: SvEnv) {
   if (!r?.ok) return (await fail('語音辨識暫時失敗'), false);
   const whisper = await r.json().catch(() => null);
   const seconds = Number(whisper?.duration) || 0;
+  const aligned = rec ? svRecSegs(job.sv_script, whisper) : null;
+  if (aligned && !aligned.free) {
+    await jobs(db)
+      .update({ status: 'review', segs: aligned.segs, title: aligned.title, seconds: Math.round(seconds), error: '', updated_at: stamp(env.now?.() ?? Date.now()) })
+      .eq('id', job.id);
+    return true;
+  }
   const segs = svSegments(whisper);
-  if (seconds < SV_MIN_SOURCE - 5 || seconds > SV_MAX_SOURCE + 10) return (await fail(`語音要 1–10 分鐘（這段 ${Math.round(seconds)} 秒）`), false);
-  if (segs.reduce((a, s) => a + segSeconds(s), 0) < 30) return (await fail('聽不太出內容，請換個安靜的地方再錄一次'), false);
+  const said = segs.reduce((a, s) => a + segSeconds(s), 0);
+  if (rec && said < 5) return (await fail('聽不太出內容，請換個安靜的地方重錄'), false);
+  if (!rec && (seconds < SV_MIN_SOURCE - 5 || seconds > SV_MAX_SOURCE + 10)) return (await fail(`語音要 1–10 分鐘（這段 ${Math.round(seconds)} 秒）`), false);
+  if (!rec && said < 30) return (await fail('聽不太出內容，請換個安靜的地方再錄一次'), false);
   const out = await askJson(env, SV_REVIEW_INSTRUCTIONS, { sentences: segs.map((s) => ({ i: s.i, sec: Math.round(segSeconds(s) * 10) / 10, text: s.text })) }, SV_REVIEW_SCHEMA, 8000);
   const review = out ? svCleanReview(out, segs) : { title: '', segs: fitPicks(segs) };
+  if (rec) review.segs = svRecPicks(review.segs.map((s) => ({ ...s, pick: true }))); // 唸的和稿子不同：用唸的字，整段都先勾
   await jobs(db)
     .update({ status: 'review', segs: review.segs, title: review.title, seconds: Math.round(seconds), error: '', updated_at: stamp(env.now?.() ?? Date.now()) })
     .eq('id', job.id);
@@ -151,7 +166,7 @@ async function dispatch(env: SvEnv) {
     signal: AbortSignal.timeout(10000),
   }).catch(() => null);
 }
-const signed = async (db: any, path: string, sec: number) => (await db.storage.from(SV_BUCKET).createSignedUrl(path, sec))?.data?.signedUrl ?? '';
+export const signed = async (db: any, path: string, sec: number) => (await db.storage.from(SV_BUCKET).createSignedUrl(path, sec))?.data?.signedUrl ?? '';
 const view = (j: any) => ({
   id: j.id, status: j.status, source: j.source, title: j.title, seconds: Number(j.seconds), style: j.style, error: j.error, createdAt: j.created_at, done: j.video_ok,
 });
@@ -160,12 +175,13 @@ export async function svAction(b: any, db: any, subject: string, respond: Respon
   const now = env.now?.() ?? Date.now();
   if (b.action === 'sv_list') {
     const [{ data }, counts, paid] = await Promise.all([
-      jobs(db).select('id,status,source,title,seconds,style,error,created_at,video_ok').eq('line_user_id', subject).order('created_at', { ascending: false }).limit(20),
+      jobs(db).select('id,status,source,title,seconds,style,error,created_at,video_ok').eq('line_user_id', subject).not('status', 'in', '(script,recorded)').order('created_at', { ascending: false }).limit(20),
       svCounts(db, subject, now),
       isPaidMember(db, subject, now),
     ]);
     return respond({ jobs: (data ?? []).map(view), left: counts.left, month: counts.month, extra: counts.extra, voices: counts.voices, price: SV_EXTRA_PRICE, paid });
   }
+  if (SV_REC_ACTIONS.includes(b.action)) return await svRecAction(b, db, subject, respond, env);
   if (b.action === 'sv_upload') {
     if (!(await isPaidMember(db, subject, now))) return respond({ error: '語音轉短影音是會員功能。', code: 'NOT_MEMBER' }, 403);
     const seconds = Number(b.seconds),
@@ -184,7 +200,7 @@ export async function svAction(b: any, db: any, subject: string, respond: Respon
   if (!job) return respond({ error: '找不到這支短影音' }, 404);
   if (b.action === 'sv_get') {
     const [audioUrl, videoUrl, coverUrl] = await Promise.all([
-      job.status === 'uploading' ? '' : signed(db, file(job, 'voice.' + ext(job.audio_type)), 3600),
+      ['uploading', 'script'].includes(job.status) ? '' : signed(db, file(job, 'voice.' + ext(job.audio_type)), 3600),
       job.video_ok ? signed(db, file(job, 'video.mp4'), 3600) : '',
       job.video_ok ? signed(db, file(job, 'cover.jpg'), 3600) : '',
     ]);
@@ -212,7 +228,7 @@ export async function svAction(b: any, db: any, subject: string, respond: Respon
   const counts = await svCounts(db, subject, now);
   if (counts.left <= 0) return respond({ error: `這個月的 ${SV_MONTH} 支已經用完了，可以加購 1 支 NT$${SV_EXTRA_PRICE}。`, code: 'SV_BUY' }, 429);
   const extra = counts.month <= 0;
-  const edit = svApplyEdit(job.segs as SvSeg[], b.segs);
+  const edit = svApplyEdit(job.segs as SvSeg[], b.segs, job.source === 'record' ? SV_REC_PICK_MIN : undefined);
   if (edit.error) return respond({ error: edit.error }, 400);
   const title = String(b.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 20) || job.title || '我想說的事';
   const chosen = edit.segs.filter((s) => s.pick);
