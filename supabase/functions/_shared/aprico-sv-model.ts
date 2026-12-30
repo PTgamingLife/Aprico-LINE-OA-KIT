@@ -102,7 +102,7 @@ export function fitPicks(segs: SvSeg[]): SvSeg[] {
 }
 
 /** The member's edit from the page: words per sentence and which are picked. Null when invalid. */
-export function svApplyEdit(segs: SvSeg[], edit: unknown): { segs: SvSeg[]; error?: string } {
+export function svApplyEdit(segs: SvSeg[], edit: unknown, min = SV_PICK_MIN): { segs: SvSeg[]; error?: string } {
   if (!Array.isArray(edit)) return { segs, error: '格式錯誤' };
   const by = new Map<number, any>();
   for (const e of edit.slice(0, MAX_SEGS)) if (Number.isInteger(e?.i)) by.set(e.i, e);
@@ -111,7 +111,7 @@ export function svApplyEdit(segs: SvSeg[], edit: unknown): { segs: SvSeg[]; erro
     return e ? { ...s, text: clip(e.text, 200) || s.text, pick: e.pick === true } : { ...s, pick: false };
   });
   const total = next.filter((s) => s.pick).reduce((a, s) => a + segSeconds(s), 0);
-  if (total < SV_PICK_MIN - 0.5) return { segs: next, error: `選的段落只有 ${Math.round(total)} 秒，至少要 ${SV_PICK_MIN} 秒。` };
+  if (total < min - 0.5) return { segs: next, error: `選的段落只有 ${Math.round(total)} 秒，至少要 ${min} 秒。` };
   if (total > SV_PICK_MAX + 0.5) return { segs: next, error: `選的段落有 ${Math.round(total)} 秒，最多 ${SV_PICK_MAX} 秒。` };
   return { segs: next };
 }

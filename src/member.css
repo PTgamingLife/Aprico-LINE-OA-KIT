@@ -296,6 +296,10 @@ textarea {
 .sv-play { border: 0; border-radius: 99px; padding: 4px 10px; background: #ece9fb; color: #4a44b8; font: inherit; font-size: 13px; font-weight: 700; }
 .sv-star { margin-left: auto; font-style: normal; font-size: 12px; color: #a26b00; }
 .sv-seg textarea { width: 100%; box-sizing: border-box; border: 1px solid #e0dcf5; border-radius: 10px; padding: 8px; font: inherit; font-size: 15px; line-height: 1.5; resize: vertical; background: #fff; }
+.sv-differ { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 13px; }
+.sv-differ p { flex: 1 0 100%; margin: 0; color: #a26b00; }
+.sv-use { font: inherit; font-weight: 700; min-height: 36px; padding: 4px 12px; border-radius: 99px; border: 1.5px solid #e0dcf5; background: #fff; color: #4a44b8; }
+.sv-use.on { background: #5b54d6; border-color: #5b54d6; color: #fff; }
 .sv-h3 { font-size: 15px; margin: 14px 0 8px; }
 .sv-styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
 .sv-style { display: grid; gap: 4px; padding: 6px 6px 8px; border-radius: 14px; border: 2px solid #e6e3f7; background: #fff; font: inherit; color: var(--ink); text-align: center; }

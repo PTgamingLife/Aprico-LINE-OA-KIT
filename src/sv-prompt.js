@@ -45,5 +45,7 @@ export function svPrompter(script, { cpm = SV_CPM, onEnd } = {}) {
       raf = 0;
     },
     speed: (v) => (speed = v),
+    /** 字級改了，重新對齊正在唸的那行。 */
+    fit: () => rows[on] && (roll.style.transform = `translateY(${-rows[on].offsetTop}px)`),
   };
 }
