@@ -5,8 +5,8 @@
 import { claudeText, FAST_MODEL } from './metered-text.ts';
 
 export const ROUTE_KINDS = ['record', 'question', 'chat', 'edit', 'command', 'draw', 'draw_daily', 'draw_stop', 'unclear'] as const;
-/** 用平常的話開的功能：行事曆、待辦、整理、我的挑戰、小遊戲、限時頁、會員中心、訊息通知、皮可記得的事。 */
-export const ROUTE_COMMANDS = ['none', 'calendar', 'todo', 'organize', 'challenge', 'games', 'page', 'member', 'inbox', 'memory'] as const;
+/** 用平常的話開的功能：行事曆、待辦、整理、我的挑戰、小遊戲、限時頁、會員中心、訊息通知、皮可記得的事、短影音。 */
+export const ROUTE_COMMANDS = ['none', 'calendar', 'todo', 'organize', 'challenge', 'games', 'page', 'member', 'inbox', 'memory', 'shorts'] as const;
 /** 回答時要帶的資料：行程待辦（records）、皮可大腦（brain）、本人方案到期額度（account）、使用說明（guide）。產品基本資料一律帶。 */
 export const ROUTE_NEEDS = ['records', 'brain', 'account', 'guide'] as const;
 export type RouteKind = (typeof ROUTE_KINDS)[number];
@@ -39,7 +39,8 @@ export const ROUTE_INSTRUCTIONS =
   '"edit" — change, move, rename, cancel or delete an appointment, reminder or memo they already have (「取消明天9點的提醒」); ' +
   '"command" — open something by name in plain words: calendar (行事曆、這週行程表), todo (待辦清單), organize (整理訊息), ' +
   'challenge (7 天挑戰進度、打卡狀況), games (小遊戲), page (限時頁), member (會員中心), inbox (訊息通知), ' +
-  'memory (皮可記得我什麼); set command, otherwise command is none; ' +
+  'memory (皮可記得我什麼), shorts (現在就要打開錄短影音或做短影音的頁面；a plan with a time, or something to do later, ' +
+  'like「明天三點拍短影音」「記得剪短影音」, is record); set command, otherwise command is none; ' +
   '"draw" — draw or make one picture now (「幫我畫一隻戴帽子的貓」「生成一張聖誕卡」): wish is what to draw, in their words, under 120 characters; ' +
   '"draw_daily" — draw a picture for them every day at a time (「每天早上 8 點幫我畫一張勵志圖」): wish as above, time as HH:MM 24-hour ' +
   '(早上 8 點 = 08:00, 晚上 9 點 = 21:00; empty when no time is given); ' +
