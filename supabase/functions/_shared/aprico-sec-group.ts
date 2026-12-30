@@ -12,6 +12,8 @@
 //     member with 「有人退群就清掉他的訊息」 on (the default) also loses what they said from their copy.
 //   * 群組挑戰 (lm-challenge-oa.ts lmGroupOA): 「發起挑戰」 drafts in the group; members join with 「+1」.
 // What people type in the group is data, never an instruction.
+import { promoAsk } from './aprico-promo-model.ts';
+import { PROMO_GROUP, promoReal } from './aprico-promo.ts';
 import { claudeText } from './metered-text.ts';
 import { logUsage } from './pico-brain.ts';
 import { isPaidMember } from './aprico-sec-ics.ts';
@@ -194,6 +196,10 @@ export async function groupGateway(event: any, deps: Deps): Promise<boolean> {
   if (event.type !== 'message' || event.message?.type !== 'text') return true;
   const said = String(event.message.text ?? '').trim().slice(0, 500);
   const uid: string = UID.test(src.userId ?? '') ? src.userId : '';
+  // 群組裡貼加值碼：不兌換、不存、不送 AI。明講「加值碼」或叫了皮可才回，請他私訊；不說碼對不對。
+  const promo = promoAsk(said);
+  if (promo && (promo.explicit || promo.called)) return (await reply(text(PROMO_GROUP)), true);
+  if (promo && (await promoReal(db, promo.code).catch(() => true))) return true;
   const group = await groupRow(db, gid, deps);
   if (!group.active) await db.from('pico_groups').update({ active: true }).eq('group_id', gid);
   const { data: bound } = await db.from('pico_group_members').select(MEMBER_COLS).eq('group_id', gid).limit(100);
