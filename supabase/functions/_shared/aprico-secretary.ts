@@ -27,6 +27,7 @@ import { picoAct, withAskBack } from './aprico-sec-pico-act.ts';
 import { ACCOUNT_INSTRUCTIONS, accountFacts, FACTS_INSTRUCTIONS, GUIDE_INSTRUCTIONS, hasPrice, isAccountAsk, isHowTo, isPriceAsk, noPrice, PICO_FACTS, PICO_GUIDE, PRICE_FIRST_INSTRUCTIONS, PRICE_FIRST_REPLY } from './pico-guide.ts';
 import { secIching } from './aprico-iching.ts';
 import { svFromLine } from './aprico-sv.ts';
+import { svOpenCard, svWord } from './aprico-sv-word.ts';
 import { isShortVoice, transcribe, voiceToRecords, voiceUsd } from './aprico-sec-voice.ts';
 import { applyStash, STASH_PREFIX, stashCard, stashCardOf, stashKinds, stashRows } from './aprico-sec-stash.ts';
 import { lastPick, pickAsk, pickIds, savePick } from './aprico-sec-pick.ts';
@@ -363,13 +364,17 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   // 「英文練習」「我想練英文」：整句都在講練英文就打開或先問，不默默存成記事（不用 AI）。皮可剛反問、或在畫圖對話裡時不攔。
   const topic = event.type === 'message' && event.message?.type === 'text' ? String(event.message.text ?? '') : '';
-  if (promoMiss || lmvTopic(topic)) {
+  // 「錄短影音」「短影音」「開始錄音」（aprico-sv-word.ts）：一樣直接回打開的卡片，意思不確定先問。
+  const shorts = svWord(topic);
+  if (promoMiss || shorts || lmvTopic(topic)) {
     const at = vocabDeps.now;
     const { data: me } = await deps.db.from('pico_users').select('pico_until,pico_ask,pico_ask_until').eq('line_user_id', userId).limit(1).maybeSingle();
     const live = (t: any) => Date.parse(t ?? '') > at;
     const busy = (!!me?.pico_ask && live(me.pico_ask_until)) || !!(await draftOf(deps.db, userId, at).catch(() => null));
     // 像加值碼但找不到：先說一聲，不默默存成記事；真的是要記的事就按「幫我記下來」。
     if (promoMiss && !busy) return (await reply({ ...card(promoMiss.title, promoMiss.body), ...lmvQuick([lmvNoteBtn(topic)]) }), true);
+    if (shorts && !promoMiss && !busy && (shorts === 'open' || !live(me?.pico_until)))
+      return (await reply(svOpenCard(topic, shorts, !!deps.operator && userId === deps.operator)), true);
     const open = busy ? null : await lmVocabTopic(topic, userId, deps.db, vocabDeps, live(me?.pico_until));
     if (open) return (await reply(open), true);
   }
@@ -395,6 +400,9 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
       .then(() => {}, () => {});
     if (heard.text) deps.heard?.(userId, heard.text);
     if (!heard.text) return (await reply(card('🎙️ 沒聽出內容', '這段語音聽不出字，請在安靜的地方再錄一次，或改用文字。')), true);
+    // 用語音說「錄短影音」：一樣回打開的卡片，不記成待辦。
+    if (svWord(heard.text) === 'open')
+      return (await reply({ type: 'text', text: `🎙️ 我聽到：「${heard.text}」` }, svOpenCard(heard.text, 'open', !!deps.operator && userId === deps.operator)), true);
     // 用語音說「改備忘 A改成B」：一樣給確認卡，不另外記一則。
     const spokenEdit = noteEditAsk(heard.text);
     if (spokenEdit) return (await reply({ type: 'text', text: `🎙️ 我聽到：「${heard.text}」` }, await noteEditCard(deps.db, userId, spokenEdit, deps.now?.() ?? Date.now())), true);
@@ -678,6 +686,8 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   if (route) {
     const open = (name: string, query: string, body: string) => card(`🐣 ${name}`, body, { button: { label: `打開${name}`, uri: `${MEMBER_URL}?${query}` } });
+    // 直接回卡片，不當成又說了一次「錄短影音」：在畫圖對話裡那句不會被攔下，會一直重來。
+    if (route.kind === 'command' && route.command === 'shorts') return (await reply(svOpenCard(text, 'open', operator)), true);
     if (route.kind === 'command') {
       const word = COMMAND_WORDS[route.command] ?? (await picoAct({ type: 'command', command: route.command }, { db: deps.db, userId, today, now, reply, open }));
       return word ? secretaryGateway({ ...event, message: { ...event.message, text: word } }, deps) : true;
