@@ -7,6 +7,8 @@
 // - 身體數值、復盤答案、飲食狀況的話不記內容，只記有這件事（本人同意卡寫明只有本人看得到）。
 // 這裡記下的文字只給每日檢查讀，不會再拿去當 AI 的指令。
 
+import { promoAsk } from './aprico-promo-model.ts';
+
 export const PCL_TEXT_MAX = 1000;
 const USER = /^U[0-9a-f]{32}$/;
 
@@ -42,7 +44,7 @@ export function pclInbound(e: any): PclRow | null {
   else if (e.type === 'message') {
     const m = e.message ?? {};
     kind = String(m.type ?? 'message');
-    text = m.type === 'text' ? (PCL_PRIVATE.test(String(m.text ?? '').trim()) ? '[挑戰的個人紀錄]' : cut(m.text)) : m.type === 'audio' ? `[語音 ${Math.round(Number(m.duration ?? 0) / 1000)} 秒]` : `[${kind}]`;
+    text = m.type === 'text' ? (PCL_PRIVATE.test(String(m.text ?? '').trim()) ? '[挑戰的個人紀錄]' : promoAsk(m.text)?.code ? '[像加值碼的文字]' : cut(m.text)) : m.type === 'audio' ? `[語音 ${Math.round(Number(m.duration ?? 0) / 1000)} 秒]` : `[${kind}]`;
   } else return null;
   return { line_user_id: id, dir, kind, text, flag: pclFlag(dir, text, kind) };
 }

@@ -42,13 +42,15 @@ export async function operatorGateway(event: any, deps: Deps) {
     p_minutes: PROMO.minutes,
     p_note: 'operator command',
   });
+  // 這組已經是有效、期限更長的碼：不改它，當成要兌換（後面的 secretaryGateway 處理）。
+  if (/promo code is live/.test(error?.message ?? '')) return false;
   if (error || !data) {
     await say('加值碼沒有建立成功，請再試一次。');
     return true;
   }
   const until = new Date(new Date(data).getTime() + 8 * 3600 * 1000).toISOString().slice(11, 16);
   await say(
-    `加值碼：${code}\n\n有效到今天 ${until}（${PROMO.minutes} 分鐘）\n最多 ${PROMO.max} 人使用，每人一次\n內容：免費 ${PROMO.months} 個月會員\n\n請對方到會員中心的「加值碼」欄位輸入。大小寫都可以。`,
+    `加值碼：${code}\n\n有效到今天 ${until}（${PROMO.minutes} 分鐘）\n最多 ${PROMO.max} 人使用，每人一次\n內容：免費 ${PROMO.months} 個月會員\n\n請對方直接在這裡私訊「加值碼 XXXX」（換成這組碼），或到會員中心的「加值碼」欄位輸入。大小寫都可以。`,
   );
   return true;
 }

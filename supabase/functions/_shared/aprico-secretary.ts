@@ -33,7 +33,9 @@ import { lastPick, pickAsk, pickIds, savePick } from './aprico-sec-pick.ts';
 import { applyNoteEdit, NOTE_EDIT_PREFIX, noteEditAsk, noteEditCard } from './aprico-sec-note-edit.ts';
 import { lmAutoCard, lmCall, lmChallengeOA, lmSaidCard } from './lm-challenge-oa.ts';
 import { lmvNoteOf, lmVocabOA, lmVocabTopic } from './lm-vocab.ts';
-import { lmvTopic } from './lm-vocab-model.ts';
+import { lmvNoteBtn, lmvQuick, lmvTopic } from './lm-vocab-model.ts';
+import { promoAsk } from './aprico-promo-model.ts';
+import { promoRedeem, type PromoTurn } from './aprico-promo.ts';
 import { apricoBuildCenterOpen } from './aprico-closed.ts';
 import { rm1Apply, type Rm1Set, rm1Set } from './aprico-rm1.ts';
 import { RM1_DAY_KINDS, RM1_PREFIX, rm1Like } from './aprico-rm1-model.ts';
@@ -326,6 +328,17 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
     if (tap.after) await tap.after();
     return true;
   }
+  // 加值碼（aprico-promo.ts）：直接打碼就加值。放在所有會用 AI 或存記事的功能前面；免費、不算則數。
+  const promo = event.type === 'message' && event.message?.type === 'text' ? promoAsk(event.message.text) : null;
+  let promoMiss: PromoTurn['miss'];
+  if (promo) {
+    const turn = await promoRedeem(deps.db, userId, promo, deps.now?.() ?? Date.now());
+    if (turn.say) {
+      if (turn.say.ok) await deps.db.rpc('pico_user', { p_user: userId });
+      return (await reply(card(turn.say.title, turn.say.body, { sun: turn.say.ok, button: { label: '打開會員中心', uri: MEMBER_URL } })), true);
+    }
+    promoMiss = turn.miss;
+  }
   // 「卜卦」 (only by typing it) and its 搖一爻 button: 付費會員, one hexagram a day, not counted, no AI.
   const iching = await secIching(event, userId, deps.db, deps.now?.() ?? Date.now(), (t, b) => card(t, b, { button: { label: '打開會員中心', uri: MEMBER_URL } }));
   if (iching) return (await reply(iching), true);
@@ -350,11 +363,13 @@ export async function secretaryGateway(event: any, deps: Deps): Promise<boolean>
   }
   // 「英文練習」「我想練英文」：整句都在講練英文就打開或先問，不默默存成記事（不用 AI）。皮可剛反問、或在畫圖對話裡時不攔。
   const topic = event.type === 'message' && event.message?.type === 'text' ? String(event.message.text ?? '') : '';
-  if (lmvTopic(topic)) {
+  if (promoMiss || lmvTopic(topic)) {
     const at = vocabDeps.now;
     const { data: me } = await deps.db.from('pico_users').select('pico_until,pico_ask,pico_ask_until').eq('line_user_id', userId).limit(1).maybeSingle();
     const live = (t: any) => Date.parse(t ?? '') > at;
     const busy = (!!me?.pico_ask && live(me.pico_ask_until)) || !!(await draftOf(deps.db, userId, at).catch(() => null));
+    // 像加值碼但找不到：先說一聲，不默默存成記事；真的是要記的事就按「幫我記下來」。
+    if (promoMiss && !busy) return (await reply({ ...card(promoMiss.title, promoMiss.body), ...lmvQuick([lmvNoteBtn(topic)]) }), true);
     const open = busy ? null : await lmVocabTopic(topic, userId, deps.db, vocabDeps, live(me?.pico_until));
     if (open) return (await reply(open), true);
   }

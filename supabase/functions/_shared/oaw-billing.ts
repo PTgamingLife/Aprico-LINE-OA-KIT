@@ -3,16 +3,9 @@
 // happen only in line_oa_kit_quota_order_settle, once, and only for production payments.
 import { checkoutUrl, linePay, payConfig, verifiedPayment } from './linepay-client.ts';
 import { priceFor } from './aprico-member.ts';
+import { REDEEM_ERRORS } from './aprico-promo-model.ts';
 
 export const BILLING_ACTIONS = ['sub_status', 'sub_create', 'sub_confirm', 'sub_redeem', 'sub_plan_next'];
-const REDEEM_ERRORS: Record<string, string> = {
-  unknown: '找不到這組加值碼，請再確認一次。',
-  expired: '這組加值碼已經過期了。',
-  already: '你已經用過這組加值碼了。',
-  full: '這組加值碼的名額已經用完了。',
-  too_many: '今天試太多次了，請明天再試。',
-  navigator_member: '這組加值碼限秘書版使用；領航者版請使用領航者加值碼。',
-};
 export const PRODUCTS: Record<string, { amount: number; name: string }> = {
   month: { amount: 180, name: 'Aprico AI 秘書月費（1 個月）' },
   year: { amount: 1800, name: 'Aprico AI 秘書年費（12 個月）' },
